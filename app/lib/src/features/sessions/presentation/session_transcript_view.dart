@@ -64,6 +64,7 @@ import '../application/session_chat_view_providers.dart';
 import '../application/session_engine_provider.dart';
 import '../application/session_input.dart';
 import '../application/session_providers.dart';
+import '../application/session_signals.dart';
 import '../application/session_status_providers.dart';
 import '../application/session_turn_interrupt.dart';
 import '../application/session_turn_stop.dart';

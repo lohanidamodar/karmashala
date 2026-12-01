@@ -142,6 +142,7 @@ class Settings {
     this.endedSessionsOlderThanDays = defaultEndedSessionsOlderThanDays,
     this.activityLogKeepDays = defaultActivityLogKeepDays,
     this.quietAfterMinutes = defaultQuietAfterMinutes,
+    this.idleAgentSleepMinutes = 0,
     this.notesEnabled = true,
     this.hideEmptySections = true,
     this.botPinned = false,
@@ -398,6 +399,11 @@ class Settings {
   /// reads it as quiet.
   final int quietAfterMinutes;
 
+  /// Minutes an agent may sit idle before the server puts it to sleep to free
+  /// its memory — its conversation kept, the next message resuming it; 0 is
+  /// never, the default. The server reads the key (`IdleAgentSleep`).
+  final int idleAgentSleepMinutes;
+
   /// Whether Notes is offered at all. Off hides it and deletes nothing.
   final bool notesEnabled;
 
@@ -546,6 +552,7 @@ class Settings {
     int? endedSessionsOlderThanDays,
     int? activityLogKeepDays,
     int? quietAfterMinutes,
+    int? idleAgentSleepMinutes,
     bool? notesEnabled,
     bool? hideEmptySections,
     bool? botPinned,
@@ -645,6 +652,7 @@ class Settings {
         endedSessionsOlderThanDays ?? this.endedSessionsOlderThanDays,
     activityLogKeepDays: activityLogKeepDays ?? this.activityLogKeepDays,
     quietAfterMinutes: quietAfterMinutes ?? this.quietAfterMinutes,
+    idleAgentSleepMinutes: idleAgentSleepMinutes ?? this.idleAgentSleepMinutes,
     notesEnabled: notesEnabled ?? this.notesEnabled,
     hideEmptySections: hideEmptySections ?? this.hideEmptySections,
     botPinned: botPinned ?? this.botPinned,
@@ -760,6 +768,7 @@ class Settings {
     'endedSessionsOlderThanDays',
     'activityLogKeepDays',
     'quietAfterMinutes',
+    'idleAgentSleepMinutes',
     'notesEnabled',
     'hideEmptySections',
     'botPinned',
@@ -851,6 +860,8 @@ class Settings {
     'endedSessionsOlderThanDays': endedSessionsOlderThanDays,
     'activityLogKeepDays': activityLogKeepDays,
     'quietAfterMinutes': quietAfterMinutes,
+    if (idleAgentSleepMinutes > 0)
+      'idleAgentSleepMinutes': idleAgentSleepMinutes,
     'notesEnabled': notesEnabled,
     'hideEmptySections': hideEmptySections,
     'botPinned': botPinned,
@@ -1089,6 +1100,10 @@ class Settings {
         final int minutes when minutes > 0 => minutes,
         _ => defaultQuietAfterMinutes,
       },
+      idleAgentSleepMinutes: switch (json['idleAgentSleepMinutes']) {
+        final int minutes when minutes > 0 => minutes,
+        _ => 0,
+      },
       notesEnabled: json['notesEnabled'] is bool
           ? json['notesEnabled'] as bool
           : true,
@@ -1196,6 +1211,7 @@ class Settings {
       other.endedSessionsOlderThanDays == endedSessionsOlderThanDays &&
       other.activityLogKeepDays == activityLogKeepDays &&
       other.quietAfterMinutes == quietAfterMinutes &&
+      other.idleAgentSleepMinutes == idleAgentSleepMinutes &&
       other.notesEnabled == notesEnabled &&
       other.hideEmptySections == hideEmptySections &&
       other.botPinned == botPinned &&
@@ -1279,6 +1295,7 @@ class Settings {
             endedSessionsOlderThanDays,
             activityLogKeepDays,
             quietAfterMinutes,
+            idleAgentSleepMinutes,
           ),
           usageLimitBehavior,
           resumeMessage,

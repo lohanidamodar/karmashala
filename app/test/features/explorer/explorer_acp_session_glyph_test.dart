@@ -55,6 +55,15 @@ void main() {
         ),
       );
     }
+    // Put to sleep by the server: ended clean, its conversation kept.
+    server.sessionRows.insert(
+      session(
+        id: 'nap',
+        agentInstallationId: 'acp',
+        title: 'Session nap',
+        status: SessionStatus.completed,
+      ).copyWith(asleepAt: testTime),
+    );
   });
 
   testWidgets('each state has its glyph, and only the running row carries '
@@ -92,17 +101,18 @@ void main() {
     await tester.tap(find.text('Demo'));
     await tester.pumpAndSettle();
 
-    for (final title in ['runs', 'done', 'died', 'ended']) {
+    for (final title in ['runs', 'done', 'died', 'ended', 'nap']) {
       expect(find.text('Session $title'), findsOneWidget);
     }
     // The ended rows say their lifecycle; the running row's glyph slot is
     // the badge — the agent's own word, here working — not a lifecycle icon.
     expect(find.byIcon(AppIcons.checkCircle), findsOneWidget);
+    expect(find.byIcon(AppIcons.moon), findsOneWidget);
     expect(find.byIcon(AppIcons.warningCircle), findsOneWidget);
     expect(find.byIcon(AppIcons.xCircle), findsOneWidget);
     expect(find.byIcon(AppIcons.question), findsNothing);
     expect(find.byIcon(AppIcons.playCircle), findsNothing);
-    for (final word in ['Completed', 'Failed', 'Cancelled']) {
+    for (final word in ['Completed', 'Failed', 'Cancelled', 'Asleep']) {
       expect(
         find.byWidgetPredicate(
           (widget) => widget is Tooltip && widget.message == word,

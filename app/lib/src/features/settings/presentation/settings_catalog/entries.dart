@@ -56,6 +56,14 @@ const settingsEntries = <SettingsEntry>[
     keywords: ['pause', 'background', 'automations', 'hold', 'usage'],
   ),
   SettingsEntry(
+    'Put idle agents to sleep',
+    anchor: SettingsAnchor.sessionLimits,
+    description:
+        'Free an idle agent\'s memory after a while; your next message '
+        'wakes it.',
+    keywords: ['sleep', 'hibernate', 'idle', 'memory', 'ram', 'suspend'],
+  ),
+  SettingsEntry(
     'Launcher hotkey',
     anchor: SettingsAnchor.launcherHotkey,
     description: 'A global shortcut that brings Karmashala forward.',
