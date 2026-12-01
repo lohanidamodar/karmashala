@@ -2,7 +2,12 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:agent_cli/descriptors.dart'
-    show AcpLaunchSpec, PermissionRisk, PermissionSelection, carryPermission;
+    show
+        AcpLaunchSpec,
+        AgentActivityStatus,
+        PermissionRisk,
+        PermissionSelection,
+        carryPermission;
 import 'package:agent_cli/discovery.dart' show AgentInstallation;
 import 'package:agent_cli/process.dart'
     show
@@ -1146,6 +1151,9 @@ Future<int> _serve(
     news: attention.attention.deliveryRead,
     lookingAt: () => attention.attention.lookingAt,
     runs: attention.runs,
+    working: (id) =>
+        prompts.status.statusOf(id)?.report.status ==
+        AgentActivityStatus.working,
     log: (message) => errSink.writeln('karmashala_host: $message'),
   );
   data

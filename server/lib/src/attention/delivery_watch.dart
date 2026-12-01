@@ -22,6 +22,14 @@ const Duration kDeliveryPollInterval = Duration(minutes: 2);
 /// asks for.
 const Duration kDeliveryTouchFloor = Duration(seconds: 30);
 
+/// How often a checkout nobody is looking at and no agent is working in is
+/// read again. A turn ending or a git write there reads it at once
+/// ([DeliveryWatch.changed]); this catches only what changes it unseen — a
+/// pull request merged or a check going red on the forge, an edit outside
+/// Karmashala. Each read is four or five `git`s and a `gh` over the network,
+/// and every idle session's checkout was read every two minutes (2026-12-01).
+const Duration kDeliveryIdleRefresh = Duration(minutes: 15);
+
 /// How many checkouts one sweep reads, newest sessions first.
 const int kDeliveryCheckoutsPerSweep = 40;
 
@@ -51,8 +59,10 @@ class DeliveryWatch {
     required this.news,
     this.lookingAt,
     this.runs,
+    this.working,
     this.interval = kDeliveryPollInterval,
     this.touchFloor = kDeliveryTouchFloor,
+    this.idleRefresh = kDeliveryIdleRefresh,
     DateTime Function()? clock,
     this.log,
   }) : _sessions = SessionDao(database),
@@ -76,8 +86,15 @@ class DeliveryWatch {
   /// Whether the server runs row [String]'s agent now.
   final bool Function(String sessionId)? runs;
 
+  /// Whether the agent of a session is working a turn now: its checkout is
+  /// read every sweep, as one being looked at is.
+  final bool Function(String sessionId)? working;
+
   final Duration interval;
   final Duration touchFloor;
+
+  /// How often an idle checkout is read ([kDeliveryIdleRefresh]).
+  final Duration idleRefresh;
   final void Function(String message)? log;
 
   final SessionDao _sessions;
@@ -149,9 +166,18 @@ class DeliveryWatch {
   Future<void> _sweep() async {
     sweeps++;
     final byCheckout = _watchedByCheckout();
+    final looking = lookingAt?.call() ?? const <String>{};
     for (final entry in byCheckout.entries) {
       if (_stopped) return;
-      await _read(entry.value.$1, entry.value.$2);
+      final sessions = entry.value.$2;
+      final busy = sessions.any(
+        (s) => looking.contains(s.id) || (working?.call(s.id) ?? false),
+      );
+      final last = _lastRead[entry.key];
+      if (!busy && last != null && _now().difference(last) < idleRefresh) {
+        continue;
+      }
+      await _read(entry.value.$1, sessions);
     }
   }
 
