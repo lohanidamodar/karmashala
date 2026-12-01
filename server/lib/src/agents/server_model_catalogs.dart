@@ -170,6 +170,9 @@ class ServerModelCatalogs {
                 arguments: arguments,
                 stdinText: stdinText,
                 timeout: timeout,
+                // `agy models` starts agy's MCP servers too; in WSL their
+                // interop stubs outlived a timed-out run (2026-12-01).
+                endsAsTree: true,
               ),
             );
             return result.ok ? result.stdout : null;
