@@ -157,8 +157,20 @@ class SessionDao implements SessionStatusStore {
   /// Updates only the [status] of session [id].
   @override
   void updateStatus(String id, SessionStatus status) {
-    _db.execute('UPDATE sessions SET status = ? WHERE id = ?;', [
-      status.name,
+    // A row that runs again is awake: every start writes a live status here.
+    _db.execute(
+      status.claimsLive
+          ? 'UPDATE sessions SET status = ?, asleep_at = NULL WHERE id = ?;'
+          : 'UPDATE sessions SET status = ? WHERE id = ?;',
+      [status.name, id],
+    );
+  }
+
+  /// Records that the server put this session's idle agent to sleep at [at]
+  /// ([Session.asleepAt]); its next start clears it ([updateStatus]).
+  void markAsleep(String id, DateTime at) {
+    _db.execute('UPDATE sessions SET asleep_at = ? WHERE id = ?;', [
+      isoFromDate(at),
       id,
     ]);
   }
@@ -567,6 +579,7 @@ class SessionDao implements SessionStatusStore {
       titleByUser: boolFromInt(row['title_by_user']),
       operatorGranted: ((row['operator_granted'] as int?) ?? 0) != 0,
       role: row['role'] as String?,
+      asleepAt: row['asleep_at'] == null ? null : dateFromIso(row['asleep_at']),
     );
   }
 }

@@ -1431,3 +1431,15 @@ void _migrateToV95(Database db) {
     'ON bot_approvals(state, expires_at);',
   );
 }
+
+/// When the server put a session's idle agent to sleep (`sessions.asleep_at`),
+/// so the mark outlives a restart and reaches every client with the row.
+/// Additive: an older server reads a sleeping row as an ended one.
+void _migrateToV96(Database db) {
+  final columns = db
+      .select('PRAGMA table_info(sessions);')
+      .map((row) => row['name'] as String);
+  if (!columns.contains('asleep_at')) {
+    db.execute('ALTER TABLE sessions ADD COLUMN asleep_at TEXT;');
+  }
+}
