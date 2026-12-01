@@ -17,6 +17,12 @@ installs claim the same version name.
 
 ---
 
+## 1.34.29 — 2026-12-01 (build 96)
+
+- **Idle agents can be put to sleep.** Settings › Sessions › Session limits › "Put idle agents to sleep" (off by default, or after 30 minutes to 8 hours) stops an agent that has sat idle that long, freeing its memory — 350–550 MB each. Its conversation is kept: the session reads Asleep, with a moon, and your next message wakes it on the same conversation. An agent that is working, asking, has messages waiting, has children still running, or has no conversation to resume is never put to sleep.
+- **No more leftover processes in WSL.** A one-shot agent command or an ACP agent in WSL now takes everything it started with it when it ends or is killed. Antigravity's MCP servers had been left behind on every timed-out run: 130 of them, about 1.7 GB, over nine days.
+- **Less git for idle sessions.** A checkout nobody is looking at and no agent is working in has its delivery read every 15 minutes instead of every 2; a turn ending or a git write still reads it at once.
+
 ## 1.34.28 — 2026-11-23 (build 95)
 
 - **Updates from GitHub releases.** The app checks for a newer release shortly after launch and every six hours (Settings › About can turn that off, and has "Check for updates"). A notice offers Update, What's new, Skip this version and Later. On Windows the installer downloads, is checked against GitHub's digest, runs silently and restarts the app; an AppImage replaces itself; macOS opens the new DMG; a portable zip, the Linux tarball and a sideloaded APK open the download. A Play install keeps Play's own update.
