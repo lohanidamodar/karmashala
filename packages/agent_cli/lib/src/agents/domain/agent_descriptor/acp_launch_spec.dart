@@ -64,6 +64,23 @@ class AcpCliSubcommand {
       compareAgentVersions(version, since) >= 0;
 }
 
+/// The release from which an agent's own `session/resume`, `session/list`
+/// and `session/close` are trusted — each still used only when the agent
+/// advertises it in `sessionCapabilities`. [since] is compared with the
+/// version the agent reports itself (`initialize`'s `agentInfo.version`).
+class AcpSessionLifecycle {
+  const AcpSessionLifecycle({required this.since, required this.evidence});
+
+  final String since;
+  final String evidence;
+
+  /// Whether the agent at [version] is new enough. An unknown version is not.
+  bool supportedBy(String? version) =>
+      version != null &&
+      compareAgentVersions(version, '0.0.0') > 0 &&
+      compareAgentVersions(version, since) >= 0;
+}
+
 /// How one of an agent's auth methods completes, in words a login dialog
 /// shows before it starts, with where that was read.
 class AcpAuthCompletion {
@@ -112,7 +129,14 @@ class AcpLaunchSpec {
     this.terminalLogin,
     this.screenedModes = const {},
     this.cliSubcommand,
+    this.sessionLifecycle,
   });
+
+  /// From which release Karmashala trusts this agent's own `session/resume`,
+  /// `session/list` and `session/close`, each used only when it advertises
+  /// it; null for an agent Karmashala has not checked, which keeps
+  /// `session/load` and lists nothing over ACP.
+  final AcpSessionLifecycle? sessionLifecycle;
 
   /// Modes in which the agent's own reviewer decides what runs: what it still
   /// asks is the person's to answer, at any rung.
@@ -237,6 +261,7 @@ class AcpLaunchSpec {
     terminalLogin: terminalLogin,
     screenedModes: screenedModes,
     cliSubcommand: cliSubcommand,
+    sessionLifecycle: sessionLifecycle,
   );
 
   /// What `initialize` announces as `clientInfo.name`.

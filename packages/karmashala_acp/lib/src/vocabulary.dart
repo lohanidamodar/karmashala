@@ -119,6 +119,16 @@ abstract final class AcpMethods {
   static const logout = 'logout';
   static const sessionNew = 'session/new';
   static const sessionLoad = 'session/load';
+
+  /// Reopens a session without replaying it
+  /// (`sessionCapabilities.resume`).
+  static const sessionResume = 'session/resume';
+
+  /// Ends a session the agent holds (`sessionCapabilities.close`).
+  static const sessionClose = 'session/close';
+
+  /// The sessions the agent holds (`sessionCapabilities.list`).
+  static const sessionList = 'session/list';
   static const sessionPrompt = 'session/prompt';
   static const sessionCancel = 'session/cancel';
   static const sessionSetMode = 'session/set_mode';
