@@ -604,7 +604,15 @@ const settingsEntries = <SettingsEntry>[
     'Permission mode',
     anchor: SettingsAnchor.permissionModes,
     description: 'What new and existing sessions may do without asking.',
-    keywords: ['ask', 'bypass', 'accept edits', 'approval', 'sandbox'],
+    keywords: [
+      'ask',
+      'bypass',
+      'accept edits',
+      'approval',
+      'sandbox',
+      'approve for me',
+      'full access',
+    ],
   ),
   SettingsEntry(
     'Run JavaScript in the page',

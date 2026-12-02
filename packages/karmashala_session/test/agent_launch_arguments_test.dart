@@ -32,10 +32,22 @@ void main() {
       extraDirectoryPath: r'C:\data\handoff',
       prompt: 'Read the brief.',
     );
+    // The sandbox and approval pair rows were stored with until 2026-12 is
+    // read as the Codex mode it now is.
     expect(argv('read-only'), isNot(contains('--add-dir')));
     expect(argv('read-only'), containsAllInOrder(['--sandbox', 'read-only']));
     expect(argv('read-only').last, 'Read the brief.');
     expect(argv('workspace-write'), contains('--add-dir'));
+    List<String> argvOf(String mode) => agentPaneArguments(
+      registry.byId(AgentIds.codex),
+      PermissionSelection({'mode': mode}),
+      extraDirectoryPath: r'C:\data\handoff',
+      prompt: 'Read the brief.',
+    );
+    expect(argvOf('read-only'), isNot(contains('--add-dir')));
+    for (final writing in ['workspace-write', 'auto', 'agent-full-access']) {
+      expect(argvOf(writing), contains('--add-dir'), reason: writing);
+    }
   });
 
   test('Claude Code is granted it in one entry, so its prompt stays the '
