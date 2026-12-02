@@ -632,7 +632,14 @@ Google's terms for `agy` allow a program to drive it only through ACP
 internal APIs. So, since 2026-12-02:
 
 - **Usage** is `agy --print /usage --output-format json`
-  (`AntigravityUsageEndpoint`), never a Google endpoint or agy's token files.
+  (`AntigravityUsageEndpoint`), never a Google endpoint or agy's token files,
+  and only when a person asks (`AgentUsageSupport.onlyWhenAsked`): never on
+  the schedule, a session moving, or `get_usage` without `refresh: true`
+  (https://github.com/google-antigravity/antigravity-cli/issues/2053).
+- **Chat sessions** from agy 1.5.15 reopen with `session/resume`, end with
+  `session/close`, and past conversations are listed with `session/list`
+  (`AcpLaunchSpec.sessionLifecycle`); the store reader is only a read-only
+  fallback, and an older agy keeps `session/load`.
 - **The terminal form (`antigravity`) is withdrawn**
   (`AgentLaunchSpec.withdrawn`): it is still discovered, its conversations and
   transcripts are still read and recaps still use `agy --print`, but no
