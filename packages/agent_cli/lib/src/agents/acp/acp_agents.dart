@@ -28,9 +28,8 @@ const antigravityAcpAdapter = DataOnlyAgentAdapter(
     shortName: 'Antigravity',
     mark: AgentMark.antigravity,
   ),
-  // Reads Antigravity quota from `antigravity-oauth-token` (`agy acp`) or
-  // `acp_token.json` (`agy_acp_server`), so chat-only installs still report
-  // live usage.
+  // Reads Antigravity's quota with `agy -p "/usage"`, so a chat-only install
+  // reports usage too. An `agy_acp_server` install is not asked.
   usage: AgentUsageSupport(endpoint: AntigravityUsageEndpoint()),
 );
 

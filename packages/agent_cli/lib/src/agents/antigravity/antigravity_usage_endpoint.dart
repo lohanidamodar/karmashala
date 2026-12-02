@@ -1,386 +1,171 @@
+import 'dart:convert';
+
 import '../adapter/agent_usage_endpoint.dart';
-import '../data/usage_credentials.dart';
 import '../data/usage_exception.dart';
 import '../data/usage_throttle.dart'
     show kUsageFiveHourWindow, kUsageSevenDayWindow;
 import '../domain/agent_usage.dart';
+import '../domain/agent_version_reading.dart' show compareAgentVersions;
 import '../domain/usage_failure.dart';
 
-/// Antigravity's usage, authorised with the OAuth credential `agy`
-/// (`antigravity-oauth-token`) or `agy_acp_server` (`acp_token.json`) keeps in
-/// its store: the quota buckets `retrieveUserQuotaSummary` reports
-/// ([parseAntigravityQuota]), supplemented with `retrieveUserQuota`
-/// ([parseAntigravityModelQuota]) when the summary omits Gemini's quota group.
+/// The `agy` that first answered `-p "/usage"` itself, without a turn: its
+/// changelog (1.1.11) says print mode answers the read-only slash commands
+/// "without starting an agent turn, spending quota, or leaving a conversation
+/// behind". An older one would hand `/usage` to the model as a prompt, so it
+/// is never asked.
+const String kAntigravityPrintUsageSince = '1.1.11';
+
+/// What Antigravity's usage is read with: its own headless print mode, the
+/// way its makers allow a program to drive it.
+const List<String> kAntigravityUsageArguments = [
+  '--print',
+  '/usage',
+  '--output-format',
+  'json',
+];
+
+/// How long one `agy -p "/usage"` may take before it is given up on.
+const Duration kAntigravityUsageTimeout = Duration(seconds: 30);
+
+/// **Antigravity's usage, as `agy -p "/usage" --output-format json` reports
+/// it** — the quota groups its `/usage` command shows, read off the command's
+/// structured payload ([parseAntigravityUsage]).
 ///
-/// The service answers only a caller that says it is the Antigravity IDE
-/// ([kAntigravityClientHeaders]). Without that it refuses the quota with
-/// `SUBSCRIPTION_REQUIRED`, and the only thing left to read is the tier list
-/// `loadCodeAssist` gives, which names "Gemini Code Assist" and counts
-/// nothing. A refusal is reported as one, never as that tier.
+/// Only `agy` itself is asked, and only one new enough to answer the command
+/// in print mode ([kAntigravityPrintUsageSince]). Nothing else is read: no
+/// token file, no Google endpoint. An install that cannot be asked says so
+/// rather than guessing.
 class AntigravityUsageEndpoint implements AgentUsageEndpoint {
   const AntigravityUsageEndpoint();
 
-  static final _tokenInfoUrl = Uri.parse(
-    'https://oauth2.googleapis.com/tokeninfo',
-  );
-  static final _defaultTokenUrl = Uri.parse(
-    'https://oauth2.googleapis.com/token',
-  );
-
-  static const _hosts = [
-    'daily-cloudcode-pa.googleapis.com',
-    'cloudcode-pa.googleapis.com',
-  ];
-
   @override
   Future<AgentUsage> read(UsageReadContext context) async {
-    final home = context.storeHome;
-    if (home == null) {
+    final run = context.runExecutable;
+    final executable = context.executablePath;
+    if (run == null || executable == null) {
       throw UsageException(
-        'No Antigravity store for this install.',
+        'Antigravity usage is read with agy, which is not reachable here.',
+        kind: UsageFailureKind.notAsked,
+      );
+    }
+    if (!_isAgy(executable)) {
+      throw UsageException(
+        'Antigravity usage is read with agy; this install runs '
+        '${_baseName(executable)}.',
+        kind: UsageFailureKind.notAsked,
+      );
+    }
+    final version = context.executableVersion;
+    if (version == null ||
+        compareAgentVersions(version, kAntigravityPrintUsageSince) < 0) {
+      throw UsageException(
+        version == null
+            ? 'The agy version is not known, so its usage is not asked.'
+            : 'agy $version cannot report usage; update it to '
+                  '$kAntigravityPrintUsageSince or later.',
         kind: UsageFailureKind.notAsked,
       );
     }
 
-    var auth = await _resolveToken(context, home, allowCliRefresh: true);
-    try {
-      return await _fetchQuota(context, auth);
-    } on UsageException catch (e) {
-      // A token that appeared unexpired on disk can still be rejected with 401
-      // (clock skew or revocation); give `agy` one chance to refresh it.
-      if (e.kind == UsageFailureKind.auth &&
-          auth.fromCliToken &&
-          await _refreshViaCli(context)) {
-        auth = await _resolveToken(context, home, allowCliRefresh: false);
-        return _fetchQuota(context, auth);
-      }
-      rethrow;
-    }
-  }
-
-  /// Resolves a usable Bearer token from [home] (trying `antigravity-oauth-token`
-  /// then `acp_token.json`, then the sibling Antigravity store under `.gemini`).
-  Future<_AntigravityAuth> _resolveToken(
-    UsageReadContext context,
-    String home, {
-    required bool allowCliRefresh,
-  }) async {
-    final paths = context.paths;
-    final parent = paths.dirname(home);
-    final candidates = <({String path, bool isAcp})>[
-      (path: paths.join(home, 'antigravity-oauth-token'), isAcp: false),
-      (path: paths.join(home, 'acp_token.json'), isAcp: true),
-      if (parent != home) ...[
-        (
-          path: paths.join(parent, 'antigravity-cli', 'antigravity-oauth-token'),
-          isAcp: false,
-        ),
-        (
-          path: paths.join(parent, 'antigravity-acp', 'acp_token.json'),
-          isAcp: true,
-        ),
-      ],
-    ];
-
-    final seen = <String>{};
-    UsageException? expiredCli;
-    for (final candidate in candidates) {
-      if (!seen.add(candidate.path)) continue;
-      final blob = await readUsageCredential(candidate.path, io: context.io);
-      if (blob == null) continue;
-      if (!candidate.isAcp) {
-        final read = await _readCliToken(
-          context,
-          candidate.path,
-          blob,
-          allowCliRefresh: allowCliRefresh,
-        );
-        if (read.auth != null) return read.auth!;
-        expiredCli ??= read.expired;
-      } else {
-        final acp = await _exchangeAcpToken(context, blob);
-        if (acp != null) return acp;
-      }
-    }
-    if (expiredCli != null) throw expiredCli;
-    throw UsageException(
-      'Not signed in to Antigravity in this environment.',
-      kind: UsageFailureKind.auth,
+    final result = await run(
+      kAntigravityUsageArguments,
+      timeout: kAntigravityUsageTimeout,
     );
-  }
-
-  Future<({_AntigravityAuth? auth, UsageException? expired})> _readCliToken(
-    UsageReadContext context,
-    String tokenFile,
-    Map<String, dynamic> initialBlob, {
-    required bool allowCliRefresh,
-  }) async {
-    Map<String, dynamic>? blob = initialBlob;
-    for (var attempt = 0; attempt < 2; attempt++) {
-      final tokenObj = blob?['token'];
-      final token = tokenObj is Map<String, dynamic>
-          ? tokenObj['access_token'] as String?
-          : null;
-      if (token == null || token.isEmpty) return (auth: null, expired: null);
-
-      DateTime? tokenExpiry;
-      final expiryStr = tokenObj is Map<String, dynamic>
-          ? tokenObj['expiry'] as String?
-          : null;
-      if (expiryStr != null) tokenExpiry = DateTime.tryParse(expiryStr);
-
-      final isExpired =
-          tokenExpiry != null && context.clock.nowUtc().isAfter(tokenExpiry);
-      if (isExpired) {
-        if (attempt == 0 && allowCliRefresh && await _refreshViaCli(context)) {
-          blob = await readUsageCredential(tokenFile, io: context.io);
-          continue;
-        }
-        return (
-          auth: null,
-          expired: UsageException(
-            'Access token expired. Run the agent once to refresh, then retry.',
-            kind: UsageFailureKind.auth,
-          ),
-        );
-      }
-
-      final idEmail = blob?['id_token_email'] as String?;
-      final email = (idEmail != null && idEmail.isNotEmpty)
-          ? idEmail
-          : emailFromJwt(blob?['id_token'] as String?) ??
-                emailFromJwt(
-                  tokenObj is Map<String, dynamic>
-                      ? tokenObj['id_token'] as String?
-                      : null,
-                );
-      return (
-        auth: _AntigravityAuth(
-          accessToken: token,
-          email: email,
-          tokenExpiry: tokenExpiry,
-          fromCliToken: true,
-        ),
-        expired: null,
-      );
-    }
-    return (auth: null, expired: null);
-  }
-
-  /// Exchanges an `acp_token.json` refresh token in-memory for a short-lived
-  /// access token without writing anything to disk.
-  Future<_AntigravityAuth?> _exchangeAcpToken(
-    UsageReadContext context,
-    Map<String, dynamic> blob,
-  ) async {
-    final refreshToken = blob['refresh_token'] as String?;
-    final clientId = blob['client_id'] as String?;
-    final clientSecret = blob['client_secret'] as String?;
-    if (refreshToken == null ||
-        refreshToken.isEmpty ||
-        clientId == null ||
-        clientId.isEmpty ||
-        clientSecret == null ||
-        clientSecret.isEmpty) {
-      return null;
-    }
-    final tokenUriStr = blob['token_uri'] as String?;
-    final tokenUri = (tokenUriStr != null && tokenUriStr.isNotEmpty)
-        ? (Uri.tryParse(tokenUriStr) ?? _defaultTokenUrl)
-        : _defaultTokenUrl;
-    final Map<String, dynamic> reply;
-    try {
-      reply = await context.http.postFormJson(tokenUri, {
-        'grant_type': 'refresh_token',
-        'client_id': clientId,
-        'client_secret': clientSecret,
-        'refresh_token': refreshToken,
-      });
-    } on UsageException catch (e) {
-      // OAuth2 returns HTTP 400 (invalid_grant) when a refresh token was
-      // revoked or expired; surface that as an auth failure.
-      if (e.kind == UsageFailureKind.unusable) {
-        throw UsageException(
-          'Antigravity sign-in expired. Sign in again, then retry.',
-          kind: UsageFailureKind.auth,
-        );
-      }
-      rethrow;
-    }
-    final accessToken = reply['access_token'] as String?;
-    if (accessToken == null || accessToken.isEmpty) {
+    if (result == null) {
       throw UsageException(
-        'Antigravity sign-in refresh returned no access token.',
-        kind: UsageFailureKind.auth,
+        'agy did not answer the usage request.',
+        kind: UsageFailureKind.unreachable,
       );
     }
-    final expiresIn = reply['expires_in'];
-    final tokenExpiry = expiresIn is num && expiresIn > 0
-        ? context.clock.nowUtc().add(Duration(seconds: expiresIn.round()))
-        : null;
-    final email = emailFromJwt(reply['id_token'] as String?);
-    return _AntigravityAuth(
-      accessToken: accessToken,
-      email: email,
-      tokenExpiry: tokenExpiry,
-      fromCliToken: false,
-    );
+    final payload = _payloadIn(result.stdout);
+    if (result.exitCode != 0) {
+      final said =
+          _firstLine(payload?['error']) ??
+          _firstLine(payload?['response']) ??
+          _firstLine(result.stderr) ??
+          'exit code ${result.exitCode}';
+      throw UsageException(
+        'agy could not report usage: $said',
+        // Exit 2 is agy's own word that this sign-in has no account quota
+        // (an API key), which is no failure to retry.
+        kind: result.exitCode == 2
+            ? UsageFailureKind.notAsked
+            : UsageFailureKind.unusable,
+      );
+    }
+    if (payload == null) {
+      throw UsageException(
+        'agy answered the usage request with no JSON.',
+        kind: UsageFailureKind.unusable,
+      );
+    }
+    final usage = parseAntigravityUsage(payload, context.clock.nowUtc());
+    if (usage == null) {
+      throw UsageException(
+        'agy reported no usage limits.',
+        kind: UsageFailureKind.unusable,
+      );
+    }
+    return usage;
   }
 
-  /// Invokes `agy models` once so the CLI refreshes its own OAuth token file.
-  /// Only runs when the installation's executable is `agy` (never
-  /// `agy_acp_server`, which does not have a `models` subcommand).
-  Future<bool> _refreshViaCli(UsageReadContext context) async {
-    final run = context.runExecutable;
-    if (run == null) return false;
-    final exe = context.executablePath;
-    if (exe != null && !_isAgyCliExecutable(exe)) return false;
-    return run(const ['models']);
-  }
+  static String _baseName(String path) => path.split(RegExp(r'[/\\]')).last;
 
-  static bool _isAgyCliExecutable(String path) {
-    final base = path.split(RegExp(r'[/\\]')).last.toLowerCase();
+  static bool _isAgy(String path) {
+    final base = _baseName(path).toLowerCase();
     return base == 'agy' || base == 'agy.exe';
   }
+}
 
-  Future<AgentUsage> _fetchQuota(
-    UsageReadContext context,
-    _AntigravityAuth auth,
-  ) async {
-    var email = auth.email;
-    if (email == null) {
-      try {
-        final tokenInfo = await context.http.getJson(_tokenInfoUrl, {
-          'Authorization': 'Bearer ${auth.accessToken}',
-        });
-        email = tokenInfo['email'] as String?;
-      } catch (_) {
-        // Non-fatal if tokeninfo cannot be retrieved.
-      }
+/// The JSON object in [stdout]: the whole of it, or else its last line that
+/// is one (a notice printed before it is skipped).
+Map<String, dynamic>? _payloadIn(String stdout) {
+  Map<String, dynamic>? decode(String text) {
+    try {
+      final decoded = jsonDecode(text);
+      return decoded is Map<String, dynamic> ? decoded : null;
+    } on FormatException {
+      return null;
     }
-
-    final headers = {
-      'Authorization': 'Bearer ${auth.accessToken}',
-      'Content-Type': 'application/json',
-      ...kAntigravityClientHeaders,
-    };
-    final now = context.clock.nowUtc();
-
-    // The daily host first, as the Antigravity app asks; the production one
-    // answers the same summary when the daily one does not.
-    UsageException? refused;
-    for (final host in _hosts) {
-      final summaryUrl = Uri.parse(
-        'https://$host/v1internal:retrieveUserQuotaSummary',
-      );
-      try {
-        final summaryJson = await context.http.postJson(
-          summaryUrl,
-          headers,
-          const {},
-        );
-        final summary = parseAntigravityQuota(
-          summaryJson,
-          now,
-          email: email,
-          tokenExpiry: auth.tokenExpiry,
-        );
-        final summaryWindows = summary?.windows ?? const <UsageWindow>[];
-        final hasGemini = summaryWindows.any(
-          (w) => w.label.toLowerCase().startsWith('gemini'),
-        );
-        if (summary != null && hasGemini) return summary;
-
-        // Current accounts often receive only third-party (Claude + GPT) groups
-        // from retrieveUserQuotaSummary; fetch per-model buckets to include
-        // Gemini's live quota window.
-        List<UsageWindow> supplemented = const [];
-        try {
-          final bucketsUrl = Uri.parse(
-            'https://$host/v1internal:retrieveUserQuota',
-          );
-          final bucketsJson = await context.http.postJson(
-            bucketsUrl,
-            headers,
-            const {},
-          );
-          supplemented = parseAntigravityModelQuota(
-            bucketsJson,
-            includeThirdParty: summaryWindows.isEmpty,
-          );
-        } on UsageException {
-          // Keep whatever summary windows succeeded if per-model lookup failed.
-        }
-
-        final combined = [...supplemented, ...summaryWindows];
-        if (combined.isNotEmpty) {
-          return AgentUsage(
-            windows: combined,
-            fetchedAt: now,
-            email: email,
-            tokenExpiresAt: auth.tokenExpiry,
-          );
-        }
-        refused = UsageException(
-          'Antigravity reported no quota buckets.',
-          kind: UsageFailureKind.unusable,
-        );
-      } on UsageException catch (e) {
-        refused = e;
-      }
-    }
-    throw refused!;
   }
+
+  final whole = decode(stdout.trim());
+  if (whole != null) return whole;
+  final lines = const LineSplitter().convert(stdout).reversed;
+  for (final line in lines) {
+    final trimmed = line.trim();
+    if (!trimmed.startsWith('{')) continue;
+    final found = decode(trimmed);
+    if (found != null) return found;
+  }
+  return null;
 }
 
-class _AntigravityAuth {
-  const _AntigravityAuth({
-    required this.accessToken,
-    required this.email,
-    required this.tokenExpiry,
-    required this.fromCliToken,
-  });
-
-  final String accessToken;
-  final String? email;
-  final DateTime? tokenExpiry;
-  final bool fromCliToken;
+String? _firstLine(Object? text) {
+  if (text is! String) return null;
+  for (final line in const LineSplitter().convert(text)) {
+    if (line.trim().isNotEmpty) return line.trim();
+  }
+  return null;
 }
 
-/// What the Antigravity IDE says of itself on every Cloud Code call. The
-/// quota endpoints answer only a caller that sends it.
-const Map<String, String> kAntigravityClientHeaders = {
-  'User-Agent':
-      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
-      '(KHTML, like Gecko) Antigravity/1.0.0 Chrome/138.0.7204.235 '
-      'Electron/37.3.1 Safari/537.36',
-  'X-Goog-Api-Client': 'google-cloud-sdk vscode_cloudshelleditor/0.1',
-  'Client-Metadata':
-      '{"ideType":"ANTIGRAVITY","platform":"WINDOWS","pluginType":"GEMINI"}',
-};
-
-/// **Antigravity's quota**, from `retrieveUserQuotaSummary`: model groups
-/// (`Gemini Models`, `Claude and GPT models`), each with a `5h` and a
-/// `weekly` bucket. A bucket reports what is *left*; a window says what is
-/// *used*. Each window is named for its group and its period — every bucket
-/// is called "… Limit Remaining", so the bucket's own name tells none apart.
-/// Null when the reply holds no bucket at all.
-AgentUsage? parseAntigravityQuota(
-  Map<String, dynamic> json,
-  DateTime now, {
-  String? email,
-  DateTime? tokenExpiry,
-}) {
+/// **Antigravity's quota, from `agy -p "/usage" --output-format json`**
+/// (agy 1.5.21, read 2026-12-02): `command.data.groups`, each a model group
+/// (`Gemini Models`, `Claude and GPT models`) with a weekly and a five-hour
+/// bucket. A bucket reports what is *left* (`remaining_fraction`); a window
+/// says what is *used*. Each window is named for its group and its period —
+/// every bucket is called "… Limit Remaining", so the bucket's own name tells
+/// none apart. Null when the reply holds no bucket at all.
+AgentUsage? parseAntigravityUsage(Map<String, dynamic> json, DateTime now) {
+  final command = json['command'];
+  final data = command is Map<String, dynamic> ? command['data'] : null;
+  final groups = data is Map<String, dynamic> ? data['groups'] : null;
   final windows = <UsageWindow>[];
-  final summary = json['response'] is Map<String, dynamic>
-      ? json['response'] as Map<String, dynamic>
-      : json;
-  final groups = summary['groups'];
   if (groups is List) {
     for (final group in groups.whereType<Map<String, dynamic>>()) {
       final buckets = group['buckets'];
       if (buckets is! List) continue;
-      final groupName = _groupName(group['displayName'] as String?);
+      final groupName = _groupName(group['name'] as String?);
       for (final bucket in buckets.whereType<Map<String, dynamic>>()) {
         final span = _spanOf(bucket);
         final period = switch (span) {
@@ -388,11 +173,11 @@ AgentUsage? parseAntigravityQuota(
           kUsageSevenDayWindow => 'weekly',
           _ =>
             bucket['window'] as String? ??
-                bucket['displayName'] as String? ??
-                bucket['bucketId'] as String?,
+                bucket['name'] as String? ??
+                bucket['id'] as String?,
         };
-        final left = bucket['remainingFraction'];
-        final reset = bucket['resetTime'];
+        final left = bucket['remaining_fraction'];
+        final reset = bucket['reset_time'];
         windows.add(
           UsageWindow(
             label: [groupName, period].whereType<String>().join(' · '),
@@ -409,72 +194,7 @@ AgentUsage? parseAntigravityQuota(
     }
   }
   if (windows.isEmpty) return null;
-  return AgentUsage(
-    windows: windows,
-    fetchedAt: now,
-    email: email,
-    tokenExpiresAt: tokenExpiry,
-  );
-}
-
-/// **Per-model quota buckets**, from `retrieveUserQuota`: folds `gemini-*`
-/// buckets that carry a `resetTime` (excluding `tab_*` autocomplete buckets)
-/// into one `Gemini · 5-hour` window using the lowest `remainingFraction`
-/// (tightest model quota). When [includeThirdParty] is true, folds `claude-*`
-/// and `gpt-*` buckets into `Claude + GPT · 5-hour` as well.
-List<UsageWindow> parseAntigravityModelQuota(
-  Map<String, dynamic> json, {
-  bool includeThirdParty = false,
-}) {
-  final payload = json['response'] is Map<String, dynamic>
-      ? json['response'] as Map<String, dynamic>
-      : json;
-  final buckets = payload['buckets'];
-  if (buckets is! List) return const [];
-
-  UsageWindow? foldGroup(String label, bool Function(String modelId) matches) {
-    double? lowestRemaining;
-    DateTime? resetAt;
-    for (final bucket in buckets.whereType<Map<String, dynamic>>()) {
-      final modelId = (bucket['modelId'] as String? ?? '').toLowerCase();
-      if (modelId.isEmpty || modelId.startsWith('tab_') || !matches(modelId)) {
-        continue;
-      }
-      final left = bucket['remainingFraction'];
-      final resetStr = bucket['resetTime'] as String?;
-      final parsedReset = resetStr == null
-          ? null
-          : DateTime.tryParse(resetStr)?.toUtc();
-      if (left is! num || parsedReset == null) continue;
-      final remaining = left.toDouble().clamp(0.0, 1.0);
-      if (lowestRemaining == null ||
-          remaining < lowestRemaining ||
-          (remaining == lowestRemaining &&
-              (resetAt == null || parsedReset.isBefore(resetAt)))) {
-        lowestRemaining = remaining;
-        resetAt = parsedReset;
-      }
-    }
-    if (lowestRemaining == null) return null;
-    return UsageWindow(
-      label: label,
-      percent: ((1 - lowestRemaining) * 100).clamp(0, 100).toDouble(),
-      resetsAt: resetAt,
-      span: kUsageFiveHourWindow,
-    );
-  }
-
-  final gemini = foldGroup(
-    'Gemini · 5-hour',
-    (id) => id.startsWith('gemini-'),
-  );
-  final thirdParty = includeThirdParty
-      ? foldGroup(
-          'Claude + GPT · 5-hour',
-          (id) => id.startsWith('claude-') || id.startsWith('gpt-'),
-        )
-      : null;
-  return [?gemini, ?thirdParty];
+  return AgentUsage(windows: windows, fetchedAt: now);
 }
 
 /// A group's name without the words that only pad it: `Gemini Models` is
@@ -493,8 +213,8 @@ String? _groupName(String? name) {
 Duration? _spanOf(Map<String, dynamic> bucket) {
   final said = [
     bucket['window'],
-    bucket['bucketId'],
-    bucket['displayName'],
+    bucket['id'],
+    bucket['name'],
   ].whereType<String>().join(' ').toLowerCase();
   if (said.contains('5h') ||
       said.contains('five hour') ||

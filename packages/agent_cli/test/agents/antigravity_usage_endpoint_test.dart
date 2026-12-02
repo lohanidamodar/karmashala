@@ -1,6 +1,4 @@
-import 'dart:convert';
-import 'dart:io';
-
+import 'package:agent_cli/process.dart' show CommandResult;
 import 'package:agent_cli/src/agents/adapter/agent_usage_endpoint.dart';
 import 'package:agent_cli/usage.dart';
 import 'package:path/path.dart' as p;
@@ -9,446 +7,242 @@ import 'package:test/test.dart';
 import '../support/fake_http_client.dart';
 import '../support/fakes.dart';
 
-/// The quota service answers only a caller that says it is the Antigravity
-/// IDE; anything else gets `SUBSCRIPTION_REQUIRED`. This one answers the same
-/// way, so the endpoint is held to sending who it is — and to saying so when
-/// it is refused, rather than showing the tier `loadCodeAssist` names.
-class _QuotaService extends UsageHttp {
-  _QuotaService(this.answer, {this.formAnswer})
+/// `agy -p "/usage" --output-format json`, as agy 1.5.21 printed it in WSL on
+/// 2026-12-02. It named no account; the conversation id is agy's own empty
+/// one, because the command runs no turn.
+const _captured =
+    '{"conversation_id":"","status":"SUCCESS","response":"Gemini Models\\t'
+    'Weekly Limit Remaining\\t100%\\t2026-12-09T00:44:39Z\\nGemini Models\\t'
+    'Five Hour Limit Remaining\\t100%\\t2026-12-02T05:44:39Z\\n","duration_'
+    'seconds":0,"num_turns":0,"usage":{"input_tokens":0,"output_tokens":0,'
+    '"thinking_tokens":0,"cache_read_tokens":0,"total_tokens":0},"command":'
+    '{"name":"usage","data":{"description":"Within each group, models share '
+    'a weekly limit and a 5-hour limit.","groups":[{"name":"Gemini Models",'
+    '"description":"Models within this group: Gemini 4 Neon","buckets":[{"id":'
+    '"gemini-weekly","name":"Weekly Limit Remaining","window":"weekly",'
+    '"remaining_fraction":0.75,"reset_time":"2026-12-09T00:44:39Z"},{"id":'
+    '"gemini-5h","name":"Five Hour Limit Remaining","window":"5h",'
+    '"remaining_fraction":1,"reset_time":"2026-12-02T05:44:39Z"}]},{"name":'
+    '"Claude and GPT models","description":"Models within this group: Claude '
+    'Opus 5.5","buckets":[{"id":"3p-weekly","name":"Weekly Limit Remaining",'
+    '"window":"weekly","remaining_fraction":0.4},{"id":"3p-5h","name":"Five '
+    'Hour Limit Remaining","window":"5h","remaining_fraction":0,"reset_time":'
+    '"2026-12-02T05:44:39Z"}]}]}}}';
+
+/// Fails any request: the endpoint asks `agy`, never the network.
+class _NoNetwork extends UsageHttp {
+  _NoNetwork()
     : super(
         newClient: FakeHttpClient.new,
-        clock: FixedClock(DateTime.utc(2026, 9, 28)),
+        clock: FixedClock(DateTime.utc(2026, 12, 2)),
       );
-
-  final Map<String, dynamic> Function(Uri url, Map<String, String> headers)
-  answer;
-  final Map<String, dynamic> Function(Uri url, Map<String, String> fields)?
-  formAnswer;
-  final List<Uri> asked = [];
-  final List<Uri> getAsked = [];
-  final List<Map<String, String>> formAsked = [];
 
   @override
   Future<Map<String, dynamic>> postJson(
     Uri url,
     Map<String, String> headers,
     Object body,
-  ) async {
-    asked.add(url);
-    if (!(headers['Client-Metadata'] ?? '').contains('ANTIGRAVITY')) {
-      throw UsageException(
-        'Usage request failed (HTTP 403).',
-        kind: UsageFailureKind.unusable,
-      );
-    }
-    return answer(url, headers);
-  }
+  ) async => fail('asked the network: $url');
 
   @override
   Future<Map<String, dynamic>> postFormJson(
     Uri url,
     Map<String, String> fields, {
     Map<String, String> headers = const {},
-  }) async {
-    formAsked.add(fields);
-    if (formAnswer case final fn?) return fn(url, fields);
-    throw UsageException('Unexpected form post to $url');
-  }
+  }) async => fail('asked the network: $url');
 
   @override
   Future<Map<String, dynamic>> getJson(
     Uri url,
     Map<String, String> headers,
-  ) async {
-    getAsked.add(url);
-    return const {'email': 'dev@google.com'};
-  }
-}
-
-String _fakeJwt(Map<String, Object?> payload) {
-  final header = base64Url.encode(utf8.encode('{"alg":"none"}'));
-  final body = base64Url.encode(utf8.encode(jsonEncode(payload)));
-  return '$header.$body.sig';
+  ) async => fail('asked the network: $url');
 }
 
 void main() {
-  late Directory home;
-  final now = DateTime.utc(2026, 9, 28);
+  final now = DateTime.utc(2026, 12, 2, 1);
 
-  setUp(() {
-    home = Directory.systemTemp.createTempSync('agy_usage');
-    File(p.join(home.path, 'antigravity-oauth-token')).writeAsStringSync(
-      jsonEncode({
-        'token': {'access_token': 'made-up', 'expiry': '2026-09-29T00:00:00Z'},
-      }),
-    );
-  });
-  tearDown(() => home.deleteSync(recursive: true));
-
-  UsageReadContext contextOver(
-    UsageHttp http, {
-    String? storeHome,
-    String? executablePath,
-    UsageExecutableRunner? runExecutable,
+  UsageReadContext contextFor({
+    String? executablePath = '/home/dev/.local/bin/agy',
+    String? version = '1.5.21',
+    UsageExecutableRunner? run,
   }) => UsageReadContext(
-    storeHome: storeHome ?? home.path,
-    paths: p.context,
+    storeHome: '/home/dev/.gemini/antigravity-cli',
+    paths: p.posix,
     localMacHost: false,
-    http: http,
+    http: _NoNetwork(),
     clock: FixedClock(now),
     keychain: ClaudeKeychainCache(
       read: () async => fail('Antigravity has no Keychain credential'),
     ),
     io: const LocalAuthFileIo(),
     executablePath: executablePath,
-    runExecutable: runExecutable,
+    executableVersion: version,
+    runExecutable: run,
   );
 
-  test(
-    'asks as the Antigravity IDE, and reads the summary it answers',
-    () async {
-      final http = _QuotaService(
-        (_, _) => {
-          'groups': [
-            {
-              'displayName': 'Gemini Models',
-              'buckets': [
-                {
-                  'bucketId': 'gemini-5h',
-                  'window': '5h',
-                  'remainingFraction': 0.5,
-                },
-              ],
-            },
-          ],
-        },
-      );
-
-      final usage = await const AntigravityUsageEndpoint().read(
-        contextOver(http),
-      );
-
-      expect(usage.windows.single.label, 'Gemini · 5-hour');
-      expect(usage.windows.single.percent, 50);
-      expect(usage.email, 'dev@google.com');
-      expect(http.asked.single.path, '/v1internal:retrieveUserQuotaSummary');
-    },
-  );
-
-  test('reads id_token_email directly without calling tokeninfo', () async {
-    File(p.join(home.path, 'antigravity-oauth-token')).writeAsStringSync(
-      jsonEncode({
-        'token': {'access_token': 'made-up', 'expiry': '2026-09-29T00:00:00Z'},
-        'id_token_email': 'direct@example.com',
-      }),
-    );
-    final http = _QuotaService(
-      (_, _) => {
-        'groups': [
-          {
-            'displayName': 'Gemini Models',
-            'buckets': [
-              {
-                'bucketId': 'gemini-5h',
-                'window': '5h',
-                'remainingFraction': 0.8,
-              },
-            ],
-          },
-        ],
-      },
-    );
-
+  test('asks agy -p "/usage" for JSON, once, with a timeout', () async {
+    final asked = <List<String>>[];
+    Duration? given;
     final usage = await const AntigravityUsageEndpoint().read(
-      contextOver(http),
-    );
-
-    expect(usage.email, 'direct@example.com');
-    expect(http.getAsked, isEmpty);
-  });
-
-  test('supplements summary with Gemini buckets from retrieveUserQuota when '
-      'summary omits Gemini', () async {
-    final http = _QuotaService((url, _) {
-      if (url.path == '/v1internal:retrieveUserQuotaSummary') {
-        return {
-          'groups': [
-            {
-              'displayName': 'Claude and GPT models',
-              'buckets': [
-                {
-                  'bucketId': 'cg-5h',
-                  'window': '5h',
-                  'remainingFraction': 0.9,
-                  'resetTime': '2026-09-28T05:00:00Z',
-                },
-                {
-                  'bucketId': 'cg-7d',
-                  'window': '7d',
-                  'remainingFraction': 0.75,
-                  'resetTime': '2026-10-05T00:00:00Z',
-                },
-              ],
-            },
-          ],
-        };
-      }
-      if (url.path == '/v1internal:retrieveUserQuota') {
-        return {
-          'buckets': [
-            {
-              'modelId': 'gemini-4-neon-high',
-              'remainingFraction': 0.4,
-              'resetTime': '2026-09-28T04:00:00Z',
-            },
-            {
-              'modelId': 'gemini-3.8-flash-high',
-              'remainingFraction': 0.95,
-              'resetTime': '2026-09-28T05:00:00Z',
-            },
-            {
-              'modelId': 'tab_autocomplete',
-              'remainingFraction': 0.1,
-            },
-          ],
-        };
-      }
-      fail('unexpected path ${url.path}');
-    });
-
-    final usage = await const AntigravityUsageEndpoint().read(
-      contextOver(http),
-    );
-
-    expect(usage.windows.map((w) => w.label), [
-      'Gemini · 5-hour',
-      'Claude + GPT · 5-hour',
-      'Claude + GPT · 7d',
-    ]);
-    expect(usage.windows[0].percent, closeTo(60, 0.01));
-    expect(usage.windows[0].resetsAt, DateTime.utc(2026, 9, 28, 4));
-    expect(usage.windows[1].percent, closeTo(10, 0.01));
-    expect(usage.windows[2].percent, closeTo(25, 0.01));
-  });
-
-  test('an expired token is a sign-in failure, and nothing is asked', () async {
-    File(p.join(home.path, 'antigravity-oauth-token')).writeAsStringSync(
-      jsonEncode({
-        'token': {'access_token': 'made-up', 'expiry': '2026-09-27T00:00:00Z'},
-      }),
-    );
-    final http = _QuotaService((_, _) => fail('an expired token is not sent'));
-
-    await expectLater(
-      const AntigravityUsageEndpoint().read(contextOver(http)),
-      throwsA(
-        isA<UsageException>()
-            .having((e) => e.kind, 'kind', UsageFailureKind.auth)
-            .having((e) => e.message, 'message', contains('expired')),
-      ),
-    );
-    expect(http.asked, isEmpty);
-  });
-
-  test('an expired agy token refreshes once via `agy models` and succeeds', () async {
-    final tokenFile = File(p.join(home.path, 'antigravity-oauth-token'));
-    tokenFile.writeAsStringSync(
-      jsonEncode({
-        'token': {'access_token': 'old-tok', 'expiry': '2026-09-27T00:00:00Z'},
-      }),
-    );
-    final ran = <List<String>>[];
-    final http = _QuotaService((_, headers) {
-      expect(headers['Authorization'], 'Bearer fresh-tok');
-      return {
-        'groups': [
-          {
-            'displayName': 'Gemini Models',
-            'buckets': [
-              {'bucketId': 'g', 'window': '5h', 'remainingFraction': 0.7},
-            ],
-          },
-        ],
-      };
-    });
-
-    final usage = await const AntigravityUsageEndpoint().read(
-      contextOver(
-        http,
-        executablePath: '/home/u/.local/bin/agy',
-        runExecutable: (args, {timeout = const Duration(seconds: 20)}) async {
-          ran.add(args);
-          tokenFile.writeAsStringSync(
-            jsonEncode({
-              'token': {
-                'access_token': 'fresh-tok',
-                'expiry': '2026-09-29T00:00:00Z',
-              },
-              'id_token_email': 'refreshed@example.com',
-            }),
+      contextFor(
+        run: (arguments, {required timeout}) async {
+          asked.add(arguments);
+          given = timeout;
+          return const CommandResult(
+            exitCode: 0,
+            stdout: _captured,
+            stderr: '',
           );
-          return true;
         },
       ),
     );
 
-    expect(ran, [
-      ['models'],
+    expect(asked, [
+      ['--print', '/usage', '--output-format', 'json'],
     ]);
-    expect(usage.email, 'refreshed@example.com');
-    expect(usage.windows.single.percent, closeTo(30, 0.01));
+    expect(given, kAntigravityUsageTimeout);
+    expect(
+      [for (final w in usage.windows) w.label],
+      [
+        'Gemini · weekly',
+        'Gemini · 5-hour',
+        'Claude + GPT · weekly',
+        'Claude + GPT · 5-hour',
+      ],
+    );
+    expect([for (final w in usage.windows) w.percent], [25, 0, 60, 100]);
+    expect(
+      [for (final w in usage.windows) w.span],
+      [
+        kUsageSevenDayWindow,
+        kUsageFiveHourWindow,
+        kUsageSevenDayWindow,
+        kUsageFiveHourWindow,
+      ],
+    );
+    expect(usage.windows[0].resetsAt, DateTime.utc(2026, 12, 9, 0, 44, 39));
+    expect(usage.windows[2].resetsAt, isNull);
+    expect(usage.email, isNull);
+    expect(usage.fetchedAt, now);
   });
 
-  test('does not run `models` refresh on standalone agy_acp_server', () async {
-    File(p.join(home.path, 'antigravity-oauth-token')).writeAsStringSync(
-      jsonEncode({
-        'token': {'access_token': 'old-tok', 'expiry': '2026-09-27T00:00:00Z'},
-      }),
+  test('a notice before the JSON is skipped', () async {
+    final usage = await const AntigravityUsageEndpoint().read(
+      contextFor(
+        run: (_, {required timeout}) async => const CommandResult(
+          exitCode: 0,
+          stdout: 'A newer agy is available.\n$_captured\n',
+          stderr: '',
+        ),
+      ),
     );
-    var ran = false;
-    final http = _QuotaService((_, _) => fail('should not call quota'));
+    expect(usage.windows, hasLength(4));
+  });
 
+  test('agy_acp_server is not asked', () async {
     await expectLater(
       const AntigravityUsageEndpoint().read(
-        contextOver(
-          http,
-          executablePath: r'C:\karmashala\acp\antigravity-acp\agy_acp_server.exe',
-          runExecutable: (_, {timeout = const Duration(seconds: 20)}) async {
-            ran = true;
-            return true;
-          },
+        contextFor(
+          executablePath: '/home/dev/karmashala/acp/agy_acp_server',
+          run: (_, {required timeout}) async => fail('ran agy_acp_server'),
         ),
       ),
       throwsA(
         isA<UsageException>().having(
           (e) => e.kind,
           'kind',
-          UsageFailureKind.auth,
+          UsageFailureKind.notAsked,
         ),
       ),
     );
-    expect(ran, isFalse);
   });
 
-  test('exchanges acp_token.json refresh_token in memory and reads quota', () async {
-    final acpHome = Directory.systemTemp.createTempSync('agy_acp_usage');
-    addTearDown(() => acpHome.deleteSync(recursive: true));
-    File(p.join(acpHome.path, 'acp_token.json')).writeAsStringSync(
-      jsonEncode({
-        'client_id': 'test-client-id',
-        'client_secret': 'test-client-secret',
-        'refresh_token': 'test-refresh-token',
-        'token_uri': 'https://oauth2.googleapis.com/token',
-      }),
-    );
-
-    final http = _QuotaService(
-      (url, headers) {
-        expect(headers['Authorization'], 'Bearer exchanged-access');
-        return {
-          'groups': [
-            {
-              'displayName': 'Gemini Models',
-              'buckets': [
-                {
-                  'bucketId': 'g-5h',
-                  'window': '5h',
-                  'remainingFraction': 0.25,
-                },
-              ],
-            },
-          ],
-        };
-      },
-      formAnswer: (url, fields) {
-        expect(url.toString(), 'https://oauth2.googleapis.com/token');
-        expect(fields['grant_type'], 'refresh_token');
-        expect(fields['refresh_token'], 'test-refresh-token');
-        return {
-          'access_token': 'exchanged-access',
-          'expires_in': 3600,
-          'id_token': _fakeJwt({'email': 'acp-user@example.com'}),
-        };
-      },
-    );
-
-    final usage = await const AntigravityUsageEndpoint().read(
-      contextOver(http, storeHome: acpHome.path),
-    );
-
-    expect(http.formAsked, hasLength(1));
-    expect(usage.email, 'acp-user@example.com');
-    expect(usage.windows.single.label, 'Gemini · 5-hour');
-    expect(usage.windows.single.percent, closeTo(75, 0.01));
-    expect(usage.tokenExpiresAt, now.add(const Duration(seconds: 3600)));
+  test('an agy too old to answer /usage in print mode is not asked, nor one '
+      'whose version is unknown', () async {
+    for (final version in ['1.1.10', null]) {
+      await expectLater(
+        const AntigravityUsageEndpoint().read(
+          contextFor(
+            version: version,
+            run: (_, {required timeout}) async => fail('ran old agy'),
+          ),
+        ),
+        throwsA(
+          isA<UsageException>().having(
+            (e) => e.kind,
+            'kind',
+            UsageFailureKind.notAsked,
+          ),
+        ),
+      );
+    }
   });
 
-  test('a refused quota is reported as refused, never as a tier', () async {
-    final http = _QuotaService(
-      (_, _) => throw UsageException('Usage request failed (HTTP 403).'),
+  test('exit 2 (an API key, no account quota) is not a failure to retry', () {
+    expect(
+      const AntigravityUsageEndpoint().read(
+        contextFor(
+          run: (_, {required timeout}) async => const CommandResult(
+            exitCode: 2,
+            stdout: '',
+            stderr: 'Usage is not available with a Gemini API key.\n',
+          ),
+        ),
+      ),
+      throwsA(
+        isA<UsageException>()
+            .having((e) => e.kind, 'kind', UsageFailureKind.notAsked)
+            .having(
+              (e) => e.message,
+              'message',
+              contains('Usage is not available with a Gemini API key.'),
+            ),
+      ),
     );
+  });
 
+  test('agy that could not run, or answered without usage, says so', () async {
     await expectLater(
-      const AntigravityUsageEndpoint().read(contextOver(http)),
+      const AntigravityUsageEndpoint().read(
+        contextFor(run: (_, {required timeout}) async => null),
+      ),
       throwsA(
         isA<UsageException>().having(
-          (e) => e.message,
-          'message',
-          contains('403'),
+          (e) => e.kind,
+          'kind',
+          UsageFailureKind.unreachable,
         ),
       ),
     );
-    expect(
-      http.asked.map((u) => u.path),
-      everyElement('/v1internal:retrieveUserQuotaSummary'),
-      reason: 'both hosts asked; loadCodeAssist never is',
-    );
+    for (final stdout in ['not json', '{"status":"SUCCESS","command":{}}']) {
+      await expectLater(
+        const AntigravityUsageEndpoint().read(
+          contextFor(
+            run: (_, {required timeout}) async =>
+                CommandResult(exitCode: 0, stdout: stdout, stderr: ''),
+          ),
+        ),
+        throwsA(
+          isA<UsageException>().having(
+            (e) => e.kind,
+            'kind',
+            UsageFailureKind.unusable,
+          ),
+        ),
+      );
+    }
   });
 
-  group('UsageHttp.postJson error classification', () {
-    test('classifies 401 as auth, 429 as rateLimited, and 503 as serverBusy', () async {
-      UsageHttp httpReturning(int status, {Map<String, String> headers = const {}}) =>
-          UsageHttp(
-            newClient: () => FakeHttpClient(
-              statusCode: status,
-              body: '{}',
-              responseHeaders: headers,
-            ),
-            clock: FixedClock(now),
-          );
-
-      await expectLater(
-        httpReturning(401).postJson(Uri.https('example.com', '/q'), const {}, const {}),
-        throwsA(
-          isA<UsageException>().having(
-            (e) => e.kind,
-            'kind',
-            UsageFailureKind.auth,
-          ),
+  test('no runner means nothing is asked', () {
+    expect(
+      const AntigravityUsageEndpoint().read(contextFor()),
+      throwsA(
+        isA<UsageException>().having(
+          (e) => e.kind,
+          'kind',
+          UsageFailureKind.notAsked,
         ),
-      );
-      await expectLater(
-        httpReturning(429, headers: const {'retry-after': '120'}).postJson(
-          Uri.https('example.com', '/q'),
-          const {},
-          const {},
-        ),
-        throwsA(
-          isA<UsageException>()
-              .having((e) => e.kind, 'kind', UsageFailureKind.rateLimited)
-              .having((e) => e.retryIn, 'retryIn', const Duration(seconds: 120)),
-        ),
-      );
-      await expectLater(
-        httpReturning(503).postJson(Uri.https('example.com', '/q'), const {}, const {}),
-        throwsA(
-          isA<UsageException>().having(
-            (e) => e.kind,
-            'kind',
-            UsageFailureKind.serverBusy,
-          ),
-        ),
-      );
-    });
+      ),
+    );
   });
 }

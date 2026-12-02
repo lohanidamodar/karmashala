@@ -237,19 +237,19 @@ class AgentUsageService {
         localMacHost: home.localMacHost,
         homeFromVariable: home.fromVariable,
         executablePath: installation.executable.path,
-        runExecutable: (arguments) async {
+        executableVersion: installation.version,
+        runExecutable: (arguments, {required timeout}) async {
           try {
             final runner = storeLocator.runnerFor(installation.environmentId);
-            final result = await runner.run(
+            return await runner.run(
               CommandRequest(
                 executable: installation.executable.path,
                 arguments: arguments,
-                timeout: const Duration(seconds: 20),
+                timeout: timeout,
               ),
             );
-            return result.ok;
           } on Object {
-            return false;
+            return null;
           }
         },
         io: home.io,

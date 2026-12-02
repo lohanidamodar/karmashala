@@ -23,7 +23,7 @@ import 'antigravity_usage_endpoint.dart';
 
 /// **Antigravity CLI (`agy`)**, behind the one boundary: a store that yields
 /// identity without content, a conversation id learned after the fact from the
-/// directory it ran in, and the quota summary the Antigravity IDE reads. No
+/// directory it ran in, and the quota its own `agy -p "/usage"` reports. No
 /// stats, no file-change record, no pictures, no account
 /// switching — each degrades rather than guesses.
 class AntigravityAdapter extends AgentAdapter {
