@@ -168,7 +168,9 @@ void main() {
       expect(world.toldRows, [row.id]);
     });
 
-    test('read the agent\'s own fields: a list of workspaces for agy', () {
+    // Karmashala no longer drives agy's TUI, and an adopted row would be
+    // typed into: a pane a person runs agy in stays theirs.
+    test('of terminal agy take no pane over', () {
       final subject = sync();
       show(subject, [pane('pane-1', commandId: 'c')]);
       show(subject, [pane('pane-1', commandId: 'c', commandLine: 'agy')]);
@@ -180,10 +182,7 @@ void main() {
         }),
       );
 
-      final row = world.sessions.getAllByExternalSessionId('agy-1').single;
-      expect(row.paneId, 'pane-1');
-      expect(row.workingDirectory?.path, repoPath);
-      expect(row.agentInstallationId, 'a3');
+      expect(world.sessions.getAllByExternalSessionId('agy-1'), isEmpty);
     });
 
     test('from a pane that runs a row of ours are that row\'s', () {

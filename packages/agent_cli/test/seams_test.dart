@@ -98,14 +98,40 @@ void main() {
       );
       ClaudeCodeChatProtocol(runnerFor: resolve).start(launch);
       CodexChatProtocol(runnerFor: resolve).start(launch);
-      AntigravityChatProtocol(runnerFor: resolve).start(launch);
       GenericChatProtocol(
         agentId: 'roverCli',
         runnerFor: resolve,
       ).start(launch);
 
       expect(asked, everyElement('wsl:Ubuntu'));
-      expect(asked, hasLength(4));
+      expect(asked, hasLength(3));
+    });
+
+    test('Antigravity\'s terminal protocol refuses to start, in words, and '
+        'reaches for no runner', () {
+      final asked = <String>[];
+      expect(
+        () =>
+            AntigravityChatProtocol(
+              runnerFor: (id) {
+                asked.add(id);
+                return FakeCommandRunner(environmentId: id);
+              },
+            ).start(
+              AgentLaunch(
+                workingDirectory: workingDirectory(environmentId: 'wsl:Ubuntu'),
+                installation: agentInstallation(environmentId: 'wsl:Ubuntu'),
+              ),
+            ),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            kAntigravityTerminalWithdrawn,
+          ),
+        ),
+      );
+      expect(asked, isEmpty);
     });
   });
 

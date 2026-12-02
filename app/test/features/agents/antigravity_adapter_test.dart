@@ -59,26 +59,30 @@ void main() {
     expect(events.single.data['text'], 'plain reply');
   });
 
-  test('AntigravityChatProtocol starts the executable bare', () async {
+  // agy's interactive mode is neither ACP nor `--print`, the only ways its
+  // makers allow a program to drive it.
+  test('AntigravityChatProtocol starts nothing, and says where to go', () {
     final runner = FakeCommandRunner();
     final adapter = AntigravityChatProtocol(runnerFor: (_) => runner);
 
-    adapter.start(
-      AgentLaunch(
-        workingDirectory: repository().path,
-        installation: agentInstallation(
-          agentId: AgentIds.antigravity,
-          path: r'C:\bin\antigravity.exe',
+    expect(
+      () => adapter.start(
+        AgentLaunch(
+          workingDirectory: repository().path,
+          installation: agentInstallation(
+            agentId: AgentIds.antigravity,
+            path: r'C:\bin\agy.exe',
+          ),
+        ),
+      ),
+      throwsA(
+        isA<StateError>().having(
+          (e) => e.message,
+          'message',
+          kAntigravityTerminalWithdrawn,
         ),
       ),
     );
-    await Future<void>.delayed(Duration.zero);
-
-    final req = runner.startRequests.single;
-    expect(req.executable, r'C:\bin\antigravity.exe');
-    // `--stdio` is not a flag this CLI has. A default launch passes
-    // nothing: `agy` already prompts before tool use, and the headless
-    // stream-json protocol it documents has not been run.
-    expect(req.arguments, isEmpty);
+    expect(runner.startRequests, isEmpty);
   });
 }

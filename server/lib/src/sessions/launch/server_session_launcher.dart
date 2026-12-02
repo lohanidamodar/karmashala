@@ -165,9 +165,21 @@ class ServerSessionLauncher {
     final chosen = _settings.chosenRunFormOf(
       registry.foldedIdOf(install.agentId),
     );
-    if (chosen == null) return install;
-    return registry.inForm(install, installs, chosen) ?? install;
+    final picked = chosen == null
+        ? install
+        : registry.inForm(install, installs, chosen) ?? install;
+    // A form Karmashala no longer starts gives way to the agent's other form
+    // where that is installed; alone, it is refused at launch in words.
+    if (!_withdrawn(picked.agentId)) return picked;
+    for (final other in AgentRunForm.values) {
+      final there = registry.inForm(picked, installs, other);
+      if (there != null && !_withdrawn(there.agentId)) return there;
+    }
+    return picked;
   }
+
+  bool _withdrawn(String agentId) =>
+      agents.descriptorOf(agentId)?.launch.isWithdrawn ?? false;
 
   /// The mode [agentId] starts under for [purpose], [sessionMode] first,
   /// then Settings, then the agent's declared default.

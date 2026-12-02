@@ -6,6 +6,7 @@ import '../../sessions/session_event_types.dart';
 import '../adapter/agent_chat_protocol.dart';
 import '../domain/agent_ids.dart';
 import '../data/streaming_agent_session.dart';
+import 'antigravity_descriptor.dart';
 
 /// Builds the Antigravity CLI arguments for [launch].
 ///
@@ -182,8 +183,13 @@ class AntigravityChatProtocol implements AgentChatProtocol {
   @override
   String get agentId => AgentIds.antigravity;
 
+  /// Refused: this would run agy's interactive mode and write to it, which is
+  /// neither ACP nor `--print` (`kAntigravityTerminalWithdrawn`).
   @override
   AgentSession start(AgentLaunch launch) {
+    if (antigravityDescriptor.launch.withdrawn case final refusal?) {
+      throw StateError(refusal);
+    }
     final runner = runnerFor(launch.installation.environmentId);
     final request = CommandRequest(
       executable: launch.installation.executable.path,

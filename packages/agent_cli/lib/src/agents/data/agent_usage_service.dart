@@ -246,6 +246,9 @@ class AgentUsageService {
                 executable: installation.executable.path,
                 arguments: arguments,
                 timeout: timeout,
+                // A headless CLI may start its MCP servers; a timed-out run
+                // takes them with it.
+                endsAsTree: true,
               ),
             );
           } on Object {

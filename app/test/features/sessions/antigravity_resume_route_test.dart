@@ -250,38 +250,11 @@ void main() {
   });
 
   group('opening it in a system terminal', () {
-    test('finds the conversation, then actually continues it', () async {
-      // Two things at once, and both matter. The store *does* name the
-      // conversation, so the row stops being a phantom — and the command now
-      // says which one, because `resumeCommandLine` reads the descriptor's
-      // `interactiveResume` (`--conversation` for `agy`) instead of a
-      // hard-coded switch on claudeCode/codex.
-      //
-      // This test used to assert a refusal. That refusal was the stopgap for
-      // exactly this builder: for `agy` it produced the bare executable, which
-      // in a terminal starts a NEW conversation under this session's name. With
-      // the builder reading the registry there is nothing left to refuse here,
-      // and refusing would now be the wrong answer.
+    // Karmashala no longer starts agy's TUI: it drives agy only through ACP
+    // and `--print`. The refusal comes before the store is read, so the row
+    // is left as it was.
+    test('is refused in words, before anything is read or launched', () async {
       writeLastConversations({_repoPath: _conversation});
-      insertPhantom();
-
-      await container
-          .read(sessionActionsProvider)
-          .openSessionInSystemTerminal('phantom', _terminal);
-
-      expect(terminals.launches.single, [
-        r'C:\bin\agy.exe',
-        '--conversation',
-        _conversation,
-      ]);
-      expect(
-        db.server.sessionRows.getById('phantom')!.externalSessionId,
-        _conversation,
-      );
-    });
-
-    test('refuses in the store\'s own words, not the generic one', () async {
-      writeLastConversations({r'C:\elsewhere': _conversation});
       insertPhantom();
 
       await expectLater(
@@ -292,14 +265,15 @@ void main() {
           isA<StateError>().having(
             (e) => e.message,
             'message',
-            allOf(
-              contains(_repoPath),
-              isNot(contains('No resumable CLI session id')),
-            ),
+            kAntigravityTerminalWithdrawn,
           ),
         ),
       );
       expect(terminals.launches, isEmpty);
+      expect(
+        db.server.sessionRows.getById('phantom')!.externalSessionId,
+        isNull,
+      );
     });
   });
 }

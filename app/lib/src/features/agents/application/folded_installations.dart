@@ -74,6 +74,8 @@ List<FoldedInstallations> foldInstallations(
 
 /// [installation] moved to the form chosen for its agent, when one was chosen
 /// and that form is among [installations] on the same machine; else as given.
+/// A form Karmashala no longer starts (`AgentLaunchSpec.withdrawn`) gives way
+/// to the agent's other form on that machine, where it is installed.
 AgentInstallation inChosenForm(
   AgentInstallation installation,
   Iterable<AgentInstallation> installations,
@@ -81,17 +83,29 @@ AgentInstallation inChosenForm(
   Settings settings,
 ) {
   final forms = registry.formsOf(installation.agentId);
+  AgentInstallation? inForm(AgentRunForm form) {
+    final id = forms.idFor(form);
+    if (id == null) return null;
+    if (id == installation.agentId) return installation;
+    return installations
+        .where(
+          (i) =>
+              i.agentId == id && i.environmentId == installation.environmentId,
+        )
+        .firstOrNull;
+  }
+
+  bool withdrawn(AgentInstallation i) =>
+      registry.byId(i.agentId)?.launch.isWithdrawn ?? false;
+
   final chosen = settings.chosenRunFormFor(forms.agentId);
-  final id = chosen == null ? null : forms.idFor(chosen);
-  if (id == null || id == installation.agentId) return installation;
-  return installations
-          .where(
-            (i) =>
-                i.agentId == id &&
-                i.environmentId == installation.environmentId,
-          )
-          .firstOrNull ??
-      installation;
+  final picked = (chosen == null ? null : inForm(chosen)) ?? installation;
+  if (!withdrawn(picked)) return picked;
+  for (final form in AgentRunForm.values) {
+    final other = inForm(form);
+    if (other != null && !withdrawn(other)) return other;
+  }
+  return picked;
 }
 
 /// The agent a session with no project starts on when nobody picks one: the

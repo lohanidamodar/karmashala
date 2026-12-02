@@ -434,11 +434,21 @@ void main() {
 
   group('resumeRefusalFor', () {
     test('says nothing for an agent that declares a convention', () {
-      for (final cli in ['claudeCode', 'codex', 'antigravity']) {
+      for (final cli in ['claudeCode', 'codex']) {
         expect(
           resumeRefusalFor(AgentRegistry.builtIn, cli, 'ext-1'),
           isNull,
           reason: cli,
+        );
+      }
+    });
+
+    test('refuses terminal Antigravity, which Karmashala no longer starts, '
+        'with or without a conversation', () {
+      for (final id in ['ext-1', null]) {
+        expect(
+          resumeRefusalFor(AgentRegistry.builtIn, 'antigravity', id),
+          kAntigravityTerminalWithdrawn,
         );
       }
     });
