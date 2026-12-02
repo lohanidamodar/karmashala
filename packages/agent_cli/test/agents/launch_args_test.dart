@@ -66,8 +66,8 @@ void main() {
   });
 
   group('codexLaunchArgs', () {
-    test('maps permission to approval/sandbox flags', () {
-      // Both axes reach the command line, in axis order.
+    test("maps each of Codex's own modes to its flags", () {
+      // Ask for approval, the default, is a sandbox and an approval policy.
       expect(
         codexLaunchArgs(launch(AgentIds.codex)),
         containsAllInOrder([
@@ -77,13 +77,30 @@ void main() {
           'on-request',
         ]),
       );
-      // And the one flag that replaces both, which supersedes the approval
-      // axis rather than joining it.
+      // Approve for me is one flag, which Codex refuses beside either.
+      final approve = codexLaunchArgs(
+        launch(AgentIds.codex, stored: 'mode=auto'),
+      );
+      expect(approve, contains('--approve-for-me'));
+      expect(approve, isNot(contains('--sandbox')));
+      expect(approve, isNot(contains('--ask-for-approval')));
+      // A session stored with the old bypass flag launches as Full access.
       final bypass = codexLaunchArgs(
         launch(AgentIds.codex, stored: 'sandbox=bypass-all'),
       );
-      expect(bypass, contains('--dangerously-bypass-approvals-and-sandbox'));
-      expect(bypass, isNot(contains('--ask-for-approval')));
+      expect(
+        bypass,
+        containsAllInOrder([
+          '--sandbox',
+          'danger-full-access',
+          '--ask-for-approval',
+          'never',
+        ]),
+      );
+      expect(
+        bypass,
+        isNot(contains('--dangerously-bypass-approvals-and-sandbox')),
+      );
     });
     test('resume adds --resume <id>', () {
       expect(

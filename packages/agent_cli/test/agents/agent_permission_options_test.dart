@@ -4,6 +4,7 @@ import 'package:agent_cli/src/agents/domain/agent_ids.dart';
 import 'package:agent_cli/src/agents/domain/agent_permission_options.dart';
 import 'package:agent_cli/src/agents/domain/agent_permission_support.dart';
 import 'package:agent_cli/src/agents/domain/agent_registry.dart';
+import 'package:agent_cli/src/permissions/permission_risk.dart';
 
 /// What a permission control is allowed to offer, per agent.
 ///
@@ -54,16 +55,29 @@ void main() {
     expect(axes.single.selectedId, 'manual');
   });
 
-  test('Codex offers two axes, not one flattened list', () {
+  test("Codex offers its own four modes in one list, as Codex does", () {
     final axes = permissionAxisOptionsFor(registry.byId(AgentIds.codex));
-    expect(axes.map((a) => a.id), ['sandbox', 'approval']);
-    expect(axes[0].options.map((o) => o.id), [
-      'read-only',
-      'workspace-write',
-      'danger-full-access',
-      'bypass-all',
+    expect(axes.map((a) => a.id), ['mode']);
+    expect(axes.single.options.map((o) => o.label), [
+      'Read only',
+      'Ask for approval',
+      'Approve for me',
+      'Full access',
     ]);
-    expect(axes[1].options.map((o) => o.id), ['on-request', 'never']);
+    expect(axes.single.selectedId, 'workspace-write');
+    expect(axes.single.options.every((o) => o.isSelectable), isTrue);
+  });
+
+  test('a Codex session stored as a sandbox and approval pair shows the mode '
+      'it now is', () {
+    final axes = permissionAxisOptionsFor(
+      registry.byId(AgentIds.codex),
+      selection: const PermissionSelection({
+        'sandbox': 'bypass-all',
+        'approval': 'on-request',
+      }),
+    );
+    expect(axes.single.selectedId, 'agent-full-access');
   });
 
   test('Antigravity offers plan mode, which the old model could not', () {
@@ -78,12 +92,12 @@ void main() {
   });
 
   test('a superseded axis is shown, disabled, and says what replaced it', () {
-    // The live case of the disabled-with-a-reason rule. Codex's bypass flag
-    // replaces the approval policy outright, so every row on that axis is
+    // The disabled-with-a-reason rule, on a two-axis agent shaped like
+    // Codex's old flags: the bypass flag replaces the approval policy outright, so every row on that axis is
     // greyed — shown rather than hidden, because a picker that silently
     // emptied itself would be a different kind of silence.
     final axes = permissionAxisOptionsFor(
-      registry.byId(AgentIds.codex),
+      _twoAxes,
       selection: const PermissionSelection({
         'sandbox': 'bypass-all',
         'approval': 'on-request',
@@ -128,10 +142,10 @@ void main() {
         describeSelection(claude, const PermissionSelection({'mode': 'plan'})),
         'Plan mode',
       );
-      final codex = registry.byId(AgentIds.codex)!.launch.permission;
+      final two = _twoAxes.launch.permission;
       expect(
         describeSelection(
-          codex,
+          two,
           const PermissionSelection({
             'sandbox': 'read-only',
             'approval': 'never',
@@ -142,24 +156,107 @@ void main() {
       // The chip's shorter form, for a control with a third of a window.
       expect(
         describeSelectionShort(
-          codex,
+          two,
           const PermissionSelection({
             'sandbox': 'read-only',
             'approval': 'never',
           }),
         ),
-        'Read-only · Never ask',
+        'Read-only · Never',
+      );
+      final codex = registry.byId(AgentIds.codex)!.launch.permission;
+      expect(
+        describeSelection(codex, const PermissionSelection({'mode': 'auto'})),
+        'Approve for me',
       );
     });
 
     test('a superseded axis is left out of the name and the detail', () {
-      final codex = registry.byId(AgentIds.codex)!.launch.permission;
+      final two = _twoAxes.launch.permission;
       const bypass = PermissionSelection({
         'sandbox': 'bypass-all',
         'approval': 'never',
       });
-      expect(describeSelection(codex, bypass), 'Bypass approvals and sandbox');
-      expect(describeSelectionDetail(codex, bypass), isNot(contains('Never')));
+      expect(describeSelection(two, bypass), 'Bypass approvals and sandbox');
+      expect(describeSelectionDetail(two, bypass), isNot(contains('Never')));
     });
   });
 }
+
+/// No shipped agent has two axes any more; this one is shaped like Codex's
+/// old sandbox and approval flags so the two-axis controls stay held.
+const _twoAxes = AgentDescriptor(
+  id: 'two-axes',
+  displayName: 'Two axes',
+  binaries: AgentBinaries(windows: ['t'], posix: ['t']),
+  launch: AgentLaunchSpec(
+    permission: AgentPermissionSupport.axes(
+      evidence: 'synthetic',
+      axes: [
+        AgentPermissionAxis(
+          id: 'sandbox',
+          label: 'Sandbox',
+          description: '',
+          defaultValueId: 'workspace-write',
+          values: [
+            AgentPermissionValue(
+              id: 'read-only',
+              label: 'Read-only',
+              shortLabel: 'Read-only',
+              description: 'Cannot write.',
+              arguments: ['--sandbox', 'read-only'],
+              permits: PermissionRisk.readOnly,
+              evidence: 'synthetic',
+            ),
+            AgentPermissionValue(
+              id: 'workspace-write',
+              label: 'Write in the workspace',
+              shortLabel: 'Workspace',
+              description: 'Writes in the tree.',
+              arguments: ['--sandbox', 'workspace-write'],
+              permits: PermissionRisk.acceptEdits,
+              evidence: 'synthetic',
+            ),
+            AgentPermissionValue(
+              id: 'bypass-all',
+              label: 'Bypass approvals and sandbox',
+              shortLabel: 'Bypass',
+              description: 'Skips everything.',
+              arguments: ['--bypass'],
+              permits: PermissionRisk.bypass,
+              isDangerous: true,
+              supersedes: ['approval'],
+              evidence: 'synthetic',
+            ),
+          ],
+        ),
+        AgentPermissionAxis(
+          id: 'approval',
+          label: 'Approval policy',
+          description: '',
+          defaultValueId: 'on-request',
+          values: [
+            AgentPermissionValue(
+              id: 'on-request',
+              label: 'Asks when it decides',
+              shortLabel: 'On request',
+              description: 'The model decides.',
+              arguments: ['--ask', 'on-request'],
+              permits: PermissionRisk.bypass,
+              evidence: 'synthetic',
+            ),
+            AgentPermissionValue(
+              id: 'never',
+              label: 'Never ask',
+              shortLabel: 'Never',
+              description: 'Never asks.',
+              arguments: ['--ask', 'never'],
+              permits: PermissionRisk.bypass,
+              evidence: 'synthetic',
+            ),
+          ],
+        ),
+      ],
+    ),
+  ),
+);

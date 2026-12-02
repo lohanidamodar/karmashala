@@ -50,149 +50,152 @@ const codexDescriptor = AgentDescriptor(
           'not check (only tui/src/updates.rs does); the standalone daemon '
           'updater is separate and unaffected by this key.',
     ),
-    // **Codex is two axes, not one**, and squeezing them into a single picker
-    // is what made "accept edits" an approximation with an apology attached. A
-    // *sandbox* decides what may be written; an *approval policy* decides what
-    // must be asked. They are independent flags and they compose.
+    // **Codex's own four modes**, as its pickers name them. A sandbox and an
+    // approval policy are still two flags underneath, but Codex no longer
+    // offers them as two questions: codex-cli 0.166.0's `/permissions` and the
+    // Codex app's composer dropdown both offer one list —
     //
-    //   $ codex --help
-    //     -s, --sandbox <SANDBOX_MODE>
-    //          [possible values: read-only, workspace-write, danger-full-access]
-    //     -a, --ask-for-approval <APPROVAL_POLICY>
-    //          - untrusted:  Only run "trusted" commands … escalate …
-    //          - on-request: The model decides when to ask the user for approval
-    //          - never:      Never ask for user approval …
+    //   Read only         `--sandbox read-only --ask-for-approval on-request`
+    //   Ask for approval  `--sandbox workspace-write --ask-for-approval
+    //                     on-request` (the default)
+    //   Approve for me    `--approve-for-me`: the workspace-write sandbox, with
+    //                     what Codex would ask routed to its auto-reviewer
+    //                     (`approvals_reviewer = "auto_review"`)
+    //   Full access       `--sandbox danger-full-access --ask-for-approval
+    //                     never`, the app's `full-access`
     //
-    // **Declared from the latest Codex only**, which is also the set both
-    // installations on this machine accept:
+    // `--approve-for-me` is a whole mode: clap refuses it beside `--sandbox`,
+    // `--ask-for-approval` or `--dangerously-bypass-approvals-and-sandbox`
+    // ("the argument '--approve-for-me' cannot be used with …", 0.166.0). It is
+    // in 0.153.4's and 0.160.0's option lists too, so no installation this app
+    // has met lacks it.
     //
-    //   Windows 0.145.0  $ codex --ask-for-approval on-failure --help
-    //     [possible values: untrusted, on-request, never]
-    //   WSL     0.151.0  $ codex --ask-for-approval on-failure --help
-    //     [possible values: on-request, never]
+    // `untrusted` is retired ("can prevent Codex from starting", OpenAI's
+    // approvals page), so **Codex has no "ask before anything"**: nothing here
+    // reaches `PermissionRisk.ask`, and a handoff of an ask-every-time session
+    // onto Codex falls to Read only and says so.
     //
-    // `untrusted` is deliberately **not** declared. It exists on 0.145.0 and
-    // 0.151.0 rejects it, and offering a value the installed binary refuses is
-    // how a launch fails outright — which has now happened twice to this one
-    // flag (`on-failure` on 0.145.0, `untrusted` on 0.151.0). The latest set is
-    // a subset of the older one, so declaring it is safe on both.
-    //
-    // The cost is stated rather than hidden: **Codex has no "ask before
-    // anything" left**. Nothing here reaches `PermissionRisk.ask`, and a
-    // handoff of an ask-every-time session onto Codex therefore falls to a
-    // read-only sandbox and says so, instead of pretending.
-    //
-    // `permits` is a **cap**, and the axes compose by `min`: `on-request` and
-    // `never` impose no guaranteed cap of their own (the model may simply not
-    // ask), so the sandbox is what bounds them — which is why read-only+never
-    // is readOnly and danger-full-access+on-request is a bypass.
+    // The ids are the chat form's (codex_acp_descriptor.dart), so one mode is
+    // one id in both forms. The two-axis strings rows and settings were
+    // written with until now are read through [legacyAliases], each onto the
+    // mode that keeps its sandbox.
     permission: AgentPermissionSupport.axes(
       evidence:
-          'codex --help and the rejection messages of '
-          '`--sandbox bogus` / `--ask-for-approval on-failure` on 0.145.0 '
-          '(Windows) and 0.151.0 (WSL)',
+          'codex-cli 0.166.0 (WSL and Windows) --help: -s/--sandbox '
+          '[read-only, workspace-write, danger-full-access], -a '
+          '[on-request, never], --approve-for-me "Route approval requests '
+          'through automatic review using the workspace-write sandbox"; its '
+          '/permissions strings "Read Only", "Approve for me", "Full Access"; '
+          'the Codex app 26.1120 composer.permissionsDropdown labels "Ask for '
+          'approval", "Approve for me", "Full access" '
+          '(full-access = dangerFullAccess + never); '
+          'https://learn.chatgpt.com/docs/agent-approvals-security and '
+          'https://learn.chatgpt.com/codex/permission-modes, read 2026-12-02',
       // Opens its own picker ("/permissions - choose what Codex is allowed to
       // do", codex-cli 0.155.0's slash table); it takes no argument.
       pickerCommand: '/permissions',
       legacyAliases: {
-        'ask': 'approval=on-request;sandbox=workspace-write',
-        'acceptEdits': 'approval=on-request;sandbox=workspace-write',
-        'bypass': 'approval=on-request;sandbox=bypass-all',
+        'ask': 'mode=workspace-write',
+        'acceptEdits': 'mode=workspace-write',
+        'bypass': 'mode=agent-full-access',
+        // The sandbox × approval pairs stored before 2026-12.
+        'approval=on-request;sandbox=read-only': 'mode=read-only',
+        'approval=never;sandbox=read-only': 'mode=read-only',
+        'approval=on-request;sandbox=workspace-write': 'mode=workspace-write',
+        // Codex's old "Agent"; its own picker called the default "Identical
+        // to Agent mode", so it is not widened to Approve for me.
+        'approval=never;sandbox=workspace-write': 'mode=workspace-write',
+        'approval=on-request;sandbox=danger-full-access':
+            'mode=agent-full-access',
+        'approval=never;sandbox=danger-full-access': 'mode=agent-full-access',
+        'approval=on-request;sandbox=bypass-all': 'mode=agent-full-access',
+        'approval=never;sandbox=bypass-all': 'mode=agent-full-access',
+        'sandbox=bypass-all': 'mode=agent-full-access',
       },
       axes: [
         AgentPermissionAxis(
-          id: 'sandbox',
-          label: 'Sandbox',
-          description: 'What Codex may write without escalating.',
+          id: 'mode',
+          label: 'Permissions',
+          description: 'What Codex may do without asking you.',
           defaultValueId: 'workspace-write',
           values: [
             AgentPermissionValue(
               id: 'read-only',
-              label: 'Read-only',
-              shortLabel: 'Read-only',
-              description: 'Codex cannot write. It reads and proposes.',
-              arguments: ['--sandbox', 'read-only'],
+              label: 'Read only',
+              shortLabel: 'Read only',
+              description:
+                  'Reads workspace files. Asks before editing or using the '
+                  'internet.',
+              arguments: [
+                '--sandbox',
+                'read-only',
+                '--ask-for-approval',
+                'on-request',
+              ],
               permits: PermissionRisk.readOnly,
               evidence:
-                  'codex --sandbox bogus --help: "[possible values: '
-                  'read-only, workspace-write, danger-full-access]"',
+                  'codex 0.166.0 /permissions: "Read Only", "Read workspace '
+                  'files, with approval required for edits or internet '
+                  'access"',
             ),
             AgentPermissionValue(
               id: 'workspace-write',
-              label: 'Write in the workspace',
-              shortLabel: 'Workspace',
+              label: 'Ask for approval',
+              shortLabel: 'Ask',
               description:
-                  'Codex may write inside the working tree without asking.',
-              arguments: ['--sandbox', 'workspace-write'],
+                  'Edits and runs commands in the workspace. Asks before '
+                  'editing other files or using the internet.',
+              arguments: [
+                '--sandbox',
+                'workspace-write',
+                '--ask-for-approval',
+                'on-request',
+              ],
               permits: PermissionRisk.acceptEdits,
               evidence:
-                  'codex --sandbox bogus --help: "[possible values: '
-                  'read-only, workspace-write, danger-full-access]"',
+                  'Codex app composer.permissionsDropdown.default: "Ask for '
+                  'approval", "Always ask to edit external files and use the '
+                  'internet"; OpenAI docs: the Auto preset is '
+                  '--sandbox workspace-write --ask-for-approval on-request',
             ),
             AgentPermissionValue(
-              id: 'danger-full-access',
-              label: 'No sandbox',
-              shortLabel: 'No sandbox',
+              id: 'auto',
+              label: 'Approve for me',
+              shortLabel: 'Approve for me',
               description:
-                  'Codex may write anywhere. Only the approval policy is '
-                  'left between it and the machine.',
-              arguments: ['--sandbox', 'danger-full-access'],
-              permits: PermissionRisk.bypass,
+                  'Same workspace limits. Codex\'s auto-reviewer approves or '
+                  'denies what it would ask; only actions it finds unsafe '
+                  'reach you.',
+              arguments: ['--approve-for-me'],
+              permits: PermissionRisk.autoRun,
               evidence:
-                  'codex --sandbox bogus --help: "[possible values: '
-                  'read-only, workspace-write, danger-full-access]"',
+                  'codex 0.166.0 --help: "--approve-for-me  Route approval '
+                  'requests through automatic review using the '
+                  'workspace-write sandbox"; Codex app '
+                  'composer.permissionsDropdown.guardianApproval: "Approve '
+                  'for me", "Only ask for actions detected as potentially '
+                  'unsafe"',
             ),
             AgentPermissionValue(
-              id: 'bypass-all',
-              label: 'Bypass approvals and sandbox',
-              shortLabel: 'Bypass',
+              id: 'agent-full-access',
+              label: 'Full access',
+              shortLabel: 'Full access',
               description:
-                  'Skip all confirmation prompts and execute commands '
-                  'without sandboxing. Codex calls this EXTREMELY DANGEROUS.',
-              arguments: ['--dangerously-bypass-approvals-and-sandbox'],
+                  'No sandbox and no approvals: any file on the computer and '
+                  'the internet.',
+              arguments: [
+                '--sandbox',
+                'danger-full-access',
+                '--ask-for-approval',
+                'never',
+              ],
               permits: PermissionRisk.bypass,
               isDangerous: true,
-              // One flag replaces both, so the approval picker has nothing left
-              // to say and contributes no arguments.
-              supersedes: ['approval'],
               evidence:
-                  'codex --help: "--dangerously-bypass-approvals-and-sandbox  '
-                  'Skip all confirmation prompts and execute commands without '
-                  'sandboxing. EXTREMELY DANGEROUS."',
-            ),
-          ],
-        ),
-        AgentPermissionAxis(
-          id: 'approval',
-          label: 'Approval policy',
-          description: 'When Codex stops to ask.',
-          defaultValueId: 'on-request',
-          values: [
-            AgentPermissionValue(
-              id: 'on-request',
-              label: 'Codex decides when to ask',
-              shortLabel: 'On request',
-              description:
-                  'The model decides when to ask. The sandbox, not this, is '
-                  'what bounds it.',
-              arguments: ['--ask-for-approval', 'on-request'],
-              permits: PermissionRisk.bypass,
-              evidence:
-                  'codex --help: "on-request: The model decides when to ask '
-                  'the user for approval"',
-            ),
-            AgentPermissionValue(
-              id: 'never',
-              label: 'Never ask',
-              shortLabel: 'Never ask',
-              description:
-                  'Never ask. Execution failures go straight back to the '
-                  'model. The sandbox is the only thing left.',
-              arguments: ['--ask-for-approval', 'never'],
-              permits: PermissionRisk.bypass,
-              evidence:
-                  'codex --help: "never: Never ask for user approval '
-                  'Execution failures are immediately returned to the model"',
+                  'Codex app composer.permissionsDropdown.fullAccess: "Full '
+                  'access", "Unrestricted access to the internet and any '
+                  'file on your computer", mapped from dangerFullAccess + '
+                  'approvalPolicy never',
             ),
           ],
         ),
@@ -243,7 +246,7 @@ const codexDescriptor = AgentDescriptor(
     extraDirectory: AgentExtraDirectorySupport.flag(
       '--add-dir',
       // A read-only sandbox refuses it and exits 1 before drawing anything.
-      refusedUnder: {'sandbox': 'read-only'},
+      refusedUnder: {'mode': 'read-only'},
       evidence:
           'codex 0.153.4 --help lists --add-dir among its top-level options '
           '(the list above), one directory per flag. codex 0.160.0 with '

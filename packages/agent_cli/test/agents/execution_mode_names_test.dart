@@ -71,36 +71,24 @@ void main() {
     });
 
     test('in front of the CLI own word where the CLI says something else', () {
-      // Codex spells the same rung as a sandbox. This is the case the whole
-      // change exists for: `read-only` stays, because a person configuring
-      // Codex needs it, and "Plan" is what makes it the same rung as the other
-      // two agents'.
+      // Codex calls the same rung Read only. This is the case the whole
+      // change exists for: Codex's own name stays, because a person
+      // configuring Codex needs it, and "Plan" is what makes it the same rung
+      // as the other two agents'.
       expect(
         describeSelectionFamiliar(
           supportOf(AgentIds.codex),
-          const PermissionSelection({
-            'sandbox': 'read-only',
-            'approval': 'on-request',
-          }),
+          const PermissionSelection({'mode': 'read-only'}),
         ),
-        'Plan (Read-only · Codex decides when to ask)',
+        'Plan · Read only',
       );
     });
 
-    test('bracketed when the CLI supplies more than one word', () {
-      // One borrowed name, two CLI words: the brackets are how a reader tells
-      // which came from where. Codex composes to acceptEdits, the least any
-      // one axis permits.
+    test("joined to the CLI's one word", () {
       final codex = supportOf(AgentIds.codex);
-      const selection = PermissionSelection({
-        'sandbox': 'workspace-write',
-        'approval': 'on-request',
-      });
+      const selection = PermissionSelection({'mode': 'workspace-write'});
       expect(codex.riskOf(selection), PermissionRisk.acceptEdits);
-      expect(
-        describeSelectionFamiliarShort(codex, selection),
-        'Build (Workspace · On request)',
-      );
+      expect(describeSelectionFamiliarShort(codex, selection), 'Build · Ask');
     });
 
     test('never over a rung nobody established', () {
@@ -118,7 +106,10 @@ void main() {
           AgentIds.claudeCode,
           const PermissionSelection({'mode': 'bypassPermissions'}),
         ),
-        (AgentIds.codex, const PermissionSelection({'sandbox': 'bypass-all'})),
+        (
+          AgentIds.codex,
+          const PermissionSelection({'mode': 'agent-full-access'}),
+        ),
         (
           AgentIds.antigravity,
           const PermissionSelection({'mode': 'skip-permissions'}),
