@@ -67,8 +67,7 @@ class AntigravityAdapter extends AgentAdapter {
   AgentActiveModel get activeModel => const AntigravityActiveModel();
 
   @override
-  AgentUsageSupport get usage =>
-      const AgentUsageSupport(endpoint: AntigravityUsageEndpoint());
+  AgentUsageSupport get usage => kAntigravityUsageSupport;
 
   @override
   AgentDirectoryConversations get directoryConversations =>

@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import '../adapter/agent_usage_endpoint.dart';
+import '../adapter/agent_usage_support.dart';
 import '../data/usage_exception.dart';
 import '../data/usage_throttle.dart'
     show kUsageFiveHourWindow, kUsageSevenDayWindow;
@@ -23,6 +24,17 @@ const List<String> kAntigravityUsageArguments = [
   '--output-format',
   'json',
 ];
+
+/// What both forms of Antigravity declare about usage: [AntigravityUsageEndpoint],
+/// **read only when a person asks**. A Google maintainer said `agy -p
+/// "/usage"` is fine on a manual refresh but to "avoid unattended periodic
+/// background polling"
+/// (https://github.com/google-antigravity/antigravity-cli/issues/2053), so no
+/// schedule, session change or other unattended reader runs it.
+const AgentUsageSupport kAntigravityUsageSupport = AgentUsageSupport(
+  endpoint: AntigravityUsageEndpoint(),
+  onlyWhenAsked: true,
+);
 
 /// How long one `agy -p "/usage"` may take before it is given up on.
 const Duration kAntigravityUsageTimeout = Duration(seconds: 30);

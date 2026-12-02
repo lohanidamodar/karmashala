@@ -1,3 +1,4 @@
+import 'package:agent_cli/descriptors.dart' show AgentIds, AgentRegistry;
 import 'package:agent_cli/process.dart' show CommandResult;
 import 'package:agent_cli/src/agents/adapter/agent_usage_endpoint.dart';
 import 'package:agent_cli/usage.dart';
@@ -229,6 +230,23 @@ void main() {
             UsageFailureKind.unusable,
           ),
         ),
+      );
+    }
+  });
+
+  // https://github.com/google-antigravity/antigravity-cli/issues/2053
+  test('both forms read usage only when a person asks', () {
+    for (final id in [AgentIds.antigravity, AgentIds.antigravityAcp]) {
+      final usage = AgentRegistry.builtIn.adapterFor(id)!.usage!;
+      expect(usage.onlyWhenAsked, isTrue, reason: id);
+      expect(usage.endpoint, isA<AntigravityUsageEndpoint>(), reason: id);
+    }
+    // Nobody else is held to it.
+    for (final id in [AgentIds.claudeCode, AgentIds.codex]) {
+      expect(
+        AgentRegistry.builtIn.adapterFor(id)!.usage!.onlyWhenAsked,
+        isFalse,
+        reason: id,
       );
     }
   });

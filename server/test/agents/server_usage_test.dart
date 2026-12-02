@@ -57,16 +57,14 @@ void main() {
     createdAt: start,
   );
 
-  void record(
-    List<AgentInstallation> rows, {
-    Set<String> probed = const {},
-  }) => service.reconcileProbe(
-    environmentId: localHostEnvironmentId,
-    readAt: clock.nowUtc(),
-    found: rows,
-    probed: probed,
-    readings: const {},
-  );
+  void record(List<AgentInstallation> rows, {Set<String> probed = const {}}) =>
+      service.reconcileProbe(
+        environmentId: localHostEnvironmentId,
+        readAt: clock.nowUtc(),
+        found: rows,
+        probed: probed,
+        readings: const {},
+      );
 
   List<DataChange> toldChanges() => [for (final b in told) ...b.changes];
 
@@ -307,6 +305,83 @@ void main() {
       folded.value.single.accountKey,
       '${AgentIds.antigravity}@$localHostEnvironmentId',
     );
+  });
+
+  // https://github.com/google-antigravity/antigravity-cli/issues/2053: agy's
+  // `/usage` only on a manual refresh, never polled.
+  group('Antigravity is read only when a person asks', () {
+    const agyAccount = '${AgentIds.antigravity}@$localHostEnvironmentId';
+
+    setUp(() {
+      record(
+        [
+          installation('claude1', AgentIds.claudeCode),
+          installation('agy1', AgentIds.antigravity, path: '/bin/agy'),
+        ],
+        probed: {AgentIds.claudeCode, AgentIds.antigravity},
+      );
+    });
+
+    test('the schedule never reads it, nor a refresh of every account '
+        'nobody asked for', () async {
+      work.usage.start();
+      await pumpEventQueue();
+      expect(vendor.asked.map((i) => i.agentId), [AgentIds.claudeCode]);
+      await work.usage.refresh();
+      expect(vendor.asked.map((i) => i.agentId), [AgentIds.claudeCode]);
+      final state = work.usage.states().singleWhere(
+        (s) => s.accountKey == agyAccount,
+      );
+      expect(state.usage, isNull);
+      expect(state.nextAt, isNull);
+    });
+
+    test('a client\'s Refresh reads it; the reading keeps its time, and is '
+        'not due again on its own', () async {
+      final reply = await app.handleLater(
+        const UsageRefresh(accountKey: agyAccount),
+      );
+      expect(vendor.asked.map((i) => i.id), ['agy1']);
+      final state = reply.value.single;
+      expect(state.usage!.fetchedAt, start);
+      expect(state.nextAt, isNull);
+
+      // An hour on, a session moving or a sweep asks nothing of agy, and the
+      // reading stands with its own time.
+      clock.advance(const Duration(hours: 1));
+      await work.usage.refresh(accountKey: agyAccount);
+      expect(vendor.asked.map((i) => i.id), ['agy1']);
+      expect(
+        work.usage
+            .states()
+            .singleWhere((s) => s.accountKey == agyAccount)
+            .usage!
+            .fetchedAt,
+        start,
+      );
+      // An unattended reader gets the last reading, its age on it.
+      expect(
+        (await vendor.fetch(
+          work.usage.accounts().singleWhere((i) => i.id == 'agy1'),
+          const [],
+        )).fetchedAt,
+        start,
+      );
+      expect(vendor.asked.map((i) => i.id), ['agy1']);
+    });
+
+    test('an unattended reader with no reading is told it is not checked', () {
+      expect(
+        vendor.fetch(installation('agy1', AgentIds.antigravity), const []),
+        throwsA(
+          isA<UsageException>().having(
+            (e) => e.kind,
+            'kind',
+            UsageFailureKind.notAsked,
+          ),
+        ),
+      );
+    });
   });
 
   test('a session row moving asks again — free inside the floor', () async {
