@@ -12,7 +12,12 @@ class StoreServerLaunch {
   const StoreServerLaunch({
     required this.environment,
     required this.executable,
+    this.acpListing,
   });
+
+  /// Set when the store is listed through the agent's own ACP `session/list`
+  /// rather than a store server of its own (Antigravity: `agy acp`).
+  final AcpStoreListing? acpListing;
 
   /// Where the CLI runs. `CommandRunnerFactory` maps it to a `wsl.exe -d …`
   /// invocation for a WSL install and to the executable itself for a local one.
@@ -25,4 +30,21 @@ class StoreServerLaunch {
 
   @override
   String toString() => 'StoreServerLaunch(${environment.id}, $executable)';
+}
+
+/// How a store is listed over ACP, as plain data: the arguments that start
+/// the agent's ACP server on its own executable, the release from which its
+/// `session/list` is trusted, and the release discovery read here.
+class AcpStoreListing {
+  const AcpStoreListing({
+    required this.arguments,
+    required this.since,
+    required this.version,
+  });
+
+  final List<String> arguments;
+  final String since;
+
+  /// What discovery read off the executable, or null when it read nothing.
+  final String? version;
 }

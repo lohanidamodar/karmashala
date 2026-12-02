@@ -161,16 +161,51 @@ class CliStoreLocator {
     for (final installation in installations) {
       if (installation.environmentId != environment.id) continue;
       final agentId = installation.agentId;
-      if (registry.adapterFor(agentId)?.storeServer == null) continue;
-      launches.putIfAbsent(
-        agentId,
-        () => StoreServerLaunch(
-          environment: environment,
-          executable: installation.executable.path,
-        ),
-      );
+      final adapter = registry.adapterFor(agentId);
+      if (adapter?.storeServer != null) {
+        launches.putIfAbsent(
+          agentId,
+          () => StoreServerLaunch(
+            environment: environment,
+            executable: installation.executable.path,
+          ),
+        );
+        continue;
+      }
+      final listing = adapter?.store == null
+          ? null
+          : _acpListingFor(agentId, installation.version);
+      if (listing != null) {
+        launches.putIfAbsent(
+          agentId,
+          () => StoreServerLaunch(
+            environment: environment,
+            executable: installation.executable.path,
+            acpListing: listing,
+          ),
+        );
+      }
     }
     return launches;
+  }
+
+  /// How [agentId]'s store is listed through its chat form's own ACP server
+  /// — the same program, started with its ACP subcommand — when that form
+  /// declares a trusted `session/list` (`AcpLaunchSpec.sessionLifecycle`).
+  /// [version] is what discovery read off this installation; the listing
+  /// still checks the release the server reports before it asks.
+  AcpStoreListing? _acpListingFor(String agentId, String? version) {
+    final chatId = registry.formsOf(agentId).chatId;
+    if (chatId == null || chatId == agentId) return null;
+    final acp = registry.byId(chatId)?.acp;
+    final subcommand = acp?.cliSubcommand;
+    final lifecycle = acp?.sessionLifecycle;
+    if (subcommand == null || lifecycle == null) return null;
+    return AcpStoreListing(
+      arguments: subcommand.arguments,
+      since: lifecycle.since,
+      version: version,
+    );
   }
 
   /// One home per registry agent that declares a store, under [homeDirectory].
