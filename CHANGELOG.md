@@ -17,6 +17,11 @@ installs claim the same version name.
 
 ---
 
+## 1.34.30 — 2026-12-02 (build 97)
+
+- **Antigravity runs only through its supported routes: ACP and `agy -p`.** Usage is read with `agy -p /usage` in JSON, and only when you press Refresh, never on a timer. The internal quota API, the `agy models` list and the terminal (TUI) form are gone; a terminal Antigravity session says so and offers Switch agent to Antigravity · Chat. Antigravity chats are reopened with ACP `session/resume`, closed with `session/close` and listed with `session/list` (agy 1.5.15 and later) instead of by reading its private files.
+- **Codex's permissions match the Codex app.** Read only, Ask for approval (the default), Approve for me (`--approve-for-me`) and Full access replace the old sandbox × approval grid, in the terminal and ACP forms alike; sessions and settings saved with the old choices read as the matching new one.
+
 ## 1.34.29 — 2026-12-01 (build 96)
 
 - **Idle agents can be put to sleep.** Settings › Sessions › Session limits › "Put idle agents to sleep" (off by default, or after 30 minutes to 8 hours) stops an agent that has sat idle that long, freeing its memory — 350–550 MB each. Its conversation is kept: the session reads Asleep, with a moon, and your next message wakes it on the same conversation. An agent that is working, asking, has messages waiting, has children still running, or has no conversation to resume is never put to sleep.
