@@ -635,7 +635,7 @@ class _TranscriptParse {
     switch (json['operation']) {
       case 'enqueue':
         int? row;
-        if (text != null && !text.contains(_taskNotificationMarker)) {
+        if (text != null && !_queuedByNobody(text)) {
           row = messages.length;
           messages.add(
             TranscriptMessage(
@@ -1388,8 +1388,21 @@ void _addQueuedPrompt(
   DateTime? at,
 ) {
   if (attachment['commandMode'] == 'task-notification') return;
+  // Another agent's message, queued as a prompt is: one line saying it came,
+  // never a bubble of the person's (owner, 2026-12-10).
+  final agent = _queuedFromAgent(attachment);
+  if (agent != null) {
+    out.add(
+      TranscriptMessage(
+        role: kTranscriptNoticeRole,
+        text: '$agent reported back',
+        at: at,
+      ),
+    );
+    return;
+  }
   final text = _queuedText(attachment['prompt']);
-  if (text == null || text.contains(_taskNotificationMarker)) return;
+  if (text == null || _queuedByNobody(text)) return;
   out.add(TranscriptMessage(role: 'user', text: text, at: at, queued: true));
 }
 
@@ -1758,6 +1771,28 @@ final RegExp _readLineNumber = RegExp(r'^\s*\d+(\t|$)');
 
 /// The wrapper a background task's outcome arrives in, as the parent's own turn.
 const String _taskNotificationMarker = '<task-notification>';
+
+/// The wrapper a message from another agent — a subagent's report, a peer
+/// session's note — arrives in, queued like a prompt the person typed.
+const String _agentMessageMarker = '<agent-message';
+
+/// Whether a queued message's [text] was written by the harness or another
+/// agent rather than typed by the person.
+bool _queuedByNobody(String text) =>
+    text.contains(_taskNotificationMarker) ||
+    text.trimLeft().startsWith(_agentMessageMarker);
+
+/// The agent a `queued_command`'s `origin` names when it is not the person:
+/// a subagent's or peer's name, `'an agent'` when it gives none, and null for
+/// the person's own message or a record with no origin.
+String? _queuedFromAgent(Map<dynamic, dynamic> attachment) {
+  final origin = attachment['origin'];
+  if (origin is! Map) return null;
+  final kind = origin['kind'];
+  if (kind is! String || kind == 'human') return null;
+  final name = origin['name'];
+  return name is String && name.isNotEmpty ? name : 'an agent';
+}
 
 /// Compiled once for the process: this runs on every user turn of every parse.
 final RegExp _taskIdPattern = RegExp(r'<task-id>([^<]*)</task-id>');
