@@ -1,6 +1,7 @@
 import 'dart:async';
 
-import 'package:agent_cli/stream.dart' show isCachedToolImage, pathFromFileUri;
+import 'package:agent_cli/stream.dart'
+    show isCachedToolImage, kPreviewableImageExtensions, pathFromFileUri;
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -75,6 +76,13 @@ bool isInlineImagePath(String path) => isTranscriptPicture(path);
 
 final _markdownImageSyntax = RegExp(r'!\[[^\]\n]*\]\([^)\n]*\)');
 
+/// A dot and a picture's extension, anywhere — what [isInlineImagePath]
+/// needs a path to end in, so text without one names no picture.
+final _pictureExtension = RegExp(
+  '\\.(?:${{...kPreviewableImageExtensions, 'svg'}.join('|')})',
+  caseSensitive: false,
+);
+
 /// A picture named with no folder, `shot.png`, which the path links leave
 /// alone; never the tail of a longer path or address.
 final _bareImageName = RegExp(
@@ -86,6 +94,11 @@ final _bareImageName = RegExp(
 /// as `![alt](path)` are left out: the markdown draws them where they stand.
 List<String> inlineImagePaths(String? text) {
   if (text == null || text.isEmpty) return const [];
+  // Every picture's name ends in a picture's extension; text naming none is
+  // done with in one scan. The chat asks this of every tool call's command
+  // and output on each streamed chunk: 80–117 ms of a 152 ms tick at 2,000
+  // turns went to the path patterns below (2026-12-10).
+  if (!_pictureExtension.hasMatch(text)) return const [];
   final plain = text.replaceAll(_markdownImageSyntax, ' ');
   final found = <(int, String)>[
     for (final match in kTranscriptPathPattern.allMatches(plain))
