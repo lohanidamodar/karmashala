@@ -17,6 +17,15 @@ installs claim the same version name.
 
 ---
 
+## 1.34.31 — 2026-12-10 (build 98)
+
+- **Jump between your own messages.** A rail of markers down the chat's right edge, one per message you sent, the one in view marked; hover it for the list by first line and time, and click to land that message at the top of the view. Alt+↑ / Alt+↓ step between them from anywhere in the chat, the message box included. On a phone, a button opens the same list as a sheet.
+- **Chats open on the newest message, at once.** Opening a chat no longer flashes its older messages and slides down for most of a second: the newest message is on the first frame drawn (2 frames to rest, was 45, in a 400-turn benchmark).
+- **Streaming is lighter.** Each streamed chunk no longer scans every tool output in the conversation for pictures: 30 ms a chunk at 2,000 turns, was 152 ms.
+- **Sending a message no longer pulls Karmashala to the front.** Switching to another app right after Send left you there for a second, then the window came back over it; the message box now waits for you to return before taking the keys.
+- **A subagent's report is no longer shown as your message.** Claude Code delivers it the way it delivers a message you send mid-turn; it now shows as one line, "web-fetch reported back".
+- **The side panel follows the dashboard.** With the Agent dashboard in front, Media, Artifacts, Plan, Checkpoints, Files and Changes describe the card you have open (peeked, or the one the keyboard is on), not whatever tab was in front before.
+
 ## 1.34.30 — 2026-12-02 (build 97)
 
 - **Antigravity runs only through its supported routes: ACP and `agy -p`.** Usage is read with `agy -p /usage` in JSON, and only when you press Refresh, never on a timer. The internal quota API, the `agy models` list and the terminal (TUI) form are gone; a terminal Antigravity session says so and offers Switch agent to Antigravity · Chat. Antigravity chats are reopened with ACP `session/resume`, closed with `session/close` and listed with `session/list` (agy 1.5.15 and later) instead of by reading its private files.
