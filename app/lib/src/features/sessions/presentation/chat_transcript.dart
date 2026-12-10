@@ -199,6 +199,11 @@ class ChatTranscriptView extends StatefulWidget {
   @visibleForTesting
   static int debugMessageBuildCount = 0;
 
+  /// Jumps to the newest message, counted so a cost test can see how many
+  /// times opening or streaming had to chase the list's end.
+  @visibleForTesting
+  static int debugBottomJumps = 0;
+
   @override
   State<ChatTranscriptView> createState() => _ChatTranscriptViewState();
 }
@@ -384,6 +389,7 @@ class _ChatTranscriptViewState extends State<ChatTranscriptView>
 
   void _jumpToBottom() {
     if (_scroll.hasClients) {
+      ChatTranscriptView.debugBottomJumps++;
       _scroll.jumpTo(_scroll.position.maxScrollExtent);
     }
   }
@@ -405,13 +411,39 @@ class _ChatTranscriptViewState extends State<ChatTranscriptView>
     // selection dragged past the top edge scrolls the list a step at a time,
     // and each step built rows that re-measured the end: the reader is
     // leaving the bottom.
-    if (pos == null ||
-        pos.userScrollDirection != ScrollDirection.idle ||
-        pos.isScrollingNotifier.value) {
+    if (pos == null || pos.userScrollDirection != ScrollDirection.idle) {
       return false;
     }
-    if (pos.pixels < pos.maxScrollExtent) _jumpToBottom();
+    // Past the end — the end was an estimate, and the rows built at it
+    // measured shorter — is snapped back at once, even mid-spring: left to the
+    // physics, opening a chat slid back up for ~40 frames (2026-12-10).
+    final past = pos.pixels > pos.maxScrollExtent;
+    if (pos.isScrollingNotifier.value && !past) return false;
+    if (pos.pixels != pos.maxScrollExtent) _jumpToBottom();
     return false;
+  }
+
+  /// Whether the list has found its end since it was first drawn. Until then
+  /// it is drawn clear: its first frame sits at the top of the window, and a
+  /// chat opened on its oldest held messages flashed them before jumping.
+  bool _placed = false;
+
+  /// Whether the list (not the empty state) has been built yet.
+  bool _listBuilt = false;
+
+  /// Shows the list two frames after it is first built: the first lays it
+  /// out at the top, after which [_onMetrics] jumps it to the end, and the
+  /// second lays it out there.
+  void _placeWhenBuilt(int total) {
+    if (total == 0 || _listBuilt) return;
+    _listBuilt = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() => _placed = true);
+      });
+      // A frame is asked for: nothing else may be scheduling one.
+      if (mounted) WidgetsBinding.instance.scheduleFrame();
+    });
   }
 
   /// Coming back on screen — Chat after Terminal, or the phone's group in
@@ -438,6 +470,7 @@ class _ChatTranscriptViewState extends State<ChatTranscriptView>
     final onScreen = Visibility.of(context);
     _followVisibility(onScreen);
     final total = widget.messages.length;
+    _placeWhenBuilt(total);
     final start = math.max(0, total - _shown);
     final visible = widget.messages.sublist(start);
     _followRunningCommands(visible, onScreen);
@@ -699,7 +732,10 @@ class _ChatTranscriptViewState extends State<ChatTranscriptView>
                                                   onNotification: _onMetrics,
                                                   // The pane's whole width (owner, 2026-09-28),
                                                   // with a gutter so no word touches its edge.
-                                                  child: list(gutter),
+                                                  child: Opacity(
+                                                    opacity: _placed ? 1 : 0,
+                                                    child: list(gutter),
+                                                  ),
                                                 ),
                                           ),
                                         ),
