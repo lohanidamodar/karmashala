@@ -77,8 +77,14 @@ class TranscriptMediaBlock {
   factory TranscriptMediaBlock.inline(
     String mediaType,
     String data,
-    TranscriptMediaOrigin origin,
-  ) => TranscriptMediaBlock._(origin: origin, data: data, mediaType: mediaType);
+    TranscriptMediaOrigin origin, {
+    String? tool,
+  }) => TranscriptMediaBlock._(
+    origin: origin,
+    data: data,
+    mediaType: mediaType,
+    tool: tool,
+  );
 
   final TranscriptMediaOrigin origin;
   final String? path;
