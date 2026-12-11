@@ -1,3 +1,4 @@
+import 'package:path/path.dart' as p;
 import 'package:karmashala_data_protocol/karmashala_data_protocol.dart';
 
 /// Brings a peer's mirror of one of this server's checkouts up to the
@@ -18,3 +19,8 @@ abstract interface class PeerCheckoutSync {
 /// safe as one folder name on any machine.
 String peerProjectKey(String repositoryId) =>
     repositoryId.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+
+/// Where this machine keeps the mirror it runs [project] in for the paired
+/// [device]: fixed for every sync, so a hot reload reads in place.
+String hostMirrorPath(String dataDirectory, String device, String project) =>
+    p.join(dataDirectory, 'mirrors', peerProjectKey(device), project);
