@@ -6,6 +6,7 @@ import 'package:karmashala_data_protocol/karmashala_data_protocol.dart';
 import 'package:karmashala_flutter_apps/flutter_apps.dart';
 import 'package:karmashala_host/src/devices/peers/peer_checkout_sync.dart';
 import 'package:karmashala_host/src/devices/runs/host_runs_work.dart';
+import 'package:karmashala_host/src/devices/runs/host_tunnels.dart';
 import 'package:karmashala_host/src/flutter/flutter_loop.dart'
     show FlutterLoopOutcome;
 import 'package:path/path.dart' as p;
@@ -263,6 +264,40 @@ void main() {
         isNotNull,
       );
     });
+
+    test('tunnels reach only its own apps\' VM services', () async {
+      expect(
+        work.vmServiceOf('win-box', '127.0.0.1:5/a='),
+        Uri.parse('ws://127.0.0.1:5/a=/ws'),
+      );
+      expect(work.vmServiceOf('other-box', '127.0.0.1:5/a='), isNull);
+      expect(work.vmServiceOf('win-box', '127.0.0.1:9/mine='), isNull);
+      // Until serve gives it tunnels, every tunnel is refused in words.
+      await expectLater(
+        work.handle(
+          const HostRunsTunnelOpen('127.0.0.1:5/a='),
+          device: 'win-box',
+        ),
+        refused(DataRefusalCode.unavailable, 'no tunnels'),
+      );
+      expect(
+        work.followRefusal('win-box', kTunnelBytesStream, 't1'),
+        isNotNull,
+      );
+      work.tunnels = HostTunnels(target: work.vmServiceOf);
+      // Dispatched to them, which refuse an app this peer did not start.
+      await expectLater(
+        work.handle(
+          const HostRunsTunnelOpen('127.0.0.1:9/mine='),
+          device: 'win-box',
+        ),
+        refused(DataRefusalCode.denied, 'not an app this machine runs'),
+      );
+      expect(
+        work.followRefusal('win-box', kTunnelBytesStream, 't1'),
+        contains('no tunnel'),
+      );
+    });
   });
 }
 
@@ -325,7 +360,9 @@ class _FakeFlutter implements HostRunsFlutter {
   FlutterCommandRun? byPane(String paneId) {
     final run = runs[paneId];
     final app = apps[paneId];
-    return app == null ? run : run?.copyWith(appId: app);
+    return app == null
+        ? run
+        : run?.copyWith(appId: app, vmServiceUri: 'ws://$app/ws');
   }
 
   @override

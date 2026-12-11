@@ -265,6 +265,8 @@ void main() {
       expect(logs.ended, kDeviceRunsRefusal);
       final output = await opened(client, 6, kRunOutputStream, 'hosted-1');
       expect(output.ended, kDeviceRunsRefusal);
+      final tunnel = await opened(client, 7, kTunnelBytesStream, 't-own');
+      expect(tunnel.ended, kDeviceRunsRefusal);
     });
 
     test('a device on another machine is refused: nothing chains', () async {
@@ -395,6 +397,15 @@ void main() {
       );
       expect(strange.ended, contains('not an app'));
     });
+
+    test('its own tunnel\'s bytes open; another\'s are refused', () async {
+      data.streamSources[kTunnelBytesStream] = _Screens();
+      final client = await connectRuns();
+      final own = await opened(client, 5, kTunnelBytesStream, 't-own');
+      expect(own.ended, isNull);
+      final other = await opened(client, 6, kTunnelBytesStream, 't-other');
+      expect(other.ended, contains('no tunnel "t-other"'));
+    });
   });
 
   test('pair --grants runs is device_host and device_runs', () {
@@ -474,8 +485,11 @@ class _Runs implements HostRunsWork, HostRunFollowing {
 
   @override
   String? followRefusal(String device, String source, String key) =>
-      device == 'win-box' && (key == 'hosted-1' || key == '127.0.0.1:5/a=')
+      device == 'win-box' &&
+          (key == 'hosted-1' || key == '127.0.0.1:5/a=' || key == 't-own')
       ? null
+      : source == kTunnelBytesStream
+      ? 'no tunnel "$key" is yours'
       : source == kRunOutputStream
       ? 'no run "$key" was started on this machine by yours'
       : '"$key" is not an app this machine runs for yours';

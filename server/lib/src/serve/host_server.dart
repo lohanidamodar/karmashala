@@ -12,6 +12,7 @@ import 'package:karmashala_data_protocol/karmashala_data_protocol.dart'
         kDeviceScreenStream,
         kFlutterLogsStream,
         kRunOutputStream,
+        kTunnelBytesStream,
         splitRemoteDeviceId;
 
 import '../companion/companion_handler.dart';
@@ -25,8 +26,7 @@ import '../domain/session_registry.dart';
 import '../domain/write_token.dart';
 import '../pty/pty.dart';
 import '../server/server_admin.dart';
-import '../ssh/ssh_domain.dart'
-    show BoxRelay, BoxRelayClient, BoxRelayPeer;
+import '../ssh/ssh_domain.dart' show BoxRelay, BoxRelayClient, BoxRelayPeer;
 import '../status/daemon_prompt_answers.dart';
 import '../transport/link_trust.dart';
 import '../transport/transport.dart';
@@ -568,13 +568,15 @@ class _ClientSession implements BoxRelayPeer {
     switch (message) {
       case PairMessage():
         requestId = message.requestId;
-        refusal = 'pairing is opened on the server\'s own machine, not over '
+        refusal =
+            'pairing is opened on the server\'s own machine, not over '
             'a remote link';
       case CompanionNoticeMessage():
         return true;
       case OpenMessage():
         requestId = message.requestId;
-        refusal = 'a client on another machine opens terminals through the '
+        refusal =
+            'a client on another machine opens terminals through the '
             'server (terminals.open), not by argv';
       case ServerCallMessage() when !_trust.admin:
         _send(
@@ -624,6 +626,7 @@ class _ClientSession implements BoxRelayPeer {
         if (read == null) return true;
         final String refusal;
         if (read.source == kFlutterLogsStream ||
+            read.source == kTunnelBytesStream ||
             read.source == kRunOutputStream) {
           // A run it started here (P3), by its `device_runs` grant.
           final why = _runStreamRefusal(read.source, read.key);
@@ -1059,39 +1062,41 @@ class _ClientSession implements BoxRelayPeer {
   /// [kUnackedOutputBytes] are out unacknowledged.
   void _pump(int ref, _Flow flow, int from) {
     late final StreamSubscription<OutputChunk> subscription;
-    subscription = flow.session.readFrom(from).listen(
-      (chunk) {
-        if (flow.stalled) return;
-        var at = chunk.offset < flow.sent ? flow.sent : chunk.offset;
-        while (at < chunk.nextOffset) {
-          if (_acks && at - flow.acked >= kUnackedOutputBytes) {
-            flow.stalled = true;
-            unawaited(subscription.cancel());
-            return;
-          }
-          final end = at + kOutputChunkBytes < chunk.nextOffset
-              ? at + kOutputChunkBytes
-              : chunk.nextOffset;
-          _send(
-            OutputMessage(
-              ref,
-              at,
-              Uint8List.sublistView(
-                chunk.bytes,
-                at - chunk.offset,
-                end - chunk.offset,
-              ),
-            ),
-          );
-          at = end;
-          flow.sent = end;
-        }
-        _paceOutput(subscription);
-      },
-      onDone: () {
-        if (!flow.stalled && flow.exitPending) _sendExit(ref, flow.session);
-      },
-    );
+    subscription = flow.session
+        .readFrom(from)
+        .listen(
+          (chunk) {
+            if (flow.stalled) return;
+            var at = chunk.offset < flow.sent ? flow.sent : chunk.offset;
+            while (at < chunk.nextOffset) {
+              if (_acks && at - flow.acked >= kUnackedOutputBytes) {
+                flow.stalled = true;
+                unawaited(subscription.cancel());
+                return;
+              }
+              final end = at + kOutputChunkBytes < chunk.nextOffset
+                  ? at + kOutputChunkBytes
+                  : chunk.nextOffset;
+              _send(
+                OutputMessage(
+                  ref,
+                  at,
+                  Uint8List.sublistView(
+                    chunk.bytes,
+                    at - chunk.offset,
+                    end - chunk.offset,
+                  ),
+                ),
+              );
+              at = end;
+              flow.sent = end;
+            }
+            _paceOutput(subscription);
+          },
+          onDone: () {
+            if (!flow.stalled && flow.exitPending) _sendExit(ref, flow.session);
+          },
+        );
     flow.subscription = subscription;
   }
 
