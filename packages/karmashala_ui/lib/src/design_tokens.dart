@@ -968,6 +968,10 @@ class Chrome {
   /// The dashboard strip's search field, at 1x text.
   static const stripSearchWidth = 220.0;
 
+  /// The most a compact picker in a toolbar row takes — the run bar's
+  /// device — before its name ellipsizes.
+  static const toolbarPickerMaxWidth = 240.0;
+
   /// The dashboard's chat beside its board: it opens [peekWidth] wide and a
   /// drag keeps it between [peekMinWidth] and [peekMaxWidth].
   static const peekWidth = 520.0;

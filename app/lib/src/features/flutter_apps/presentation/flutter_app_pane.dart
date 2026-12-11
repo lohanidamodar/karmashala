@@ -7,8 +7,10 @@ import 'package:karmashala_ui/icons.dart';
 import 'package:karmashala_ui/tokens.dart';
 import '../../../core/util/clock_provider.dart';
 import 'package:karmashala_session/resume.dart' show describeAge;
+import '../../devices/application/remote_devices.dart';
 import '../application/attached_apps.dart';
 import '../application/flutter_app_ui_providers.dart';
+import '../application/remote_runs.dart';
 import 'package:karmashala_data_protocol/karmashala_data_protocol.dart'
     show DataRefused;
 import 'package:karmashala_flutter_apps/flutter_apps.dart';
@@ -170,6 +172,11 @@ class _ActionsState extends ConsumerState<_Actions> {
         ? null
         : 'No Flutter tool is attached to this app, so there is nothing to '
               'recompile the sources.';
+    // An app on another machine says which; its buttons are the same — the
+    // server forwards them there.
+    final via = remoteAppPeerId(app.id) == null
+        ? null
+        : remoteAppVia(app.id, ref.watch(remoteDeviceListingProvider).value);
 
     return Padding(
       padding: const EdgeInsets.symmetric(
@@ -181,6 +188,17 @@ class _ActionsState extends ConsumerState<_Actions> {
         runSpacing: Insets.xs,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
+          if (via != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: Insets.sm),
+              child: Text(
+                via,
+                key: const Key('flutter-app-via'),
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
           _Action(
             icon: AppIcons.arrowsClockwise,
             label: 'Hot reload',

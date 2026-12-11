@@ -201,4 +201,19 @@ void main() {
       expect(isProjectPane(notePaneId('n1')), isFalse);
     });
   });
+
+  group('a remote run pane id', () {
+    test('round-trips a prefixed pane id and is a document pane', () {
+      const remote = 'mac/hosted-3';
+      expect(remoteRunPaneKey(remoteRunPaneId(remote)), remote);
+      expect(isRemoteRunPane(remoteRunPaneId(remote)), isTrue);
+      expect(isDocumentPane(remoteRunPaneId(remote)), isTrue);
+      expect(isDevicePreviewPane(remoteRunPaneId(remote)), isFalse);
+    });
+
+    test('names no run when the id is not one', () {
+      expect(remoteRunPaneKey(kRemoteRunPanePrefix), isNull);
+      expect(remoteRunPaneKey(devicePreviewPaneId('mac/SIM-1')), isNull);
+    });
+  });
 }

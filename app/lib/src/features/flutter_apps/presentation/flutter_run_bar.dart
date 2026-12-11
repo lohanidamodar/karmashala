@@ -1,14 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:karmashala_data_protocol/karmashala_data_protocol.dart'
-    show DataRefused;
+    show DataRefused, splitRemoteDeviceId;
 import 'package:karmashala_flutter_apps/flutter_apps.dart';
 import 'package:karmashala_git/repositories.dart';
 import 'package:karmashala_ui/icons.dart';
 import 'package:karmashala_ui/tokens.dart';
 
+import '../../../app/shell/workbench_tabs.dart' show remoteRunOpenerProvider;
 import '../../explorer/application/checkout_picker.dart';
+import '../application/remote_runs.dart';
 import '../application/run_configurations.dart';
+import 'run_device_picker.dart';
 
 /// Run the selected checkout under one of its project's run configurations,
 /// on the server, in a session every window shows. Nothing when no checkout
@@ -21,15 +24,9 @@ class FlutterRunBar extends ConsumerStatefulWidget {
 }
 
 class _FlutterRunBarState extends ConsumerState<FlutterRunBar> {
-  final _device = TextEditingController();
+  String? _deviceId;
   String? _chosenId;
   bool _busy = false;
-
-  @override
-  void dispose() {
-    _device.dispose();
-    super.dispose();
-  }
 
   void _say(String message) => ScaffoldMessenger.maybeOf(
     context,
@@ -37,7 +34,7 @@ class _FlutterRunBarState extends ConsumerState<FlutterRunBar> {
 
   void _choose(FlutterRunConfiguration? configuration) => setState(() {
     _chosenId = configuration?.id;
-    _device.text = configuration?.deviceId ?? _device.text;
+    _deviceId = configuration?.deviceId ?? _deviceId;
   });
 
   Future<void> _run(
@@ -47,16 +44,19 @@ class _FlutterRunBarState extends ConsumerState<FlutterRunBar> {
     if (_busy) return;
     setState(() => _busy = true);
     try {
-      final device = _device.text.trim();
-      _say(
-        await ref
-            .read(flutterRunActionsProvider)
-            .start(
-              checkout.id,
-              configurationId: chosen?.id,
-              deviceId: device.isEmpty ? null : device,
-            ),
-      );
+      final device = _deviceId;
+      final answer = await ref
+          .read(flutterRunActionsProvider)
+          .start(checkout.id, configurationId: chosen?.id, deviceId: device);
+      _say(answer);
+      // Another machine's run has no terminal here: its output opens as a
+      // read-only tab, followed through the server.
+      final remotePane = device != null && splitRemoteDeviceId(device) != null
+          ? remoteRunPaneIdIn(answer)
+          : null;
+      if (remotePane != null && mounted) {
+        ref.read(remoteRunOpenerProvider)(ref, remotePane);
+      }
     } on DataRefused catch (refused) {
       _say(refused.message);
     } finally {
@@ -148,21 +148,16 @@ class _FlutterRunBarState extends ConsumerState<FlutterRunBar> {
               ),
             ),
           ),
-          SizedBox(
-            width: 140,
-            child: TextField(
-              controller: _device,
-              style: theme.textTheme.bodySmall,
-              decoration: const InputDecoration(
-                isDense: true,
-                hintText: 'Device id',
-              ),
-            ),
+          RunDevicePicker(
+            selectedId: _deviceId,
+            enabled: !_busy,
+            onChanged: (id) => setState(() => _deviceId = id),
           ),
           Tooltip(
             message:
                 'flutter run on the Karmashala server for ${checkout.name}, '
-                'in a session every window shows',
+                'in a session every window shows — or, on another '
+                'machine\'s device, synced there and run on it',
             child: TextButton.icon(
               onPressed: _busy ? null : () => _run(checkout, chosen),
               icon: const Icon(AppIcons.play, size: Chrome.iconAction),

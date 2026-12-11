@@ -94,12 +94,17 @@ class RemoteHostGroup {
 
 /// Every other machine's devices, by host, in the server's order.
 class RemoteDeviceListing {
-  const RemoteDeviceListing(this.hosts);
+  const RemoteDeviceListing(this.hosts, {this.thisMachine = const []});
 
   static const empty = RemoteDeviceListing([]);
 
   final List<RemoteHostGroup> hosts;
 
+  /// The server's own machine's devices: the rows with no `host`, ids bare
+  /// and [RemoteDevice.hostId] empty. What a run picker offers first.
+  final List<RemoteDevice> thisMachine;
+
+  /// No other machine is listed; [thisMachine] does not count.
   bool get isEmpty => hosts.isEmpty;
 
   RemoteDevice? device(String id) {
@@ -122,6 +127,7 @@ class RemoteDeviceListing {
 
   /// Reads `list_devices`' merged answer: the rows with a `host`, grouped
   /// under the top-level `peers`; a host no peer names still gets a group.
+  /// The rows with none are [thisMachine].
   static RemoteDeviceListing fromToolResult(Object? result) {
     final json = _toolJson(result);
     if (json == null) return empty;
@@ -136,13 +142,23 @@ class RemoteDeviceListing {
     }
     final devices = <String, List<RemoteDevice>>{};
     final names = <String, String>{};
+    final local = <RemoteDevice>[];
     void add(Map<String, Object?> row, RemoteDevice? Function() read) {
       final host = row['host'];
-      if (host is! String || host.isEmpty) return;
+      if (host is! String || host.isEmpty) {
+        // The server's own machine: kept apart, never a host group.
+        if (read() case final device?) local.add(device);
+        return;
+      }
       if (row['hostName'] case final String name) names[host] = name;
       final device = read();
       if (device != null) (devices[host] ??= []).add(device);
     }
+
+    String hostOf(Map<String, Object?> row) => switch (row['host']) {
+      final String host => host,
+      _ => '',
+    };
 
     for (final row in _maps(json['devices'])) {
       add(row, () {
@@ -150,7 +166,7 @@ class RemoteDeviceListing {
         if (id is! String) return null;
         return RemoteDevice(
           id: id,
-          hostId: row['host']! as String,
+          hostId: hostOf(row),
           name: (row['name'] as String?) ?? _localPart(id),
           kind: RemoteDeviceKind.android,
           ready: row['ready'] == true,
@@ -167,7 +183,7 @@ class RemoteDeviceListing {
         final pixels = parseRemoteSize(row['screenSizePixels']);
         return RemoteDevice(
           id: id,
-          hostId: row['host']! as String,
+          hostId: hostOf(row),
           name: (row['name'] as String?) ?? _localPart(id),
           kind: RemoteDeviceKind.simulator,
           ready: row['running'] == true,
@@ -187,7 +203,7 @@ class RemoteDeviceListing {
         if (id is! String) return null;
         return RemoteDevice(
           id: id,
-          hostId: row['host']! as String,
+          hostId: hostOf(row),
           name: _localPart(id),
           kind: RemoteDeviceKind.avd,
           ready: false,
@@ -212,7 +228,7 @@ class RemoteDeviceListing {
               ),
           devices: devices[host] ?? const [],
         ),
-    ]);
+    ], thisMachine: local);
   }
 }
 

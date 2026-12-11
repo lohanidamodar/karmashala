@@ -125,6 +125,13 @@ extension _TerminalPaneRegions on _TerminalPaneStackState {
             )
           : const SizedBox.shrink();
     }
+    // A run on another machine: its output followed only while shown. Coming
+    // back reopens the stream, whose first batch is the recent output.
+    if (remoteRunPaneKey(paneId) case final remotePaneId?) {
+      return showing
+          ? RemoteRunOutputView(key: ValueKey(paneId), paneId: remotePaneId)
+          : const SizedBox.shrink();
+    }
     // The same gate: off screen it would follow the attached page's state for
     // nobody. The controller outlives it, so coming back loses no connection.
     if (isBrowserPane(paneId)) {

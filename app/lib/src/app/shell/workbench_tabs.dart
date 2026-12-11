@@ -56,6 +56,26 @@ void openRemoteDevicePreviewTab(WidgetRef ref, String deviceId) {
   activateTerminalTab(ref, tabId);
 }
 
+/// Opens the output of a run on another machine — [remotePaneId] is
+/// `<peerId>/<paneId>` — as a read-only tab beside the work, or brings the
+/// one already open forward.
+void openRemoteRunTab(WidgetRef ref, String remotePaneId) {
+  final tabId = ref
+      .read(terminalSessionsControllerProvider.notifier)
+      .openDocumentBeside(
+        remoteRunPaneId(remotePaneId),
+        sharesGroup: isRemoteRunPane,
+      );
+  activateTerminalTab(ref, tabId);
+}
+
+/// What the run bar opens a remote run's output with: [openRemoteRunTab],
+/// unless a test watches the call instead.
+final remoteRunOpenerProvider =
+    Provider<void Function(WidgetRef ref, String remotePaneId)>(
+      (ref) => openRemoteRunTab,
+    );
+
 /// Opens the file browser on [leftEnvironmentId] and [rightEnvironmentId], or
 /// brings forward the one already open on that pair. The two machines and the
 /// two starting folders are the tab's id, so a restore reopens it where it was.
