@@ -7,8 +7,24 @@ import '../domain/agent_screen_menu.dart';
 import '../domain/agent_skill_support.dart';
 import '../domain/agent_status.dart';
 
+/// Why a terminal Antigravity session is not started, said wherever one is
+/// asked for.
+///
+/// Antigravity's makers allow a program to drive `agy` only through ACP
+/// (`agy acp`, Antigravity · Chat) or its headless `--print` mode. This form
+/// ran agy's own TUI in a terminal and typed into it, so Karmashala no longer
+/// starts or resumes it. Its sessions stay readable, and Switch agent carries
+/// one onto Antigravity · Chat.
+const String kAntigravityTerminalWithdrawn =
+    'Antigravity now runs here only as Antigravity · Chat. Use Switch agent '
+    'to carry this session there, or start a new session with it.';
+
 /// What Antigravity is, as data: how to find, launch and observe it.
 /// One part of its adapter.
+///
+/// **Its terminal form is withdrawn** ([kAntigravityTerminalWithdrawn]): it is
+/// still discovered, so its conversations, transcripts and recaps keep
+/// working, but no session is started on it.
 const antigravityDescriptor = AgentDescriptor(
   id: 'antigravity',
   displayName: 'Antigravity',
@@ -36,6 +52,7 @@ const antigravityDescriptor = AgentDescriptor(
     windowsInstallPaths: [r'%USERPROFILE%\.local\bin\agy.exe'],
   ),
   launch: AgentLaunchSpec(
+    withdrawn: kAntigravityTerminalWithdrawn,
     // Deliberately empty. The previous `--stdio` does not exist in this CLI at
     // all, and while `agy --print --input-format stream-json --output-format
     // stream-json` is a documented headless protocol, nothing here has run it:
@@ -393,11 +410,11 @@ const antigravityDescriptor = AgentDescriptor(
     // rather than silently doing nothing, which is the failure mode a curated
     // list has to be able to survive.
     //
-    // The slugs are `agy models` ("List available models") on 2026-10-12 — the
-    // one shipped agent with a first-party listing command, and the way to
-    // refresh this list. They are account-specific: the server reads them live
-    // (`AntigravityModelLister`) and this list stands in when it cannot. An id
-    // it does not carry is still passed through rather than dropped.
+    // The slugs are `agy models` ("List available models") as read by hand on
+    // 2026-10-12. Karmashala no longer runs that command — it is neither ACP
+    // nor `--print` — so this list is what the terminal form offers; a chat
+    // session's models are the ones `agy acp` reports for it. An id it does not
+    // carry is still passed through rather than dropped.
     // **The one that takes no conversation from anywhere.** `--print` carries
     // the text itself, so the turns ride in the argument — declared as
     // [AgentRecapSupport.inPrompt] rather than pretended into a stdin it does

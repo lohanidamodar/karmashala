@@ -402,11 +402,13 @@ class _NewSessionDialogState extends ConsumerState<NewSessionDialog> {
     // on Windows is a Windows path, unresolvable inside a WSL checkout. A
     // session without a project runs wherever its agent is, so every agent.
     // An installation of an agent the registry no longer knows (a removed ACP
-    // agent's leftover row) is not offered.
+    // agent's leftover row) is not offered, nor one of a form Karmashala no
+    // longer starts.
     final registry = ref.watch(agentRegistryProvider);
     final installations = [
       for (final i in ref.watch(agentInstallationsControllerProvider))
         if (registry.adapterFor(i.agentId) != null &&
+            !(registry.byId(i.agentId)?.launch.isWithdrawn ?? false) &&
             (scratch ||
                 (checkout != null &&
                     i.environmentId == checkout.path.environmentId)))

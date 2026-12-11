@@ -2,7 +2,12 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:agent_cli/descriptors.dart'
-    show AcpLaunchSpec, PermissionRisk, PermissionSelection, carryPermission;
+    show
+        AcpLaunchSpec,
+        AgentActivityStatus,
+        PermissionRisk,
+        PermissionSelection,
+        carryPermission;
 import 'package:agent_cli/discovery.dart' show AgentInstallation;
 import 'package:agent_cli/process.dart'
     show
@@ -123,6 +128,7 @@ import '../sessions/session_attach.dart';
 import '../sessions/session_detach.dart';
 import '../sessions/session_queue.dart';
 import '../status/turn_settlement.dart';
+import '../sessions/idle_agent_sleep.dart';
 import '../sessions/session_ends_with_server.dart';
 import '../sessions/session_media.dart';
 import '../sessions/session_message_transcripts.dart';
@@ -187,6 +193,7 @@ import '../attention/quiet_threshold.dart';
 import 'package:karmashala_notifications/attention.dart' show InboxItem;
 import '../mcp/tools/server_tool_schemas.dart';
 import '../browser/server_browser.dart';
+import '../flutter/flutter_sdk_readings.dart' show kSettingsPreferenceKey;
 import '../flutter/server_flutter_work.dart';
 import '../mcp/tools/browser_tool_set.dart';
 import '../mcp/tools/build_tool_set.dart';
@@ -1194,6 +1201,9 @@ Future<int> _serve(
     news: attention.attention.deliveryRead,
     lookingAt: () => attention.attention.lookingAt,
     runs: attention.runs,
+    working: (id) =>
+        prompts.status.statusOf(id)?.report.status ==
+        AgentActivityStatus.working,
     log: (message) => errSink.writeln('karmashala_host: $message'),
   );
   data
@@ -2230,6 +2240,41 @@ Future<int> _serve(
     log: (message) => errSink.writeln('karmashala_host: $message'),
   )..start();
   data.botWork = bot;
+  // The person's opt-in idle sleep: an idle agent stopped to free its memory,
+  // its conversation resumed by the next message ([sleepingResumesOnSend]).
+  final idleSleep = IdleAgentSleep(
+    runningHere: () =>
+        prompts.status.keeper.tracked.where(prompts.status.runsHere),
+    reportOf: (id) => prompts.status.statusOf(id)?.report,
+    rowOf: sessionRows.getById,
+    lastActivityOf: (id) {
+      final screen = prompts.status.statusOf(id)?.activeAt;
+      final typed = prompts.status.runningSessionOf(id)?.token.lastActiveAt;
+      if (screen == null) return typed;
+      if (typed == null) return screen;
+      return typed.isAfter(screen) ? typed : screen;
+    },
+    busy: sessionQueue.busy,
+    // A parent whose children still run waits on their reports.
+    keepAwake: (id) => sessionRows
+        .childrenOf(id)
+        .any((child) => prompts.status.holds(child.id)),
+    after: () =>
+        idleAgentSleepAfter(database.readMetadata(kSettingsPreferenceKey)),
+    sleep: (id) async {
+      sessionRows.markAsleep(id, DateTime.now().toUtc());
+      try {
+        await launches.end(id, quietly: true);
+      } on Object {
+        // Still running: it is awake.
+        sessionRows.updateStatus(id, SessionStatus.running);
+        rethrow;
+      } finally {
+        data.announceSessions([id]);
+      }
+    },
+    log: (message) => errSink.writeln('karmashala_host: $message'),
+  )..start();
   sessionQueue.refreshAll();
   // Recordings the server writes itself (slice 5b): a terminal's output as
   // an asciicast, and its own machine's devices.
@@ -2673,6 +2718,7 @@ Future<int> _serve(
   await delegationStarts.cancel();
   await delegations.close();
   bot.close();
+  idleSleep.close();
   handoffSweep.cancel();
   toolImageSweep.cancel();
   backups.cancel();

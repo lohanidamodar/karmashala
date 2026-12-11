@@ -221,6 +221,8 @@ class SessionContinuations {
       return 'Karmashala has no descriptor for this agent, so it cannot be '
           'told anything at launch.';
     }
+    // A form Karmashala no longer starts is never a target.
+    if (descriptor.launch.withdrawn case final withdrawn?) return withdrawn;
     // Over ACP the packet is the first prompt, never argv.
     if (!speaksAcp && !descriptor.launch.acceptsPromptArgument) {
       return '$name takes no opening prompt, so the handoff packet could not '

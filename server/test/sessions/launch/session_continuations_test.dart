@@ -333,4 +333,21 @@ void main() {
     expect(targets.first.isSameAgent, isTrue);
     expect(targets.every((t) => t.canReceive), isTrue);
   });
+
+  test('terminal Antigravity is listed but takes nothing, handed or '
+      'switched, and says where to go', () {
+    database.execute(
+      'INSERT INTO agent_installations (id, agent_kind, environment_id, '
+      'executable_path, created_at, executable_by_user) '
+      'VALUES (?, ?, ?, ?, ?, ?);',
+      ['g1', AgentIds.antigravity, 'local', '/bin/agy', '$t0', 1],
+    );
+    for (final inPlace in [false, true]) {
+      final agy = continuations
+          .targetsFor('s1', inPlace: inPlace)
+          .singleWhere((t) => t.installation.id == 'g1');
+      expect(agy.canReceive, isFalse);
+      expect(agy.refusal, kAntigravityTerminalWithdrawn);
+    }
+  });
 }

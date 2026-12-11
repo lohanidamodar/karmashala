@@ -870,6 +870,15 @@ class Chrome {
   /// the rest is the gutter that says whose turn it is.
   static const chatBubbleShare = 0.85;
 
+  /// The rail of markers on the chat's right edge, one per message the
+  /// person sent: its width, a tick's length (the one in view longer), and
+  /// the most room between two ticks before they close up to fit.
+  static const chatMarkerRail = 20.0;
+  static const chatMarkerTick = 8.0;
+  static const chatMarkerTickCurrent = 14.0;
+  static const chatMarkerTickWeight = 2.0;
+  static const chatMarkerGap = 8.0;
+
   /// One level of a file tree's indentation, narrower than [Insets.lg]: a 16px
   /// step runs a deep path off the side of the context panel.
   static const treeIndent = 14.0;

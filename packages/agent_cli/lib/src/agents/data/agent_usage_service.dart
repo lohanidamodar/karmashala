@@ -132,10 +132,25 @@ class AgentUsageService {
   ///   used to arrive unconditionally.
   /// * a rate limit still in force refuses without asking. The whole point of a
   ///   backoff is that the request is not made.
+  ///
+  /// [asked] says a person asked for this reading — a Refresh, a switch of
+  /// account, a resume they are scheduling. An agent whose usage is read
+  /// only then (`AgentUsageSupport.onlyWhenAsked`) answers anyone else with
+  /// its last reading, its age on it, or "not checked"; it is never read for
+  /// them.
   Future<AgentUsage> fetch(
     AgentInstallation installation,
-    List<ExecutionEnvironment> environments,
-  ) async {
+    List<ExecutionEnvironment> environments, {
+    bool asked = false,
+  }) async {
+    if (!asked && readsOnlyWhenAsked(installation)) {
+      return _throttle.remembered(installation) ??
+          (throw UsageException(
+            '${registry.displayNameFor(installation.agentId)} usage is read '
+            'only when you refresh it.',
+            kind: UsageFailureKind.notAsked,
+          ));
+    }
     final fresh = _throttle.rememberedIfFresh(installation);
     if (fresh != null) return fresh;
     final pending = pendingPause(installation);
@@ -160,6 +175,10 @@ class AgentUsageService {
       );
     }
   }
+
+  /// Whether [installation]'s usage is read only when a person asks.
+  bool readsOnlyWhenAsked(AgentInstallation installation) =>
+      registry.adapterFor(installation.agentId)?.usage?.onlyWhenAsked ?? false;
 
   final _readingListeners = <UsageReadingListener>[];
 
@@ -237,19 +256,22 @@ class AgentUsageService {
         localMacHost: home.localMacHost,
         homeFromVariable: home.fromVariable,
         executablePath: installation.executable.path,
-        runExecutable: (arguments) async {
+        executableVersion: installation.version,
+        runExecutable: (arguments, {required timeout}) async {
           try {
             final runner = storeLocator.runnerFor(installation.environmentId);
-            final result = await runner.run(
+            return await runner.run(
               CommandRequest(
                 executable: installation.executable.path,
                 arguments: arguments,
-                timeout: const Duration(seconds: 20),
+                timeout: timeout,
+                // A headless CLI may start its MCP servers; a timed-out run
+                // takes them with it.
+                endsAsTree: true,
               ),
             );
-            return result.ok;
           } on Object {
-            return false;
+            return null;
           }
         },
         io: home.io,

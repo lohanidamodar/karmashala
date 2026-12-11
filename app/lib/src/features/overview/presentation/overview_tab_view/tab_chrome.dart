@@ -16,7 +16,12 @@ class _OnScreenState extends ConsumerState<_OnScreen> {
   late final OverviewOnScreen _shown;
   late final OverviewLookedAtController _looked;
   late final Clock _clock;
+  late final DashboardSessionController _session;
   var _counted = false;
+
+  /// The session this dashboard has open: the card peeked, else the one the
+  /// keyboard is on. The side panel describes it while this tab is in front.
+  static String? _open(OverviewFocus focus) => focus.peeked ?? focus.selected;
 
   @override
   void initState() {
@@ -24,18 +29,28 @@ class _OnScreenState extends ConsumerState<_OnScreen> {
     _shown = ref.read(overviewOnScreenProvider.notifier);
     _looked = ref.read(overviewLookedAtProvider.notifier);
     _clock = ref.read(clockProvider);
+    _session = ref.read(dashboardSessionIdProvider.notifier);
     // Where no desktop shell started it: a chat opened from here on is seen.
     ref.listenManual(overviewSeenFollowsScreenProvider, (_, _) {});
+    // Off the build: the focus can move while a card is being built.
+    ref.listenManual(overviewFocusProvider.select(_open), (_, next) {
+      Future.microtask(() {
+        if (mounted) _session.show(next);
+      });
+    });
     // After the frame: a provider is not changed while the tree builds.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _shown.add();
       _counted = true;
+      _session.show(_open(ref.read(overviewFocusProvider)));
     });
   }
 
   @override
   void dispose() {
+    final session = _session;
+    Future.microtask(() => session.show(null));
     if (_counted) {
       final shown = _shown;
       final looked = _looked;

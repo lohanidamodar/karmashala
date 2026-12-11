@@ -23,9 +23,16 @@ typedef CodexMode = ({
 
 const String kCodexPlanMode = 'plan';
 
+/// Codex's own modes, by the names its app's composer dropdown and
+/// codex-cli 0.166.0's `/permissions` give them: Read only, Ask for approval,
+/// Approve for me, Full access — plus Plan, Codex's collaboration mode.
+///
 /// The ids are the ones the codex-acp adapter offered, so a stored choice
 /// and the descriptor's permission axis still name a mode that exists;
-/// `plan` and `auto` are Codex's own.
+/// `plan` and `auto` are Codex's own. Its old `agent` (never, inside the
+/// workspace sandbox) is no longer one of Codex's choices — the TUI called
+/// its default "Identical to Agent mode" — and is read as Ask for approval
+/// (codex_acp_descriptor.dart's alias).
 ///
 /// No mode sends `approvalPolicy: untrusted`: the schema still lists it, but
 /// 0.160.0 says `approval_policy = "untrusted" is no longer supported` and
@@ -44,8 +51,9 @@ const List<CodexMode> kCodexModes = [
   ),
   (
     id: 'read-only',
-    name: 'Read-only',
-    description: 'Reads and proposes; asks before changing anything.',
+    name: 'Read only',
+    description:
+        'Reads workspace files. Asks before editing or using the internet.',
     approvalPolicy: 'on-request',
     sandboxType: 'readOnly',
     approvalsReviewer: 'user',
@@ -53,8 +61,10 @@ const List<CodexMode> kCodexModes = [
   ),
   (
     id: 'workspace-write',
-    name: 'Workspace write',
-    description: 'Writes inside the workspace; asks before anything outside.',
+    name: 'Ask for approval',
+    description:
+        'Edits and runs commands in the workspace. Asks before editing other '
+        'files or using the internet.',
     approvalPolicy: 'on-request',
     sandboxType: 'workspaceWrite',
     approvalsReviewer: 'user',
@@ -62,31 +72,26 @@ const List<CodexMode> kCodexModes = [
   ),
   // `approvalsReviewer: auto_review` hands what Codex would ask to "a
   // carefully prompted subagent" that approves or denies it by risk
-  // (ApprovalsReviewer, 0.160.0 schema).
+  // (ApprovalsReviewer, 0.160.0 schema). The Codex app sends the older
+  // spelling, `guardian_subagent`, for the same mode.
   (
     id: 'auto',
-    name: 'Auto',
+    name: 'Approve for me',
     description:
-        'Writes inside the workspace; what it would ask, a Codex reviewer '
-        'approves or denies by risk.',
+        'Same workspace limits. Codex\'s auto-reviewer approves or denies '
+        'what it would ask; only actions it finds unsafe reach you.',
     approvalPolicy: 'on-request',
     sandboxType: 'workspaceWrite',
     approvalsReviewer: 'auto_review',
     collaboration: 'default',
   ),
-  (
-    id: 'agent',
-    name: 'Agent',
-    description: 'Runs without asking, inside the sandbox.',
-    approvalPolicy: 'never',
-    sandboxType: 'workspaceWrite',
-    approvalsReviewer: 'user',
-    collaboration: 'default',
-  ),
+  // The Codex app's `full-access`: dangerFullAccess with approvals never.
   (
     id: 'agent-full-access',
-    name: 'Agent, full access',
-    description: 'Runs without asking and without a sandbox.',
+    name: 'Full access',
+    description:
+        'No sandbox and no approvals: any file on the computer and the '
+        'internet.',
     approvalPolicy: 'never',
     sandboxType: 'dangerFullAccess',
     approvalsReviewer: 'user',
@@ -103,6 +108,14 @@ CodexMode? codexModeById(String id) {
 
 CodexMode _mode(String id) => codexModeById(id)!;
 
+/// [reviewer] as the mode table spells it: the Codex app still sends
+/// `guardian_subagent` for what the schema now calls `auto_review`.
+String _reviewerOf(Object? reviewer) => switch (reviewer) {
+  null => 'user',
+  'guardian_subagent' => 'auto_review',
+  _ => '$reviewer',
+};
+
 /// The mode a thread's own approval policy, sandbox, reviewer and
 /// collaboration mode (ThreadSettings' `collaborationMode.mode`) amount to.
 CodexMode? codexModeOf(
@@ -118,7 +131,7 @@ CodexMode? codexModeOf(
             mode.collaboration == 'default' &&
             mode.sandboxType == sandbox?['type'] &&
             mode.approvalPolicy == approvalPolicy &&
-            mode.approvalsReviewer == (approvalsReviewer ?? 'user'),
+            mode.approvalsReviewer == _reviewerOf(approvalsReviewer),
       )
       .firstOrNull;
 }

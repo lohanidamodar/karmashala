@@ -209,6 +209,19 @@ class AcpSessionRuntime implements ScreenSession {
   AcpAgentClient? _client;
   StreamSubscription<SessionUpdateEvent>? _updates;
   AgentCapabilities _capabilities = const AgentCapabilities();
+
+  /// What the agent said its release was in `initialize`, or null.
+  String? _agentVersion;
+
+  /// Whether this agent's own `session/resume`, `session/list` and
+  /// `session/close` are trusted at the release it reported
+  /// (`AcpLaunchSpec.sessionLifecycle`); each is still used only when
+  /// advertised. Agents with no such declaration keep `session/load`.
+  bool get _lifecycleTrusted =>
+      spec.sessionLifecycle?.supportedBy(_agentVersion) ?? false;
+
+  bool get _resumesWithoutReplay =>
+      _lifecycleTrusted && _capabilities.resumeSession;
   SessionModeState? _modes;
 
   /// The rung of the last working mode the person put the session in — at
@@ -369,6 +382,16 @@ class AcpSessionRuntime implements ScreenSession {
         ),
       );
       _capabilities = init.agentCapabilities;
+      _agentVersion = init.agentInfo?.version;
+      if (spec.sessionLifecycle case final lifecycle?
+          when !lifecycle.supportedBy(_agentVersion)) {
+        host.log(
+          'session $sessionId: $agentName ${_agentVersion ?? '(version not '
+                  'reported)'} is older than ${lifecycle.since}, so its '
+          'conversation is reopened with session/load and never closed or '
+          'listed over ACP.',
+        );
+      }
       final url = mcpUrl;
       final bridge = mcpBridge;
       final servers = <McpServerEntry>[
@@ -392,25 +415,42 @@ class AcpSessionRuntime implements ScreenSession {
       _toldRoots = directories;
       final resume = resumeSessionId;
       var resumed = false;
+      var reopenedWith = AcpMethods.sessionLoad;
       SessionModeState? modes;
       List<ConfigOption>? options;
       var forgotten = false;
-      if (resume != null && resume.isNotEmpty && _capabilities.loadSession) {
+      // `session/resume` reopens without replaying what this server already
+      // holds — only for an agent whose release is trusted for it and that
+      // advertises it, and never for a rewind, which a load carries.
+      final byResume = resumeAt == null && _resumesWithoutReplay;
+      if (resume != null &&
+          resume.isNotEmpty &&
+          (byResume || _capabilities.loadSession)) {
         _loading = true;
+        reopenedWith = byResume
+            ? AcpMethods.sessionResume
+            : AcpMethods.sessionLoad;
         try {
           final loaded = await _within(
-            AcpMethods.sessionLoad,
+            reopenedWith,
             _authenticating(
               init,
-              () => client.loadSession(
-                sessionId: resume,
-                cwd: workingDirectory,
-                mcpServers: servers,
-                additionalDirectories: directories,
-                meta: resumeAt == null
-                    ? null
-                    : {AcpExtensions.resumeAt: resumeAt},
-              ),
+              () => byResume
+                  ? client.resumeSession(
+                      sessionId: resume,
+                      cwd: workingDirectory,
+                      mcpServers: servers,
+                      additionalDirectories: directories,
+                    )
+                  : client.loadSession(
+                      sessionId: resume,
+                      cwd: workingDirectory,
+                      mcpServers: servers,
+                      additionalDirectories: directories,
+                      meta: resumeAt == null
+                          ? null
+                          : {AcpExtensions.resumeAt: resumeAt},
+                    ),
             ),
           );
           _cutPending = resumeAt != null;
@@ -464,7 +504,7 @@ class AcpSessionRuntime implements ScreenSession {
       host.promptKindsChanged(promptKinds!);
       _publish(
         AgentActivityStatus.idle,
-        detail: resumed ? AcpMethods.sessionLoad : AcpMethods.sessionNew,
+        detail: resumed ? reopenedWith : AcpMethods.sessionNew,
       );
       return AcpStartOutcome(
         agentSessionId: _agentSessionId!,
@@ -540,21 +580,31 @@ class AcpSessionRuntime implements ScreenSession {
   /// the next prompt, while it is idle. A load that fails leaves the old
   /// roots, said in the chat.
   Future<void> _retellRoots(AcpAgentClient client, String agent) async {
-    if (!_capabilities.loadSession || !_capabilities.additionalDirectories) {
+    final byResume = _resumesWithoutReplay;
+    if (!(byResume || _capabilities.loadSession) ||
+        !_capabilities.additionalDirectories) {
       return;
     }
     final roots = _files.attachedRoots;
     if (_sameRoots(roots, _toldRoots)) return;
     _loading = true;
     try {
+      // A resume carries the new roots too, without replaying the session.
       final loaded = await _within(
-        AcpMethods.sessionLoad,
-        client.loadSession(
-          sessionId: agent,
-          cwd: workingDirectory,
-          mcpServers: _servers,
-          additionalDirectories: roots,
-        ),
+        byResume ? AcpMethods.sessionResume : AcpMethods.sessionLoad,
+        byResume
+            ? client.resumeSession(
+                sessionId: agent,
+                cwd: workingDirectory,
+                mcpServers: _servers,
+                additionalDirectories: roots,
+              )
+            : client.loadSession(
+                sessionId: agent,
+                cwd: workingDirectory,
+                mcpServers: _servers,
+                additionalDirectories: roots,
+              ),
       );
       _toldRoots = roots;
       _relisted(loaded);
@@ -1007,6 +1057,9 @@ class AcpSessionRuntime implements ScreenSession {
   Future<SessionLifecycle> stop() async {
     _stopping = true;
     if (!_lifecycle.hasEnded) cancel();
+    // Only awaited when there is a session to close: a stop with none goes
+    // straight to the teardown, with no turn of the event loop between.
+    if (_closeAgentSession() case final closing?) await closing;
     await _tearDown();
     if (!_lifecycle.hasEnded) {
       _finish(
@@ -2012,6 +2065,31 @@ class AcpSessionRuntime implements ScreenSession {
     }
     _lifecycle = end;
     if (!_ended.isCompleted) _ended.complete(end);
+  }
+
+  /// How long `session/close` may take before the session is ended anyway.
+  static const Duration closePatience = Duration(seconds: 3);
+
+  /// Tells an agent that advertises `session/close`, at a release trusted
+  /// for it, that Karmashala ended the session — so it stops what it runs
+  /// for it (agy: subagents and background tasks). Never blocks the end:
+  /// a refusal or silence is logged and the teardown goes on.
+  Future<void>? _closeAgentSession() {
+    final client = _client;
+    final agent = _agentSessionId;
+    if (client == null ||
+        agent == null ||
+        _torn ||
+        _lifecycle.hasEnded ||
+        !_lifecycleTrusted ||
+        !_capabilities.closeSession) {
+      return null;
+    }
+    return client.closeSession(agent).timeout(closePatience).catchError((
+      Object error,
+    ) {
+      host.log('session $sessionId: session/close to $agentName: $error');
+    });
   }
 
   /// Closes the peer (and so the agent's stdin), then waits for the exit —

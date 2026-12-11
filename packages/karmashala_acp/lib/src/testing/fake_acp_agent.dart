@@ -8,6 +8,7 @@ import '../types/capabilities.dart';
 import '../types/content_block.dart';
 import '../types/enums.dart';
 import '../types/permission.dart';
+import '../types/results.dart';
 import '../types/session_config.dart';
 import '../types/session_update.dart';
 import '../types/tool_call.dart';
@@ -32,6 +33,10 @@ class FakeAcpAgent {
     this.supportsLogout = false,
     this.supportsImages = false,
     this.supportsAdditionalDirectories = false,
+    this.supportsResume = false,
+    this.supportsClose = false,
+    this.supportsList = false,
+    this.listedSessions = const [],
     this.authenticateRefusal,
     this.authenticateGate,
     this.initializeMeta,
@@ -72,6 +77,19 @@ class FakeAcpAgent {
   /// Whether `initialize` advertises `sessionCapabilities.additionalDirectories`.
   final bool supportsAdditionalDirectories;
 
+  /// Whether `initialize` advertises `sessionCapabilities.resume`, and
+  /// `session/resume` answers (without replaying anything).
+  final bool supportsResume;
+
+  /// Whether `initialize` advertises `sessionCapabilities.close`, and
+  /// `session/close` answers.
+  final bool supportsClose;
+
+  /// Whether `initialize` advertises `sessionCapabilities.list`, and
+  /// `session/list` answers [listedSessions].
+  final bool supportsList;
+  final List<AcpSessionInfo> listedSessions;
+
   /// When set, `authenticate` fails -32603 with these words.
   final String? authenticateRefusal;
 
@@ -99,6 +117,9 @@ class FakeAcpAgent {
   var logouts = 0;
   final newSessionParams = <JsonMap>[];
   final loadSessionParams = <JsonMap>[];
+  final resumeSessionParams = <JsonMap>[];
+  final closedSessions = <String>[];
+  final listSessionParams = <JsonMap>[];
   final prompts = <List<ContentBlock>>[];
   final permissionOutcomes = <PermissionOutcome>[];
   final readFileResults = <String>[];
@@ -151,6 +172,9 @@ class FakeAcpAgent {
               supportsLogout: supportsLogout,
               supportsImages: supportsImages,
               supportsAdditionalDirectories: supportsAdditionalDirectories,
+              supportsResume: supportsResume,
+              supportsClose: supportsClose,
+              supportsList: supportsList,
             ),
             '_meta': ?initializeMeta,
           });
@@ -218,6 +242,33 @@ class FakeAcpAgent {
               },
             }),
           );
+        case AcpMethods.sessionResume when supportsResume:
+          resumeSessionParams.add(params);
+          if (holdsNoConversations) {
+            request.fail(
+              JsonRpcErrorCodes.resourceNotFound,
+              'Resource not found: Session '
+              '${params.string('sessionId')} not found',
+            );
+            break;
+          }
+          request.respond(
+            withoutNulls({
+              'modes': modes?.toJson(),
+              'configOptions': switch (configOptions) {
+                final options? => [for (final o in options) o.toJson()],
+                null => null,
+              },
+            }),
+          );
+        case AcpMethods.sessionClose when supportsClose:
+          closedSessions.add(params.string('sessionId') ?? '');
+          request.respond(const <String, Object?>{});
+        case AcpMethods.sessionList when supportsList:
+          listSessionParams.add(params);
+          request.respond({
+            'sessions': [for (final s in listedSessions) s.toJson()],
+          });
         case AcpMethods.sessionPrompt:
           prompts.add(contentBlocksFromJson(params.objects('prompt')));
           await _runTurn(request, params.string('sessionId') ?? '');
@@ -521,6 +572,9 @@ abstract final class InitializeResultJson {
     bool supportsLogout = false,
     bool supportsImages = false,
     bool supportsAdditionalDirectories = false,
+    bool supportsResume = false,
+    bool supportsClose = false,
+    bool supportsList = false,
   }) => {
     'protocolVersion': protocolVersion,
     'agentCapabilities': {
@@ -532,8 +586,17 @@ abstract final class InitializeResultJson {
       },
       'mcpCapabilities': {'http': true, 'sse': false},
       if (supportsLogout) 'auth': {'logout': <String, Object?>{}},
-      if (supportsAdditionalDirectories)
-        'sessionCapabilities': {'additionalDirectories': <String, Object?>{}},
+      if (supportsAdditionalDirectories ||
+          supportsResume ||
+          supportsClose ||
+          supportsList)
+        'sessionCapabilities': {
+          if (supportsAdditionalDirectories)
+            'additionalDirectories': <String, Object?>{},
+          if (supportsResume) 'resume': <String, Object?>{},
+          if (supportsClose) 'close': <String, Object?>{},
+          if (supportsList) 'list': <String, Object?>{},
+        },
     },
     'authMethods': [for (final m in authMethods) m.toJson()],
     'agentInfo': agentInfo.toJson(),

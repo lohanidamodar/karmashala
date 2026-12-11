@@ -173,7 +173,7 @@ void main() {
                 's1',
                 SessionNotice(
                   message:
-                      'Workspace · On request — applies the next time this '
+                      'Build · Approve for me — applies the next time this '
                       'session is launched or resumed, not to the agent '
                       'running now.',
                   action: SessionNoticeAction(

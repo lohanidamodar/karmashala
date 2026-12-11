@@ -76,9 +76,20 @@ void main() {
       expect(() => adapter.start(launch()), saysSo<StateError>());
     });
 
+    // Antigravity's terminal form is withdrawn: it refuses every launch,
+    // before it reaches the environment, and says where Antigravity runs.
     test('Antigravity refuses', () {
       final adapter = AntigravityChatProtocol(runnerFor: appRunnerResolver());
-      expect(() => adapter.start(launch()), saysSo<StateError>());
+      expect(
+        () => adapter.start(launch()),
+        throwsA(
+          isA<StateError>().having(
+            (e) => '$e',
+            'message',
+            contains('Antigravity · Chat'),
+          ),
+        ),
+      );
     });
 
     test('an agent with no protocol refuses', () {

@@ -120,7 +120,12 @@ class NativeSessionRow extends ConsumerWidget {
     final status = whereabouts.hostedLive
         ? SessionStatus.running
         : session.status;
-    final (statusIcon, statusColor) = _status(status, context);
+    // Put to sleep by the server to free its memory: not over, just paused
+    // until the next message wakes it.
+    final asleep = session.isAsleep && !whereabouts.hostedLive;
+    final (statusIcon, statusColor) = asleep
+        ? (AppIcons.moon, SemanticColors.of(context).neutral)
+        : _status(status, context);
     final attention = ref.watch(
       sessionRowAttentionProvider.select(
         (rows) => rows[session.id] ?? SessionRowAttention.none,
@@ -132,7 +137,9 @@ class NativeSessionRow extends ConsumerWidget {
     final hostedLive =
         whereabouts.hostedLive ||
         (status.claimsLive && ref.watch(isAcpSessionProvider(session.id)));
-    final lifecycle = status.labelWhen(hostedLive: hostedLive);
+    final lifecycle = asleep
+        ? 'asleep'
+        : status.labelWhen(hostedLive: hostedLive);
     // A list the user maintains by hand — five entries, not five hundred — so
     // this costs a rebuild when they add a section and nothing otherwise.
     final hasSections = SectionMembershipDialog.hasManualSections(ref);

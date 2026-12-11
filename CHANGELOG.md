@@ -17,6 +17,26 @@ installs claim the same version name.
 
 ---
 
+## 1.34.31 — 2026-12-10 (build 98)
+
+- **Jump between your own messages.** A rail of markers down the chat's right edge, one per message you sent, the one in view marked; hover it for the list by first line and time, and click to land that message at the top of the view. Alt+↑ / Alt+↓ step between them from anywhere in the chat, the message box included. On a phone, a button opens the same list as a sheet.
+- **Chats open on the newest message, at once.** Opening a chat no longer flashes its older messages and slides down for most of a second: the newest message is on the first frame drawn (2 frames to rest, was 45, in a 400-turn benchmark).
+- **Streaming is lighter.** Each streamed chunk no longer scans every tool output in the conversation for pictures: 30 ms a chunk at 2,000 turns, was 152 ms.
+- **Sending a message no longer pulls Karmashala to the front.** Switching to another app right after Send left you there for a second, then the window came back over it; the message box now waits for you to return before taking the keys.
+- **A subagent's report is no longer shown as your message.** Claude Code delivers it the way it delivers a message you send mid-turn; it now shows as one line, "web-fetch reported back".
+- **The side panel follows the dashboard.** With the Agent dashboard in front, Media, Artifacts, Plan, Checkpoints, Files and Changes describe the card you have open (peeked, or the one the keyboard is on), not whatever tab was in front before.
+
+## 1.34.30 — 2026-12-02 (build 97)
+
+- **Antigravity runs only through its supported routes: ACP and `agy -p`.** Usage is read with `agy -p /usage` in JSON, and only when you press Refresh, never on a timer. The internal quota API, the `agy models` list and the terminal (TUI) form are gone; a terminal Antigravity session says so and offers Switch agent to Antigravity · Chat. Antigravity chats are reopened with ACP `session/resume`, closed with `session/close` and listed with `session/list` (agy 1.5.15 and later) instead of by reading its private files.
+- **Codex's permissions match the Codex app.** Read only, Ask for approval (the default), Approve for me (`--approve-for-me`) and Full access replace the old sandbox × approval grid, in the terminal and ACP forms alike; sessions and settings saved with the old choices read as the matching new one.
+
+## 1.34.29 — 2026-12-01 (build 96)
+
+- **Idle agents can be put to sleep.** Settings › Sessions › Session limits › "Put idle agents to sleep" (off by default, or after 30 minutes to 8 hours) stops an agent that has sat idle that long, freeing its memory — 350–550 MB each. Its conversation is kept: the session reads Asleep, with a moon, and your next message wakes it on the same conversation. An agent that is working, asking, has messages waiting, has children still running, or has no conversation to resume is never put to sleep.
+- **No more leftover processes in WSL.** A one-shot agent command or an ACP agent in WSL now takes everything it started with it when it ends or is killed. Antigravity's MCP servers had been left behind on every timed-out run: 130 of them, about 1.7 GB, over nine days.
+- **Less git for idle sessions.** A checkout nobody is looking at and no agent is working in has its delivery read every 15 minutes instead of every 2; a turn ending or a git write still reads it at once.
+
 ## 1.34.28 — 2026-11-23 (build 95)
 
 - **Updates from GitHub releases.** The app checks for a newer release shortly after launch and every six hours (Settings › About can turn that off, and has "Check for updates"). A notice offers Update, What's new, Skip this version and Later. On Windows the installer downloads, is checked against GitHub's digest, runs silently and restarts the app; an AppImage replaces itself; macOS opens the new DMG; a portable zip, the Linux tarball and a sideloaded APK open the download. A Play install keeps Play's own update.

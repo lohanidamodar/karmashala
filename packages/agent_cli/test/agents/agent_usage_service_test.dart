@@ -163,77 +163,20 @@ void main() {
     });
   });
 
-  group('parseAntigravityQuota', () {
-    // The shape `retrieveUserQuotaSummary` answers, as read 2026-09-28.
-    Map<String, dynamic> bucket(
-      String id,
-      String window,
-      num left, [
-      String? reset,
-    ]) => {
-      'bucketId': id,
-      'displayName': window == '5h'
-          ? 'Five Hour Limit Remaining'
-          : 'Weekly Limit Remaining',
-      'window': window,
-      'remainingFraction': left,
-      'resetTime': ?reset,
-    };
-
-    test('each group\'s buckets are windows named for group and period, '
-        'their percent what is used', () {
-      final usage = parseAntigravityQuota(
-        {
-          'groups': [
-            {
-              'displayName': 'Gemini Models',
-              'buckets': [
-                bucket('gemini-weekly', 'weekly', 0.75, '2026-08-01T00:00:00Z'),
-                bucket('gemini-5h', '5h', 1, '2026-07-28T14:00:00Z'),
-              ],
-            },
-            {
-              'displayName': 'Claude and GPT models',
-              'buckets': [
-                bucket('3p-weekly', 'weekly', 0.4),
-                bucket('3p-5h', '5h', 0),
-              ],
-            },
-          ],
-          'description': 'Usage limits…',
-        },
-        now,
-        email: 'dev@google.com',
-      );
-
-      expect(usage, isNotNull);
-      expect(usage!.email, 'dev@google.com');
-      expect(
-        [for (final w in usage.windows) w.label],
-        [
-          'Gemini · weekly',
-          'Gemini · 5-hour',
-          'Claude + GPT · weekly',
-          'Claude + GPT · 5-hour',
-        ],
-      );
-      expect([for (final w in usage.windows) w.percent], [25, 0, 60, 100]);
-      expect(
-        [for (final w in usage.windows) w.span],
-        [
-          kUsageSevenDayWindow,
-          kUsageFiveHourWindow,
-          kUsageSevenDayWindow,
-          kUsageFiveHourWindow,
-        ],
-      );
-      expect(usage.windows[0].resetsAt, DateTime.utc(2026, 8, 1));
-      expect(usage.windows[2].resetsAt, isNull);
-    });
-
+  // The full shape is held in antigravity_usage_endpoint_test.dart, against
+  // what `agy -p "/usage"` printed.
+  group('parseAntigravityUsage', () {
     test('a reply with no bucket is not a reading', () {
-      expect(parseAntigravityQuota({'allowedTiers': []}, now), isNull);
-      expect(parseAntigravityQuota({'groups': []}, now), isNull);
+      expect(parseAntigravityUsage({'status': 'SUCCESS'}, now), isNull);
+      expect(
+        parseAntigravityUsage({
+          'command': {
+            'name': 'usage',
+            'data': {'groups': []},
+          },
+        }, now),
+        isNull,
+      );
     });
   });
 

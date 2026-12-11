@@ -573,6 +573,9 @@ class SessionActions {
           'Run "Discover agents" in Settings.',
         );
       }
+      // An agent Karmashala no longer starts says so, before anything stops
+      // or starts.
+      _refuseWhatCannotResume(installation.agentId, null);
       // A headless turn has nobody to ask its questions and approvals, so a
       // session that ran in a pane comes back in one, as Resume brings it.
       if (inPane) {
@@ -1094,6 +1097,9 @@ class SessionActions {
         'Run "Discover agents" in Settings.',
       );
     }
+    // An agent Karmashala no longer starts is refused before anything is
+    // looked up for it.
+    _refuseWhatCannotResume(installation.agentId, null);
     final externalId =
         session.externalSessionId ??
         await _recoverExternalSessionId(session, repo, installation) ??

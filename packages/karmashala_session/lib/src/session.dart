@@ -56,6 +56,7 @@ class Session {
     this.operatorGranted = false,
     this.role,
     this.viaBot = false,
+    this.asleepAt,
   });
 
   final String id;
@@ -135,6 +136,14 @@ class Session {
   /// [parentSessionId] there. Never stored; the store's rows read false.
   final bool viaBot;
 
+  /// When the server put this session's idle agent to sleep to free its
+  /// memory — the conversation kept, the next message resuming it — or null
+  /// while it runs or after it ended any other way. Cleared when it starts.
+  final DateTime? asleepAt;
+
+  /// Whether the server put this session's agent to sleep ([asleepAt]).
+  bool get isAsleep => asleepAt != null;
+
   /// Whether this row is the server's bot.
   bool get isBot => role == kSessionRoleBot;
 
@@ -164,6 +173,7 @@ class Session {
     if (operatorGranted) 'operatorGranted': true,
     'role': ?role,
     if (viaBot) 'viaBot': true,
+    if (asleepAt case final at?) 'asleepAt': jsonDate(at),
   };
 
   /// Throws [FormatException] on a row out of shape. A word this build does
@@ -202,6 +212,8 @@ class Session {
     // Both absent from an older server's rows: an ordinary session.
     role: jsonOptionalString(json, 'role'),
     viaBot: json['viaBot'] == true,
+    // Absent from an older server's rows: awake.
+    asleepAt: jsonOptionalDateOf(json, 'asleepAt'),
   );
 
   bool get isArchived => archivedAt != null;
@@ -242,6 +254,7 @@ class Session {
     bool? operatorGranted,
     String? role,
     bool? viaBot,
+    DateTime? asleepAt,
   }) => Session(
     id: id ?? this.id,
     repositoryId: repositoryId ?? this.repositoryId,
@@ -266,6 +279,7 @@ class Session {
     operatorGranted: operatorGranted ?? this.operatorGranted,
     role: role ?? this.role,
     viaBot: viaBot ?? this.viaBot,
+    asleepAt: asleepAt ?? this.asleepAt,
   );
 
   @override
@@ -293,7 +307,8 @@ class Session {
       other.titleByUser == titleByUser &&
       other.operatorGranted == operatorGranted &&
       other.role == role &&
-      other.viaBot == viaBot;
+      other.viaBot == viaBot &&
+      other.asleepAt == asleepAt;
 
   @override
   int get hashCode => Object.hashAll([
@@ -320,6 +335,7 @@ class Session {
     operatorGranted,
     role,
     viaBot,
+    asleepAt,
   ]);
 
   @override

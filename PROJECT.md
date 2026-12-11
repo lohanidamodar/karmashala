@@ -625,6 +625,31 @@ Work autonomously and in loops to implement, review, test, fix, and verify until
 
 ## 17. Project specific note
 
+### Antigravity is driven only through ACP and `--print`
+
+Google's terms for `agy` allow a program to drive it only through ACP
+(`agy acp`, `agy acp --login`) or its headless `-p`/`--print` mode, with no
+internal APIs. So, since 2026-12-02:
+
+- **Usage** is `agy --print /usage --output-format json`
+  (`AntigravityUsageEndpoint`), never a Google endpoint or agy's token files,
+  and only when a person asks (`AgentUsageSupport.onlyWhenAsked`): never on
+  the schedule, a session moving, or `get_usage` without `refresh: true`
+  (https://github.com/google-antigravity/antigravity-cli/issues/2053).
+- **Chat sessions** from agy 1.5.15 reopen with `session/resume`, end with
+  `session/close`, and past conversations are listed with `session/list`
+  (`AcpLaunchSpec.sessionLifecycle`); the store reader is only a read-only
+  fallback, and an older agy keeps `session/load`.
+- **The terminal form (`antigravity`) is withdrawn**
+  (`AgentLaunchSpec.withdrawn`): it is still discovered, its conversations and
+  transcripts are still read and recaps still use `agy --print`, but no
+  session is started, resumed, switched onto, adopted or opened in a system
+  terminal on it. Its rows say to use Switch agent to Antigravity · Chat.
+- **Models** are not read with `agy models`: a chat session's come from ACP,
+  and the terminal form shows the descriptor's curated list.
+
+Anything new that runs `agy` must be one of those ways.
+
 ### Windows tooling is mandatory — and bare `flutter` in WSL is a trap
 
 Never invoke `flutter` or `dart` from a WSL/Linux shell, even though the repo

@@ -573,6 +573,13 @@ class SettingsController extends Notifier<Settings> {
     _save();
   }
 
+  /// Minutes an idle agent waits before the server puts it to sleep; 0 is
+  /// never.
+  void setIdleAgentSleepMinutes(int minutes) {
+    state = state.copyWith(idleAgentSleepMinutes: minutes < 0 ? 0 : minutes);
+    _save();
+  }
+
   /// Minutes with nothing new before a working session reads quiet.
   void setQuietAfterMinutes(int minutes) {
     state = state.copyWith(quietAfterMinutes: minutes.clamp(1, 240));

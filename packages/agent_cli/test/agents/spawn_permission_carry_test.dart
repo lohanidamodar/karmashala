@@ -42,15 +42,15 @@ void main() {
     });
 
     test(
-      'the cap is applied before the carry, so Codex falls to its sandbox',
+      'the cap is applied before the carry, so Codex gets Approve for me',
       () {
         final carry = _spawn(
           PermissionRisk.bypass,
           PermissionRisk.bypass,
           AgentIds.codex,
         );
-        expect(carry.carried.risk, PermissionRisk.acceptEdits);
-        expect(carry.selection.values['sandbox'], 'workspace-write');
+        expect(carry.carried.risk, PermissionRisk.autoRun);
+        expect(carry.selection, const PermissionSelection({'mode': 'auto'}));
       },
     );
   });

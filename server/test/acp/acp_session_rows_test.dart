@@ -262,6 +262,32 @@ void main() {
     expect(written, ['s1 running', 's1 completed']);
   });
 
+  test('a PTY row the server put to sleep ends completed, and running again '
+      'wakes it', () async {
+    row('pty', installation: 'cc1', status: SessionStatus.running);
+    recording.start();
+    registry.open(
+      'karmashala_pty',
+      PtySpawnRequest(
+        argv: const ['claude'],
+        workingDirectory: temp.path,
+        environment: const {},
+        columns: 80,
+        rows: 24,
+      ),
+    );
+    await pump();
+    SessionDao(database).markAsleep('pty', t0);
+
+    await registry.close('karmashala_pty');
+    await pump();
+
+    expect(statusOf('pty'), SessionStatus.completed);
+    expect(SessionDao(database).getById('pty')!.asleepAt, t0);
+    SessionDao(database).updateStatus('pty', SessionStatus.running);
+    expect(SessionDao(database).getById('pty')!.isAsleep, isFalse);
+  });
+
   test('at start, an ACP row left running by the server before is completed '
       'and a PTY row left running is unknown, by the installation\'s '
       'capability', () async {

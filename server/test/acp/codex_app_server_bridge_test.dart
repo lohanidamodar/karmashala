@@ -40,7 +40,7 @@ const _spec = AcpLaunchSpec(
     PermissionRisk.readOnly: ['read-only', 'plan'],
     PermissionRisk.ask: ['workspace-write'],
     PermissionRisk.acceptEdits: ['workspace-write'],
-    PermissionRisk.autoRun: ['agent', 'auto'],
+    PermissionRisk.autoRun: ['auto'],
     PermissionRisk.bypass: ['agent-full-access'],
   },
   screenedModes: {'auto'},
@@ -267,8 +267,16 @@ void main() {
         'read-only',
         'workspace-write',
         'auto',
-        'agent',
         'agent-full-access',
+      ]);
+      // Codex's own names: its app's composer dropdown and 0.166.0's
+      // /permissions.
+      expect(modes.availableModes.map((m) => m.name), [
+        'Plan',
+        'Read only',
+        'Ask for approval',
+        'Approve for me',
+        'Full access',
       ]);
       // The thread opened in workspace-write; the session's rung moved it.
       expect(modes.currentModeId, 'read-only');
@@ -314,13 +322,13 @@ void main() {
     expect(effort.choices.map((c) => c.value), ['high', 'xhigh']);
     expect(effort.currentValue, 'high');
     await runtime.setConfigOption('reasoning_effort', 'xhigh');
-    await runtime.setMode('agent');
+    await runtime.setMode('auto');
     await runtime.send('Go deep');
     await runtime.awaitTurn();
     final turn = codex.callsTo('turn/start').single;
     expect(turn['model'], 'gpt-deep');
     expect(turn['effort'], 'xhigh');
-    expect(turn['approvalPolicy'], 'never');
+    expect(turn['approvalPolicy'], 'on-request');
     expect((turn['sandboxPolicy']! as Map)['writableRoots'], ['/extra']);
     await runtime.stop();
   });
@@ -499,12 +507,11 @@ void main() {
       expect(ask.options.map((o) => (o.id, o.kind)), [
         ('workspace-write', 'allow_once'),
         ('auto', 'allow_once'),
-        ('agent', 'allow_once'),
         ('agent-full-access', 'allow_once'),
         ('plan', 'reject_once'),
       ]);
       final answer = await runtime.answerPermission(approve: true);
-      expect(answer.answered, contains('Workspace write'));
+      expect(answer.answered, contains('Ask for approval'));
       expect(await runtime.awaitTurn(), StopReason.endTurn);
       final turns = codex.callsTo('turn/start');
       expect(turns, hasLength(2));
@@ -591,6 +598,24 @@ void main() {
     await runtime.stop();
   });
 
+  test("a thread the Codex app put under its guardian_subagent reviewer "
+      'shows Approve for me', () async {
+    final codex = FakeCodexAppServer();
+    final runtime = runtimeOver(codex);
+    await runtime.start();
+    addTearDown(runtime.stop);
+    codex.notify('thread/settings/updated', {
+      'threadId': 'thr-new',
+      'threadSettings': {
+        'approvalPolicy': 'on-request',
+        'approvalsReviewer': 'guardian_subagent',
+        'sandboxPolicy': {'type': 'workspaceWrite'},
+      },
+    });
+    await pump(40);
+    expect(runtime.modes!.currentModeId, 'auto');
+  });
+
   test('a model and effort picked mid-turn survive settings and rerouting '
       'from the old turn', () async {
     final finish = Completer<void>();
@@ -639,13 +664,13 @@ void main() {
     final runtime = runtimeOver(codex);
     await runtime.start();
     addTearDown(runtime.stop);
-    await runtime.setMode('agent');
+    await runtime.setMode('auto');
     codex.notify('thread/settings/updated', {
       'threadId': 'thr-new',
       'threadSettings': {'model': 'gpt-fast', 'effort': 'low'},
     });
     await pump(40);
-    expect(runtime.modes!.currentModeId, 'agent');
+    expect(runtime.modes!.currentModeId, 'auto');
 
     codex.notify('thread/settings/updated', {
       'threadId': 'thr-new',

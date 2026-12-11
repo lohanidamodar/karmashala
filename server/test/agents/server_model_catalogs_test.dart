@@ -14,16 +14,20 @@ import 'agent_work_support.dart';
 
 /// **Model lists, read by the server** in each installation's own
 /// environment: cached for their time to live and across a restart, read
-/// again on demand, and kept when a read fails. Every `agy` here is scripted.
+/// again on demand, and kept when a read fails. Every `claude` here is
+/// scripted. (Antigravity lists none: `agy models` is never run.)
 void main() {
   final start = DateTime.utc(2026, 10, 12, 9);
   const wslId = 'wsl:Ubuntu';
   final sshId = sshEnvironmentId('h1');
 
-  // `agy models`' stdout on 2026-10-12 (agy 1.3.3), trimmed.
-  const agyModels =
-      'gemini-3.8-flash-high\tGemini 3.8 Flash (High)\n'
-      'agy-demo-high\tGemini 4 Argon (High)\n';
+  // Claude Code's answer to `list_models`, trimmed to two models.
+  const claudeModels =
+      '{"type":"control_response","response":{"subtype":"success",'
+      '"request_id":"karmashala-models","response":{"models":['
+      '{"value":"default","displayName":"Default"},'
+      '{"value":"opus","displayName":"Opus"},'
+      '{"value":"sonnet","displayName":"Sonnet 5.5"}]}}}\n';
 
   late MutableClock clock;
   late AppDatabase db;
@@ -31,10 +35,10 @@ void main() {
   late Map<String, ScriptedRunner> runners;
   late Map<String, CommandResult Function(CommandRequest)> answers;
 
-  AgentInstallation agy(String id, String environmentId, String path) =>
+  AgentInstallation claude(String id, String environmentId, String path) =>
       AgentInstallation(
         id: id,
-        agentId: AgentIds.antigravity,
+        agentId: AgentIds.claudeCode,
         executable: EnvironmentPath(environmentId: environmentId, path: path),
         createdAt: start,
       );
@@ -72,9 +76,12 @@ void main() {
       ),
     );
     for (final (environmentId, row) in [
-      (localHostEnvironmentId, agy('agy-host', localHostEnvironmentId, 'agy')),
-      (wslId, agy('agy-wsl', wslId, '/home/me/.local/bin/agy')),
-      (sshId, agy('agy-ssh', sshId, '/home/dev/.local/bin/agy')),
+      (
+        localHostEnvironmentId,
+        claude('claude-host', localHostEnvironmentId, 'claude'),
+      ),
+      (wslId, claude('claude-wsl', wslId, '/home/me/.local/bin/claude')),
+      (sshId, claude('claude-ssh', sshId, '/home/dev/.local/bin/claude')),
     ]) {
       service.reconcileProbe(
         environmentId: environmentId,
@@ -87,7 +94,7 @@ void main() {
     answers = {
       for (final id in [localHostEnvironmentId, wslId, sshId])
         id: (_) =>
-            const CommandResult(exitCode: 0, stdout: agyModels, stderr: ''),
+            const CommandResult(exitCode: 0, stdout: claudeModels, stderr: ''),
     };
     runners = {
       for (final id in [localHostEnvironmentId, wslId, sshId])
@@ -100,25 +107,46 @@ void main() {
 
   tearDown(() => db.close());
 
-  test('reads `agy models` with the WSL installation\'s own binary', () async {
-    final catalog = await catalogs().read('agy-wsl');
+  test('reads the list with the WSL installation\'s own binary', () async {
+    final catalog = await catalogs().read('claude-wsl');
     final request = asked(wslId).single;
-    expect(request.executable, '/home/me/.local/bin/agy');
-    expect(request.arguments, ['models']);
+    expect(request.executable, '/home/me/.local/bin/claude');
+    expect(request.arguments, kClaudeListModelsArguments);
     expect(asked(localHostEnvironmentId), isEmpty);
-    expect(catalog.models.map((m) => m.id), [
-      'gemini-3.8-flash-high',
-      'agy-demo-high',
-    ]);
-    expect(catalog.models.last.label, 'Gemini 4 Argon (High)');
-    expect(catalog.source, 'agy models');
+    expect(catalog.models.map((m) => m.id), ['opus', 'sonnet']);
+    expect(catalog.models.last.label, 'Sonnet 5.5');
+    expect(catalog.source, 'Claude Code list_models');
     expect(catalog.readAt, start);
     expect(catalog.failure, isNull);
   });
 
+  test('Antigravity lists none: agy models is never run', () async {
+    service.reconcileProbe(
+      environmentId: wslId,
+      readAt: start,
+      found: [
+        AgentInstallation(
+          id: 'agy-wsl',
+          agentId: AgentIds.antigravity,
+          executable: const EnvironmentPath(
+            environmentId: wslId,
+            path: '/home/me/.local/bin/agy',
+          ),
+          createdAt: start,
+        ),
+      ],
+      probed: const {},
+      readings: const {},
+    );
+    final none = await catalogs().read('agy-wsl');
+    expect(asked(wslId), isEmpty);
+    expect(none.isLive, isFalse);
+    expect(none.source, isNull);
+  });
+
   test('an SSH box is read over its own runner', () async {
-    final catalog = await catalogs().read('agy-ssh');
-    expect(asked(sshId).single.executable, '/home/dev/.local/bin/agy');
+    final catalog = await catalogs().read('claude-ssh');
+    expect(asked(sshId).single.executable, '/home/dev/.local/bin/claude');
     expect(catalog.isLive, isTrue);
   });
 
@@ -157,37 +185,37 @@ void main() {
   test('answers from the cache inside its time to live, and asks again '
       'after it or when told to', () async {
     final models = catalogs();
-    await models.read('agy-host');
+    await models.read('claude-host');
     clock.advance(const Duration(hours: 5));
-    await models.read('agy-host');
+    await models.read('claude-host');
     expect(asked(localHostEnvironmentId), hasLength(1));
 
-    await models.read('agy-host', refresh: true);
+    await models.read('claude-host', refresh: true);
     expect(asked(localHostEnvironmentId), hasLength(2));
 
     clock.advance(kAgentModelsTtl);
-    final again = await models.read('agy-host');
+    final again = await models.read('claude-host');
     expect(asked(localHostEnvironmentId), hasLength(3));
     expect(again.readAt, clock.nowUtc());
   });
 
   test('a failed read keeps the last good list and says why', () async {
     final models = catalogs();
-    await models.read('agy-wsl');
+    await models.read('claude-wsl');
     clock.advance(const Duration(minutes: 1));
     answers[wslId] = (_) =>
         const CommandResult(exitCode: 1, stdout: '', stderr: 'offline');
 
-    final kept = await models.read('agy-wsl', refresh: true);
+    final kept = await models.read('claude-wsl', refresh: true);
     expect(kept.models, hasLength(2));
     expect(kept.readAt, start);
-    expect(kept.failure, contains('agy models'));
+    expect(kept.failure, contains('list_models'));
     expect(kept.failedAt, clock.nowUtc());
   });
 
   test('a first read that fails has no list: the curated one stands', () async {
     answers[wslId] = (_) => throw CommandException('wsl.exe is gone');
-    final none = await catalogs().read('agy-wsl');
+    final none = await catalogs().read('claude-wsl');
     expect(none.isLive, isFalse);
     expect(none.failure, contains('wsl.exe is gone'));
   });
@@ -195,13 +223,13 @@ void main() {
   test(
     'the last list survives a restart and is answered without a read',
     () async {
-      await catalogs().read('agy-wsl');
+      await catalogs().read('claude-wsl');
       expect(asked(wslId), hasLength(1));
 
       final restarted = catalogs();
-      final held = await restarted.read('agy-wsl');
+      final held = await restarted.read('claude-wsl');
       expect(asked(wslId), hasLength(1));
-      expect(held.models.last.id, 'agy-demo-high');
+      expect(held.models.last.id, 'sonnet');
       expect(held.readAt, start);
     },
   );
@@ -210,11 +238,11 @@ void main() {
     'a switched account ages the list but keeps it as the fallback',
     () async {
       final models = catalogs();
-      await models.read('agy-wsl');
-      models.markStale('agy-wsl');
+      await models.read('claude-wsl');
+      models.markStale('claude-wsl');
       answers[wslId] = (_) =>
           const CommandResult(exitCode: 1, stdout: '', stderr: '');
-      final read = await models.read('agy-wsl');
+      final read = await models.read('claude-wsl');
       expect(asked(wslId), hasLength(2));
       expect(read.models, hasLength(2));
     },
@@ -227,7 +255,7 @@ void main() {
         environmentId: localHostEnvironmentId,
         readAt: start,
         found: [
-          agy('agy-host', localHostEnvironmentId, 'agy'),
+          claude('claude-host', localHostEnvironmentId, 'claude'),
           AgentInstallation(
             id: 'grok1',
             agentId: AgentIds.grok,
@@ -268,9 +296,9 @@ void main() {
     addTearDown(work.stop);
     final app = service.open((_) {});
     final reply = await app.handleLater(
-      const AgentModelsRead('agy-wsl', refresh: true),
+      const AgentModelsRead('claude-wsl', refresh: true),
     );
-    expect(reply.value.models.last.label, 'Gemini 4 Argon (High)');
+    expect(reply.value.models.last.label, 'Sonnet 5.5');
     expect(asked(wslId), hasLength(1));
   });
 }

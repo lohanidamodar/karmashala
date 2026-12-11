@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:karmashala/src/features/settings/application/settings_controller.dart';
+import 'package:karmashala/src/features/settings/domain/settings.dart';
 import 'package:karmashala/src/features/settings/presentation/session_limits_section.dart';
 import 'package:karmashala_data_protocol/karmashala_data_protocol.dart';
 
@@ -98,6 +99,41 @@ void main() {
     await tester.enterText(field('limits-hold'), '250');
     await tester.pump();
     expect(limits(c).holdBackgroundAbovePercent, 100);
+  });
+
+  testWidgets('idle agents sleep after the minutes chosen, off by default, '
+      'written where the server reads them', (tester) async {
+    final c = await pump(tester);
+    int minutes() => c.read(settingsControllerProvider).idleAgentSleepMinutes;
+    expect(minutes(), 0);
+    expect(find.text('Never'), findsOneWidget);
+    expect(
+      c.read(settingsControllerProvider).toJson(),
+      isNot(contains('idleAgentSleepMinutes')),
+    );
+
+    final row = find.byKey(const ValueKey('settings-idle-sleep'));
+    await tester.ensureVisible(row);
+    await tester.tap(
+      find.descendant(
+        of: row,
+        matching: find.byType(DropdownButtonFormField<int>),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('After 1 hour').last);
+    await tester.pumpAndSettle();
+    expect(minutes(), 60);
+    expect(
+      c.read(settingsControllerProvider).toJson()['idleAgentSleepMinutes'],
+      60,
+    );
+    final read = Settings.fromJson(c.read(settingsControllerProvider).toJson());
+    expect(read.idleAgentSleepMinutes, 60);
+    expect(
+      Settings.fromJson({'idleAgentSleepMinutes': -3}).idleAgentSleepMinutes,
+      0,
+    );
   });
 
   for (final (name, size, scale) in [

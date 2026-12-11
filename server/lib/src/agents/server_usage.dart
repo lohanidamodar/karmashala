@@ -94,21 +94,36 @@ class ServerUsage {
 
   /// Reads [accountKey] now (every account when null), through the
   /// throttle, and answers the accounts as they then stand.
-  Future<List<AccountUsageState>> refresh({String? accountKey}) async {
+  ///
+  /// [asked] says a person asked — a client's `usage.refresh`. An account
+  /// read only when asked (`AgentUsageSupport.onlyWhenAsked`, Antigravity:
+  /// https://github.com/google-antigravity/antigravity-cli/issues/2053) is
+  /// left as it stands otherwise.
+  Future<List<AccountUsageState>> refresh({
+    String? accountKey,
+    bool asked = false,
+  }) async {
     final targetFolded = accountKey == null ? null : _foldedKey(accountKey);
-    final asked = [
+    final targets = [
       for (final installation in accounts())
         if (accountKey == null ||
             usageAccountKey(installation) == accountKey ||
             _foldedAccountKey(installation) == targetFolded)
           installation,
     ];
-    if (accountKey != null && asked.isEmpty) {
+    if (accountKey != null && targets.isEmpty) {
       throw DataRefused.notFound('no agent account $accountKey reads usage');
     }
-    await Future.wait([for (final installation in asked) _read(installation)]);
-    return [for (final installation in asked) _stateOf(installation)];
+    await Future.wait([
+      for (final installation in targets)
+        if (asked || !_onlyWhenAsked(installation))
+          _read(installation, asked: asked),
+    ]);
+    return [for (final installation in targets) _stateOf(installation)];
   }
+
+  bool _onlyWhenAsked(AgentInstallation installation) =>
+      _service.readsOnlyWhenAsked(installation);
 
   /// Starts the schedule: every account is read once now, then each when it
   /// is due.
@@ -195,26 +210,38 @@ class ServerUsage {
   }
 
   /// When [installation]'s account is next asked about: now for one never
-  /// read, else what its state says (null: only when a client asks).
+  /// read, else what its state says (null: only when a client asks). An
+  /// account read only when asked is never due: it is not polled
+  /// (https://github.com/google-antigravity/antigravity-cli/issues/2053).
   DateTime? _dueAt(AgentInstallation installation) {
+    if (_onlyWhenAsked(installation)) return null;
     final state = _states[usageAccountKey(installation)];
     if (state == null) return _clock.nowUtc();
     return state.nextAt;
   }
 
-  Future<void> _read(AgentInstallation installation) {
+  Future<void> _read(AgentInstallation installation, {bool asked = false}) {
     final key = usageAccountKey(installation);
     // A block, not `=> _inFlight.remove(key)`: that returns the removed
     // future — this one — and `whenComplete` would await it, forever.
-    return _inFlight[key] ??= _readNow(installation).whenComplete(() {
-      _inFlight.remove(key);
-    });
+    return _inFlight[key] ??= _readNow(installation, asked: asked).whenComplete(
+      () {
+        _inFlight.remove(key);
+      },
+    );
   }
 
-  Future<void> _readNow(AgentInstallation installation) async {
+  Future<void> _readNow(
+    AgentInstallation installation, {
+    bool asked = false,
+  }) async {
     final now = _clock.nowUtc();
     try {
-      final usage = await _service.fetch(installation, _data.environments);
+      final usage = await _service.fetch(
+        installation,
+        _data.environments,
+        asked: asked,
+      );
       _put(
         installation,
         usage: usage,
@@ -286,8 +313,10 @@ class ServerUsage {
   }
 
   /// When the throttle's schedule asks next, to the second — so the same
-  /// reading told twice is the same state.
-  DateTime _nextAsk(AgentInstallation installation) {
+  /// reading told twice is the same state. Null — only when a client asks —
+  /// for an account read only when asked.
+  DateTime? _nextAsk(AgentInstallation installation) {
+    if (_onlyWhenAsked(installation)) return null;
     final at = _clock.nowUtc().add(_service.dueIn(installation));
     return DateTime.fromMillisecondsSinceEpoch(
       (at.millisecondsSinceEpoch / 1000).round() * 1000,

@@ -1,5 +1,4 @@
 import '../adapter/agent_presentation.dart';
-import '../adapter/agent_usage_support.dart';
 import '../adapter/data_only_agent_adapter.dart';
 import '../antigravity/antigravity_usage_endpoint.dart';
 import '../codex/codex_visualize_markers.dart';
@@ -28,10 +27,10 @@ const antigravityAcpAdapter = DataOnlyAgentAdapter(
     shortName: 'Antigravity',
     mark: AgentMark.antigravity,
   ),
-  // Reads Antigravity quota from `antigravity-oauth-token` (`agy acp`) or
-  // `acp_token.json` (`agy_acp_server`), so chat-only installs still report
-  // live usage.
-  usage: AgentUsageSupport(endpoint: AntigravityUsageEndpoint()),
+  // Reads Antigravity's quota with `agy -p "/usage"`, so a chat-only install
+  // reports usage too. An `agy_acp_server` install is not asked.
+  // Only when a person asks: see kAntigravityUsageSupport.
+  usage: kAntigravityUsageSupport,
 );
 
 /// The public registry publishes an icon per entry for clients to draw; a

@@ -41,6 +41,8 @@ class DaemonAgents {
     if (descriptor == null) {
       return 'this build does not know the agent "$agentId"';
     }
+    // A form Karmashala no longer starts, new or resumed, says where to go.
+    if (descriptor.launch.withdrawn case final withdrawn?) return withdrawn;
     if (prompt.trim().isNotEmpty && !descriptor.launch.acceptsPromptArgument) {
       return '${descriptor.displayName} takes no opening message on its '
           'command line, so the prompt would be dropped without a word';

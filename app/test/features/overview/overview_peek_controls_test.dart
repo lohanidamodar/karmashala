@@ -218,7 +218,7 @@ void main() {
       (
         AgentIds.codexAcp,
         'workspace-write',
-        'Workspace write',
+        'Ask for approval',
         const Size(360, 800),
       ),
       (

@@ -40,6 +40,49 @@ void main() {
       ]);
     });
 
+    test('a request that ends as a tree runs in its own session and reaps '
+        'it, in both modes', () {
+      for (final exec in [false, true]) {
+        final args = buildWslInvocation(
+          'Ubuntu',
+          const CommandRequest(
+            executable: 'agy',
+            arguments: ['models'],
+            removedEnvironment: {'GEMINI_API_KEY'},
+            endsAsTree: true,
+          ),
+          exec: exec,
+        ).arguments;
+        final at = args.indexOf(exec ? '--exec' : '--');
+        expect(args.sublist(at + 1, at + 3), ['sh', '-c'], reason: '$exec');
+        final script = args[at + 3];
+        // Under `--` the user's shell reads the line first, in double quotes.
+        expect(
+          script,
+          exec ? kWslReapScript : kWslReapScript.replaceAll(r'$', r'\$'),
+        );
+        expect(kWslReapScript, contains('setsid'));
+        expect(kWslReapScript, contains(r'kill -TERM -- "-$p"'));
+        expect(kWslReapScript, isNot(matches(r"['`\\]")));
+        expect(args.sublist(at + 4), [
+          'sh',
+          'env',
+          '-u',
+          'GEMINI_API_KEY',
+          'agy',
+          'models',
+        ]);
+      }
+      // Without it, the command line is unchanged.
+      expect(
+        buildWslInvocation(
+          'Ubuntu',
+          const CommandRequest(executable: 'agy', arguments: ['models']),
+        ).arguments,
+        ['-d', 'Ubuntu', '--', 'agy', 'models'],
+      );
+    });
+
     test('runner exposes its environment id', () {
       const runner = WslCommandRunner(
         environmentId: 'wsl:Ubuntu',
@@ -219,6 +262,101 @@ void main() {
         lessThan(const Duration(seconds: 30)),
       );
     }, skip: live);
+
+    // What a one-shot `agy models` did (2026-12-01): agy starts its MCP
+    // servers, exits, and a Windows one's interop stub — which ignores
+    // SIGHUP — outlived it, holding a Relay and a wslhost.exe; 130 of them,
+    // about 1.7 GB, after nine days.
+    for (final exec in [false, true]) {
+      test('a request that ends as a tree takes its leftovers with it, and '
+          'keeps stdin, stdout and the exit code (exec: $exec)', () async {
+        final wsl = runner();
+        if (wsl == null) return;
+        final tag =
+            'karmashala-leftover-${DateTime.now().microsecondsSinceEpoch}';
+        final script = '/tmp/$tag.sh';
+        // `--exec` throughout, so no shell expands a word, and pgrep is not
+        // a shell whose own line holds the tag.
+        final direct = WslCommandRunner(
+          environmentId: wsl.environmentId,
+          distribution: wsl.distribution,
+          spawner: spawner,
+          exec: true,
+        );
+        final write = await direct.run(
+          CommandRequest(
+            executable: 'sh',
+            arguments: ['-c', 'cat > $script'],
+            // A child that ignores the hang-up, as the stub does, then the
+            // command's own output from stdin and a failing exit.
+            // With KARMASHALA_PROBE_HANG set it hangs instead, to be killed.
+            stdinText:
+                'sh -c \'trap "" HUP; sleep 300; :\' $tag &\n'
+                'if [ -n "\$KARMASHALA_PROBE_HANG" ]; then sleep 60; fi\n'
+                'cat\n'
+                'exit 3\n',
+          ),
+        );
+        expect(write.exitCode, 0, reason: write.stderr);
+        try {
+          final result =
+              await WslCommandRunner(
+                environmentId: wsl.environmentId,
+                distribution: wsl.distribution,
+                spawner: spawner,
+                exec: exec,
+              ).run(
+                CommandRequest(
+                  executable: 'sh',
+                  arguments: [script],
+                  stdinText: 'SYNTHETIC through\n',
+                  endsAsTree: true,
+                  timeout: const Duration(seconds: 60),
+                ),
+              );
+          expect(result.exitCode, 3, reason: result.stderr);
+          expect(result.stdout, 'SYNTHETIC through\n');
+          final left = await direct.run(
+            CommandRequest(executable: 'pgrep', arguments: ['-f', tag]),
+          );
+          expect(left.stdout.trim(), isEmpty, reason: 'left running');
+
+          // Killed on its timeout: `wsl.exe` dies, WSL hangs the command up,
+          // and the child that ignores it lived on — the leak's real path.
+          await expectLater(
+            WslCommandRunner(
+              environmentId: wsl.environmentId,
+              distribution: wsl.distribution,
+              spawner: spawner,
+              exec: exec,
+            ).run(
+              CommandRequest(
+                executable: 'sh',
+                arguments: [script],
+                stdinText: null,
+                environment: const {'KARMASHALA_PROBE_HANG': '1'},
+                endsAsTree: true,
+                timeout: const Duration(seconds: 4),
+              ),
+            ),
+            throwsA(isA<CommandException>()),
+          );
+          // The hang-up reaches the distribution a moment after the kill.
+          await Future<void>.delayed(const Duration(seconds: 2));
+          final killed = await direct.run(
+            CommandRequest(executable: 'pgrep', arguments: ['-f', tag]),
+          );
+          expect(killed.stdout.trim(), isEmpty, reason: 'left after a kill');
+        } finally {
+          await direct.run(
+            CommandRequest(executable: 'pkill', arguments: ['-f', tag]),
+          );
+          await direct.run(
+            CommandRequest(executable: 'rm', arguments: ['-f', script]),
+          );
+        }
+      }, skip: live);
+    }
 
     test('without stdin text, stdin is still closed at once', () async {
       final wsl = runner();

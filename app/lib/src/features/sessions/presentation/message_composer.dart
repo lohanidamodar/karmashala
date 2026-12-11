@@ -17,6 +17,7 @@ import 'package:karmashala_ui/menus.dart';
 import 'package:karmashala_session/mentions.dart';
 
 import '../../../app/widgets/adaptive_modal.dart';
+import '../../../core/lifecycle/keyboard_focus_keeper.dart';
 import '../domain/composer_draft_file.dart';
 import '../domain/composer_mentions.dart';
 import 'mention_text_controller.dart';
@@ -482,7 +483,9 @@ class _MessageComposerState extends State<MessageComposer>
         setState(() => _busy = false);
         if (hadKeys) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) _focusNode.requestFocus();
+            // Quietly: by now the person may have switched to another app,
+            // and taking the keys would bring this window over it.
+            if (mounted) KeyboardFocusKeeper.requestFocusQuietly(_focusNode);
           });
         }
         // A server file offered while the message was sending waited in its

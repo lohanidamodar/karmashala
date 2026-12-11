@@ -20,6 +20,8 @@ void main() {
   late List<(String, NotificationReason?)> news;
   late PullRequestReading forge;
   late DeliveryWatch watch;
+  late DateTime at;
+  late Set<String> looking;
 
   setUp(() {
     db = AppDatabase.memory();
@@ -29,6 +31,8 @@ void main() {
       "created_at) VALUES ('r1', 'p1', 'shop', 'local', '/src/shop', ?);",
       [now.toIso8601String()],
     );
+    at = now;
+    looking = {};
     asked = [];
     told = [];
     news = [];
@@ -54,7 +58,8 @@ void main() {
       },
       tell: told.addAll,
       news: (id, reason) => news.add((id, reason)),
-      clock: () => now,
+      lookingAt: () => looking,
+      clock: () => at,
     );
   });
 
@@ -116,8 +121,50 @@ void main() {
     expect(watch.greeting(), hasLength(1));
 
     forge = PullRequestReading.none;
+    at = at.add(kDeliveryIdleRefresh);
     await watch.sweep();
     expect(told.whereType<ForgeReadingChanged>(), hasLength(2));
+  });
+
+  test('an idle checkout is read again only every idle refresh, one being '
+      'looked at every sweep', () async {
+    row('idle');
+    await watch.sweep();
+    expect(asked.whereType<GitDelivery>(), hasLength(1));
+
+    at = at.add(kDeliveryPollInterval);
+    await watch.sweep();
+    expect(
+      asked.whereType<GitDelivery>(),
+      hasLength(1),
+      reason: 'nothing can have changed it unseen so soon',
+    );
+
+    looking.add('idle');
+    await watch.sweep();
+    expect(asked.whereType<GitDelivery>(), hasLength(2), reason: 'looked at');
+
+    looking.clear();
+    at = at.add(kDeliveryIdleRefresh);
+    await watch.sweep();
+    expect(asked.whereType<GitDelivery>(), hasLength(3), reason: 'refreshed');
+  });
+
+  test('a turn ending in an idle checkout still reads it at once', () async {
+    row('s1');
+    await watch.sweep();
+    asked.clear();
+    at = at.add(kDeliveryTouchFloor);
+    watch.changed(const [
+      CheckoutTouched(
+        environmentId: 'local',
+        path: '/src/shop',
+        cause: CheckoutTouchCause.turnEnded,
+      ),
+    ]);
+    await Future<void>.delayed(Duration.zero);
+    await Future<void>.delayed(Duration.zero);
+    expect(asked.whereType<GitDelivery>(), hasLength(1));
   });
 
   test('archived rows and old ended rows are not read', () async {

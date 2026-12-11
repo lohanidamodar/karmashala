@@ -110,9 +110,22 @@ class AgentLaunchSpec {
     this.recap = const AgentRecapSupport.unchecked(),
     this.selfUpdate = const AgentSelfUpdate.unknown(),
     this.parentSessionEnvironment = const {},
+    this.withdrawn,
   });
 
   final List<String> baseArguments;
+
+  /// Why Karmashala no longer starts this agent in a session, in words a
+  /// person reads — naming where to go instead — or null when it does.
+  ///
+  /// A withdrawn agent keeps everything that only reads: its store, its
+  /// transcripts, its rows, and the print-mode recap. Every start, resume
+  /// and switch onto it is refused with this, and a new session is never
+  /// offered on it.
+  final String? withdrawn;
+
+  /// Whether Karmashala starts this agent in a session at all.
+  bool get isWithdrawn => withdrawn != null;
 
   /// Variables a running session of this CLI sets for its own children. Any of
   /// them in Karmashala's environment — it was started from inside such a

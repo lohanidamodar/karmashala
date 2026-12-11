@@ -56,6 +56,14 @@ const settingsEntries = <SettingsEntry>[
     keywords: ['pause', 'background', 'automations', 'hold', 'usage'],
   ),
   SettingsEntry(
+    'Put idle agents to sleep',
+    anchor: SettingsAnchor.sessionLimits,
+    description:
+        'Free an idle agent\'s memory after a while; your next message '
+        'wakes it.',
+    keywords: ['sleep', 'hibernate', 'idle', 'memory', 'ram', 'suspend'],
+  ),
+  SettingsEntry(
     'Launcher hotkey',
     anchor: SettingsAnchor.launcherHotkey,
     description: 'A global shortcut that brings Karmashala forward.',
@@ -596,7 +604,15 @@ const settingsEntries = <SettingsEntry>[
     'Permission mode',
     anchor: SettingsAnchor.permissionModes,
     description: 'What new and existing sessions may do without asking.',
-    keywords: ['ask', 'bypass', 'accept edits', 'approval', 'sandbox'],
+    keywords: [
+      'ask',
+      'bypass',
+      'accept edits',
+      'approval',
+      'sandbox',
+      'approve for me',
+      'full access',
+    ],
   ),
   SettingsEntry(
     'Run JavaScript in the page',

@@ -2,6 +2,10 @@
 
 part of '../session_transcript_view.dart';
 
+/// The composer's hint for a session whose idle agent the server put to
+/// sleep (`Session.asleepAt`).
+const String kAsleepComposerHint = 'Asleep to free memory. Send to wake it…';
+
 mixin _TranscriptFooter on ConsumerState<SessionTranscriptView> {
   TextEditingController get _composer;
   ValueNotifier<Set<String>> get _sentInTranscript;
@@ -155,6 +159,14 @@ mixin _TranscriptFooter on ConsumerState<SessionTranscriptView> {
     Widget composer({required bool prompted}) => Consumer(
       builder: (context, ref, _) {
         final caps = ref.watch(capabilitiesProvider);
+        // This row alone: put to sleep, or woken, the hint says so.
+        ref.watchSession(widget.sessionId);
+        final asleep =
+            ref
+                .read(sessionsDataProvider)
+                .getById(widget.sessionId)
+                ?.isAsleep ??
+            false;
         // A session that is not running is resumed to take the message.
         final refusal = !caps.maySend
             ? kPromptNotGranted
@@ -213,6 +225,8 @@ mixin _TranscriptFooter on ConsumerState<SessionTranscriptView> {
                   // No emoji: the old hint named a 🖼 that is nowhere
                   // in the composer; the attach tooltip does.
                   ? 'Message the agent…'
+                  : asleep
+                  ? kAsleepComposerHint
                   : 'Type to continue this session…'),
           onSend: _send,
         );

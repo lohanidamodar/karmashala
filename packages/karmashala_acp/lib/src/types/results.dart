@@ -104,3 +104,57 @@ final class LoadSessionResult {
     },
   });
 }
+
+/// One session `session/list` names.
+@immutable
+final class AcpSessionInfo {
+  const AcpSessionInfo({
+    required this.sessionId,
+    required this.cwd,
+    this.title,
+    this.updatedAt,
+  });
+
+  factory AcpSessionInfo.fromJson(JsonMap json) => AcpSessionInfo(
+    sessionId: json.requireString('sessionId'),
+    cwd: json.string('cwd') ?? '',
+    title: json.string('title'),
+    updatedAt: switch (json.string('updatedAt')) {
+      final at? => DateTime.tryParse(at)?.toUtc(),
+      null => null,
+    },
+  );
+
+  final String sessionId;
+
+  /// The directory the agent says the session ran in.
+  final String cwd;
+  final String? title;
+  final DateTime? updatedAt;
+
+  JsonMap toJson() => withoutNulls({
+    'sessionId': sessionId,
+    'cwd': cwd,
+    'title': title,
+    'updatedAt': updatedAt?.toIso8601String(),
+  });
+}
+
+/// What `session/list` answered: a page of sessions, and the cursor for the
+/// next page when there is one.
+@immutable
+final class ListSessionsResult {
+  const ListSessionsResult({required this.sessions, this.nextCursor});
+
+  factory ListSessionsResult.fromJson(JsonMap json) => ListSessionsResult(
+    sessions: [
+      for (final session in json.objects('sessions') ?? const <JsonMap>[])
+        if (session.string('sessionId') != null)
+          AcpSessionInfo.fromJson(session),
+    ],
+    nextCursor: json.string('nextCursor'),
+  );
+
+  final List<AcpSessionInfo> sessions;
+  final String? nextCursor;
+}

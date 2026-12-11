@@ -44,15 +44,26 @@ class UsageToolSet extends ServerToolSet {
         )
         .firstOrNull;
     if (account == null) throw StateError('No $agentId installation found.');
+    // Only an explicit `refresh` reads an account whose usage is read only
+    // when asked (Antigravity:
+    // https://github.com/google-antigravity/antigravity-cli/issues/2053);
+    // otherwise its last reading is answered, with its age.
     final state = (await _usage.refresh(
       accountKey: usageAccountKey(account),
+      asked: arguments['refresh'] == true,
     )).single;
     final failure = state.failure;
     if (failure != null) {
       throw StateError(failure.message);
     }
     final usage =
-        state.usage ?? (throw StateError('No reading of $agentId yet.'));
+        state.usage ??
+        (throw StateError(
+          _usage.service.readsOnlyWhenAsked(account)
+              ? 'No reading of $agentId yet: its usage is read only on an '
+                    'explicit refresh.'
+              : 'No reading of $agentId yet.',
+        ));
     // A window with no reading omits `percent`: a `0` would be acted on.
     return {
       'environmentId': account.environmentId,
@@ -82,12 +93,19 @@ const List<Map<String, Object?>> usageToolSchemas = [
         'a label and, when the agent reported one, a "percent" used and a '
         '"resetsAt". A window with no "percent" was not measured — that '
         'absence means unknown, never zero. "fetchedAt" is when the reading '
-        'was taken.',
+        'was taken. Antigravity is read only when refresh is true; otherwise '
+        'its last reading is answered.',
     'inputSchema': {
       'type': 'object',
       'properties': {
         'cli': {'type': 'string'},
         'environmentId': {'type': 'string'},
+        'refresh': {
+          'type': 'boolean',
+          'description':
+              'Read Antigravity now. Only when a person asked for it; never '
+              'on a schedule.',
+        },
       },
       'required': ['cli'],
     },

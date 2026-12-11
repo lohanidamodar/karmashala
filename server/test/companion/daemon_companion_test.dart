@@ -1066,9 +1066,10 @@ class _FakeUsage extends AgentUsageService {
   @override
   Future<AgentUsage> fetch(
     AgentInstallation installation,
-    List<ExecutionEnvironment> environments,
-  ) async {
-    asked.add(installation.id);
+    List<ExecutionEnvironment> environments, {
+    bool asked = false,
+  }) async {
+    this.asked.add(installation.id);
     return AgentUsage(
       windows: const [UsageWindow(label: '5-hour', percent: 42)],
       fetchedAt: DateTime.utc(2026, 9, 25, 11, 59),

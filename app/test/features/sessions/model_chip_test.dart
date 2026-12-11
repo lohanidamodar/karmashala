@@ -657,38 +657,37 @@ void main() {
       installationId: 'a1',
       models: const [
         AgentModel(id: 'argon-4', label: 'argon-4', summary: ''),
-        AgentModel(
-          id: 'gemini-4-argon-high',
-          label: 'Gemini 4 Argon (High)',
-          summary: '',
-        ),
+        AgentModel(id: 'sonnet', label: 'Sonnet 5.5', summary: ''),
       ],
       readAt: DateTime.now().toUtc(),
-      source: 'agy models',
+      source: 'Claude Code list_models',
     );
 
     testWidgets('offers the new model, and keeps a chosen one it dropped, '
         'marked no longer listed', (tester) async {
       final h = await harness(
         tester,
-        agentId: AgentIds.antigravity,
-        model: 'gemini-4-neon-high',
+        agentId: AgentIds.claudeCode,
+        model: 'fable',
         catalogs: {'a1': argon()},
       );
       addTearDown(h.container.dispose);
       await tester.pumpWidget(h.app);
       await tester.pumpAndSettle();
 
-      expect(find.text('Gemini 4 Neon (High)'), findsOneWidget);
+      expect(find.text('Fable'), findsOneWidget);
       expect(find.text('· no longer listed'), findsOneWidget);
 
       await openMenu(tester);
       expect(find.text('Argon 4'), findsOneWidget);
-      expect(find.text('Gemini 4 Argon (High)'), findsOneWidget);
+      expect(find.text('Sonnet 5.5'), findsOneWidget);
       // A curated model the agent no longer lists is not offered.
-      expect(find.text('Gemini 4 Carbon (Low)'), findsNothing);
+      expect(find.text('Haiku'), findsNothing);
       expect(find.text(kRefreshModelsLabel), findsOneWidget);
-      expect(find.text('Read just now from agy models'), findsOneWidget);
+      expect(
+        find.text('Read just now from Claude Code list_models'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('"Refresh models" asks the server to read the agent now', (
@@ -696,7 +695,7 @@ void main() {
     ) async {
       final h = await harness(
         tester,
-        agentId: AgentIds.antigravity,
+        agentId: AgentIds.claudeCode,
         catalogs: {'a1': argon()},
       );
       addTearDown(h.container.dispose);
@@ -710,7 +709,7 @@ void main() {
       final reads = h.db.server.agentWork.modelReads;
       expect(reads, contains(('a1', true)));
       expect(
-        find.text('Models read from agy models: 2 listed.'),
+        find.text('Models read from Claude Code list_models: 2 listed.'),
         findsOneWidget,
       );
     });
