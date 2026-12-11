@@ -17,6 +17,15 @@ const Duration kPeerAppsTimeout = Duration(seconds: 5);
 /// How long one peer's `flutter_apps` answer is reused.
 const Duration kPeerAppsFresh = Duration(seconds: 3);
 
+/// How often a peer with runs started from here going is asked again for
+/// its runs and apps, while somebody listens for apps changing. A peer with
+/// none is never asked.
+const Duration kPeerRunsPoll = Duration(seconds: 10);
+
+/// Starts a periodic timer; [Timer.periodic] outside tests.
+typedef PeriodicTimer =
+    Timer Function(Duration every, void Function(Timer timer) tick);
+
 /// The answer keys that hold a run's or an app's id on the machine that
 /// hosts it, prefixed `<peer>/` on the way back.
 const Set<String> _idKeys = {'paneId', 'appId', 'deviceId'};
@@ -53,22 +62,47 @@ class PeerFlutterRuns {
     this.sync,
     this.appsTimeout = kPeerAppsTimeout,
     this.appsFresh = kPeerAppsFresh,
+    this.pollEvery = kPeerRunsPoll,
     DateTime Function()? now,
+    PeriodicTimer periodic = Timer.periodic,
   }) : _link = link,
        _links = links,
-       _now = now ?? DateTime.now;
+       _now = now ?? DateTime.now,
+       _periodic = periodic;
 
   final PeerLinkOf _link;
   final Iterable<PeerLink> Function() _links;
   final Duration appsTimeout;
   final Duration appsFresh;
+  final Duration pollEvery;
   final DateTime Function() _now;
+  final PeriodicTimer _periodic;
 
   /// Brings a peer's mirror up to a checkout before a run there; null until
   /// `serve` has one, which refuses every remote run in words.
   PeerCheckoutSync? sync;
 
   final _apps = <String, ({DateTime at, List<Map<String, Object?>> rows})>{};
+
+  /// Told when a peer's apps, as last read, have moved: set by the server's
+  /// Flutter work, which tells the app. Null asks no peer of its own accord.
+  void Function()? onAppsChanged;
+
+  /// The panes started from here on each peer — by that peer's own ids —
+  /// that were last seen running, and every one started from here.
+  final _live = <String, Set<String>>{};
+  final _started = <String, Set<String>>{};
+
+  /// Panes started from here that their peer no longer knows: its server
+  /// restarted, and a run does not outlive that.
+  final _lost = <String, Set<String>>{};
+  final _polls = <String, Timer>{};
+  final _reading = <String>{};
+
+  /// What [onAppsChanged] was last told, by peer: the app rows' ids and
+  /// states.
+  final _told = <String, String>{};
+  bool _closed = false;
 
   /// [id] split at its first `/` when the part before names a paired peer:
   /// an app id, which holds a `/` of its own, is remote only then.
@@ -155,6 +189,12 @@ class PeerFlutterRuns {
       ),
     );
     _apps.remove(peerId);
+    if (answer case {'run': {'paneId': final String pane}}) {
+      (_started[peerId] ??= {}).add(pane);
+      (_live[peerId] ??= {}).add(pane);
+      _lost[peerId]?.remove(pane);
+    }
+    _moved(peerId);
     return {
       ..._map(prefixRunIds(answer, peerId)),
       'host': peerId,
@@ -170,19 +210,173 @@ class PeerFlutterRuns {
     Map<String, Object?> arguments,
   ) async {
     final link = _require(peerId, tool);
-    final answer = await _ask(
-      link,
-      tool,
-      HostRunsCall(tool: tool, arguments: arguments),
-    );
+    final pane = tool == 'flutter_run' ? arguments['paneId'] : null;
+    final Object? answer;
+    try {
+      answer = await _ask(
+        link,
+        tool,
+        HostRunsCall(tool: tool, arguments: arguments),
+      );
+    } on DataRefused catch (error) {
+      // The peer refuses a pane it did not start for this machine; one that
+      // was started from here it has forgotten, which only its server
+      // restarting does.
+      if (pane is String &&
+          error.code == DataRefusalCode.denied &&
+          (_started[peerId]?.contains(pane) ?? false)) {
+        _forget(peerId, pane, said: true);
+        _moved(peerId);
+        throw DataRefused.notFound(_endedWords(link, pane));
+      }
+      rethrow;
+    }
     if (tool != 'flutter_logs' && tool != 'flutter_apps') _apps.remove(peerId);
+    if (tool == 'flutter_run') _moved(peerId);
     return prefixRunIds(answer, peerId);
   }
 
+  /// The words for [pane]'s run on [link]'s machine, lost to its server
+  /// restarting.
+  static String _endedWords(PeerLink link, String pane) =>
+      'The run ${remoteDeviceId(link.id, pane)} on ${link.peer.name} ended '
+      'when its server restarted: a run does not outlive the Karmashala '
+      'server that started it. Start it again to run there.';
+
+  /// [pane] is gone from [peerId]; unless that was [said] already, the next
+  /// listing says so.
+  void _forget(String peerId, String pane, {bool said = false}) {
+    _live[peerId]?.remove(pane);
+    if (!said) (_lost[peerId] ??= {}).add(pane);
+  }
+
+  /// [peerId]'s runs or apps may have moved: read them again, and keep
+  /// reading while it has runs going — only while somebody listens.
+  void _moved(String peerId) {
+    if (onAppsChanged == null || _closed) return;
+    unawaited(_refresh(peerId));
+  }
+
+  /// Reads [peerId]'s runs (only while it has some going from here) and
+  /// apps again, tells [onAppsChanged] when its apps moved, and polls while
+  /// runs are still going.
+  Future<void> _refresh(String peerId) async {
+    if (_closed || !_reading.add(peerId)) return;
+    try {
+      final link = _link(peerId);
+      if (link == null) {
+        _live.remove(peerId);
+        _apps.remove(peerId);
+      } else if (link.isConnected) {
+        if (_live[peerId]?.isNotEmpty ?? false) await _readRuns(link);
+        _apps.remove(peerId);
+        await _appsOf(link);
+      } else {
+        _apps.remove(peerId);
+      }
+    } on Object {
+      // A peer that cannot be read now is read on the next poll.
+    } finally {
+      _reading.remove(peerId);
+    }
+    if (_closed) return;
+    _schedule(peerId);
+    _tellIfMoved(peerId);
+  }
+
+  /// Which of the panes started from here [link]'s machine still runs; a
+  /// pane it no longer names was lost to its server restarting.
+  Future<void> _readRuns(PeerLink link) async {
+    final answer = await link
+        .request(
+          const HostRunsCall(
+            tool: 'flutter_run',
+            arguments: {'action': 'status'},
+          ),
+        )
+        .timeout(appsTimeout);
+    final named = <String>{};
+    final going = <String>{};
+    for (final run in _rows(_map(answer)['runs'])) {
+      if (run['paneId'] case final String pane) {
+        named.add(pane);
+        final liveness = run['liveness'];
+        if (run['endedAt'] == null &&
+            (liveness == null || liveness == 'running')) {
+          going.add(pane);
+        }
+      }
+    }
+    for (final pane in [...?_live[link.id]]) {
+      if (!named.contains(pane)) {
+        _forget(link.id, pane);
+      } else if (!going.contains(pane)) {
+        _live[link.id]!.remove(pane);
+      }
+    }
+  }
+
+  void _schedule(String peerId) {
+    final going = _live[peerId]?.isNotEmpty ?? false;
+    if (!going || _link(peerId) == null) {
+      _polls.remove(peerId)?.cancel();
+      return;
+    }
+    _polls[peerId] ??= _periodic(pollEvery, (_) => unawaited(_refresh(peerId)));
+  }
+
+  void _tellIfMoved(String peerId) {
+    final rows = _apps[peerId]?.rows ?? const [];
+    final said = [
+      for (final row in rows) '${row['id']}|${row['reachability']}',
+    ].join('\n');
+    if ((_told[peerId] ?? '') == said) return;
+    _told[peerId] = said;
+    onAppsChanged?.call();
+  }
+
+  /// Whether [peerId] is being polled now, for tests.
+  bool isPolling(String peerId) => _polls.containsKey(peerId);
+
+  /// Stops every poll; nothing on a peer is touched.
+  void close() {
+    _closed = true;
+    for (final timer in _polls.values) {
+      timer.cancel();
+    }
+    _polls.clear();
+  }
+
+  /// Every connected peer's apps as last read, without asking anybody: what
+  /// a change the app is told carries.
+  List<AttachedApp> cachedAttachedApps() => [
+    for (final link in _links())
+      if (link.isConnected)
+        for (final row
+            in _apps[link.id]?.rows ?? const <Map<String, Object?>>[])
+          ?attachedAppFromToolRow(row),
+  ];
+
   /// Every connected peer's `flutter_apps` rows, ids prefixed and each row
-  /// carrying `host` and `hostName`; a peer that is down or slow is a note.
-  Future<List<PeerApps>> apps() =>
-      Future.wait([for (final link in _links()) _appsOf(link)]);
+  /// carrying `host` and `hostName`; a peer that is down or slow is a note,
+  /// and so — once — is a run started from here that its server restarting
+  /// ended.
+  Future<List<PeerApps>> apps() => Future.wait([
+    for (final link in _links())
+      _appsOf(link).then((listed) {
+        final lost = _lost.remove(link.id) ?? const <String>{};
+        if (lost.isEmpty) return listed;
+        return (
+          peerId: listed.peerId,
+          peerName: listed.peerName,
+          rows: listed.rows,
+          note: [
+            ?listed.note,
+            for (final pane in lost) _endedWords(link, pane),
+          ].join(' '),
+        );
+      }),
+  ]);
 
   Future<PeerApps> _appsOf(PeerLink link) async {
     PeerApps noted(String note) =>
@@ -236,7 +430,9 @@ class PeerFlutterRuns {
   /// Every connected peer's apps as [AttachedApp]s under prefixed ids, for
   /// the app's `flutter.apps`.
   Future<List<AttachedApp>> attachedApps() async => [
-    for (final peer in await apps())
+    for (final peer in await Future.wait([
+      for (final link in _links()) _appsOf(link),
+    ]))
       for (final row in peer.rows) ?attachedAppFromToolRow(row),
   ];
 

@@ -74,7 +74,8 @@ class ServerFlutterWork implements FlutterWork {
       openDtd: openDtd,
       connect: connect,
       clock: now,
-      onChanged: (registry) => tell([FlutterAppsChanged(registry)]),
+      // Peers' apps ride along, or a local change would drop them.
+      onChanged: (_) => tell([FlutterAppsChanged(_merged())]),
       log: log,
     );
     loop = ServerFlutterLoop(
@@ -110,6 +111,7 @@ class ServerFlutterWork implements FlutterWork {
     logs = FlutterLogsSource(apps);
     configurations = FlutterRunConfigurations(database, clock: now, newId: ids);
     _rows = rows;
+    _tell = tell;
   }
 
   late final HostedRuns hosted;
@@ -124,8 +126,24 @@ class ServerFlutterWork implements FlutterWork {
   late final CheckoutRows _rows;
 
   /// Runs on paired machines (remote devices P3), set by `serve`: a
-  /// `<peer>/` device or app id goes there. Null runs all here.
-  PeerFlutterRuns? peers;
+  /// `<peer>/` device or app id goes there. Null runs all here. Its apps
+  /// moving tells the app, merged with this machine's own.
+  PeerFlutterRuns? get peers => _peers;
+  set peers(PeerFlutterRuns? runs) {
+    _peers?.onAppsChanged = null;
+    _peers = runs;
+    runs?.onAppsChanged = () => _tell([FlutterAppsChanged(_merged())]);
+  }
+
+  PeerFlutterRuns? _peers;
+  late final void Function(List<DataChange> changes) _tell;
+
+  /// This machine's apps and every peer's as last read, without asking.
+  FlutterAppRegistry _merged() {
+    final remote = _peers?.cachedAttachedApps() ?? const <AttachedApp>[];
+    if (remote.isEmpty) return apps.registry;
+    return apps.registry.copyWith(apps: [...apps.registry.apps, ...remote]);
+  }
 
   @override
   Future<Object?> handle(FlutterWorkRequest<Object?> request) async {
@@ -314,14 +332,16 @@ class ServerFlutterWork implements FlutterWork {
   @override
   List<DataChange> greeting() => [
     // Only what is under way: a server that has not looked says nothing.
-    if (apps.registry.hasLooked || apps.registry.apps.isNotEmpty)
-      FlutterAppsChanged(apps.registry),
+    if (_merged() case final merged
+        when merged.hasLooked || merged.apps.isNotEmpty)
+      FlutterAppsChanged(merged),
     for (final run in hosted.runs)
       if (run.isLive) HostedRunChanged(run),
   ];
 
   /// Lets go of every link, daemon and watcher; every run keeps going.
   Future<void> close() async {
+    _peers?.close();
     await loop.close();
     await apps.close();
   }

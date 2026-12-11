@@ -7,6 +7,7 @@ import 'package:karmashala/src/app/shell/workbench_tabs.dart'
 import 'package:karmashala/src/core/util/clock_provider.dart';
 import 'package:karmashala/src/features/devices/application/remote_devices.dart';
 import 'package:karmashala/src/features/explorer/application/checkout_picker.dart';
+import 'package:karmashala/src/features/flutter_apps/application/attached_apps.dart';
 import 'package:karmashala/src/features/flutter_apps/application/remote_runs.dart';
 import 'package:karmashala/src/features/flutter_apps/presentation/flutter_app_pane.dart';
 import 'package:karmashala/src/features/flutter_apps/presentation/flutter_run_bar.dart';
@@ -406,6 +407,59 @@ void main() {
       final reload = server.runs.asked.whereType<FlutterReload>().single;
       expect(reload.appId, id);
       expect(reload.full, isFalse);
+    });
+
+    testWidgets('appear and go as the server says, without asking', (
+      tester,
+    ) async {
+      tester.view
+        ..physicalSize = const Size(900, 1100)
+        ..devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      const id = 'mac/127.0.0.1:53119/AbCd=';
+      final local = attachedApp();
+      final (container, server) = await flutterPaneContainer(apps: [local]);
+      server.remoteDevices.peers.add(_mac);
+      addTearDown(container.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: Scaffold(body: FlutterAppPane())),
+        ),
+      );
+      await tester.runAsync(pumpEventQueue);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('via Studio Mac'), findsNothing);
+      final askedBefore = server.runs.asked.whereType<FlutterApps>().length;
+
+      // The Mac's run attached: the server tells, nobody asked.
+      server.runs.setApps(
+        registryOf([
+          local,
+          attachedApp(id: id, label: 'shop', reloadMethod: 's0.reloadSources'),
+        ]),
+      );
+      await tester.runAsync(pumpEventQueue);
+      await tester.pumpAndSettle();
+      expect(container.read(attachedAppsProvider).byId(id), isNotNull);
+      // Picked, the pane says where it runs.
+      await tester.tap(find.byKey(const ValueKey('flutter-app-picker')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('shop').last);
+      await tester.pumpAndSettle();
+      expect(find.text('via Studio Mac'), findsOneWidget);
+
+      // Its run stopped: gone again.
+      server.runs.setApps(registryOf([local]));
+      await tester.runAsync(pumpEventQueue);
+      await tester.pumpAndSettle();
+      expect(container.read(attachedAppsProvider).byId(id), isNull);
+      expect(find.textContaining('via Studio Mac'), findsNothing);
+      expect(
+        server.runs.asked.whereType<FlutterApps>(),
+        hasLength(askedBefore),
+        reason: 'the list moved on the server\'s word alone',
+      );
     });
   });
 }

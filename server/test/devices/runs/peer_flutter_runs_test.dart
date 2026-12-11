@@ -228,10 +228,14 @@ void main() {
       );
 
       await fixture.work.handle(FlutterReload('mac/$appId', full: true));
-      expect(session.requests.whereType<HostRunsCall>().last.arguments, {
-        'appId': appId,
-        'fullRestart': true,
-      });
+      // The Flutter work now also reads the Mac's runs and apps on its own.
+      expect(
+        session.requests
+            .whereType<HostRunsCall>()
+            .lastWhere((call) => call.tool == 'flutter_reload')
+            .arguments,
+        {'appId': appId, 'fullRestart': true},
+      );
 
       final registry =
           await fixture.work.handle(const FlutterApps()) as FlutterAppRegistry;
