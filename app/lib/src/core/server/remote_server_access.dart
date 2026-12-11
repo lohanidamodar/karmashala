@@ -157,7 +157,7 @@ class RemoteServerAccess implements HostSessionAccess {
       return SealedHostChannel(link);
     } on DesktopConnectException catch (error) {
       if (error.refused) {
-        _needsGrant.value = error.granted?.attachTier == null;
+        _needsGrant.value = !(error.granted?.attachTier?.servesApp ?? false);
         _log.warning('$hostName refused the attach: ${error.message}');
       }
       throw HostLinkException(error.message);

@@ -155,6 +155,7 @@ import '../companion/daemon_companion.dart';
 import '../companion/local_relay.dart' show LocalRelayState;
 import '../domain/session_registry.dart';
 import '../devices/device_app_discovery.dart';
+import '../devices/host_devices_work.dart';
 import '../devices/server_device_claims.dart';
 import '../devices/server_devices.dart';
 import '../env/server_env_vault.dart';
@@ -223,6 +224,7 @@ import 'package:karmashala_host_protocol/protocol.dart'
         AgentHookEvent,
         LifecycleEventKind,
         SessionEndedWithoutCode,
+        kProtocolVersion,
         kHostVersion;
 import 'package:logging/logging.dart' show Logger;
 import '../pty/pty.dart';
@@ -841,6 +843,15 @@ Future<int> _serve(
   );
   data
     ..flutterWork = flutter
+    // This machine's devices, for another machine's server paired with
+    // `device_host` and for the app here (docs/design/remote-devices.md).
+    ..hostDevicesWork = ServerHostDevicesWork(
+      tools: DeviceToolSet(devices),
+      hostName: Platform.localHostname,
+      os: Platform.operatingSystem,
+      version: kHostVersion,
+      protocol: kProtocolVersion,
+    )
     ..streamSources[kFlutterLogsStream] = flutter.logs;
   // Each run started is shown in the window a person last used (slice 5b).
   HostedRunIntents(data).attach();

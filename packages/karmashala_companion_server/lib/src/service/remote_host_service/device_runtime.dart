@@ -609,8 +609,9 @@ class _DeviceRuntime {
     var code = ErrorCode.notPermitted;
     if (device.capabilities.attachTier == null) {
       refusal =
-          'this pairing is neither a desktop client\'s nor the app\'s on a '
-          'phone: pair again, or grant this device the app';
+          'this pairing is not a desktop client\'s, the app\'s on a phone, '
+          'nor another machine\'s using these devices: pair again, or grant '
+          'this device the app';
     } else if (serve == null) {
       refusal = 'this server takes no desktop clients';
       code = ErrorCode.internal;
