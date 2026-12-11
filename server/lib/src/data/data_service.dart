@@ -147,6 +147,11 @@ class DataService {
   FlutterWork? flutterWork;
   BrowserWork? browserWork;
 
+  /// Remote devices (docs/design/remote-devices.md), set by `serve`: this
+  /// machine's devices served to a peer, and the peers this server uses.
+  HostDevicesWork? hostDevicesWork;
+  DevicePeersWork? devicePeersWork;
+
   /// The live streams a client can open (`DataStreamEnvelope`), by source.
   final streamSources = <String, DataStreamSource>{};
 
@@ -584,9 +589,8 @@ class DataService {
     for (final change in batch.changes) {
       if (change case SessionRowChanged(:final session) when session.isBot) {
         _botView = null;
-      } else if (change case ProjectChanged(
-        :final project,
-      ) when project.isBot) {
+      } else if (change case ProjectChanged(:final project)
+          when project.isBot) {
         _botView = null;
       }
     }
@@ -676,6 +680,8 @@ class DataService {
         GitWorkRequest() ||
         FlutterWorkRequest() ||
         BrowserWorkRequest() ||
+        HostDevicesRequest() ||
+        DevicePeersRequest() ||
         FilesWorkRequest() ||
         TerminalWorkRequest() ||
         ChecksWorkRequest() ||
@@ -916,6 +922,8 @@ class DataSession implements FileWatchLink, TranscriptWatchLink {
       request is GitWorkRequest ||
       request is FlutterWorkRequest ||
       request is BrowserWorkRequest ||
+      request is HostDevicesRequest ||
+      request is DevicePeersRequest ||
       request is FilesWorkRequest ||
       request is TerminalWorkRequest ||
       request is ChecksWorkRequest ||
@@ -1027,6 +1035,24 @@ class DataSession implements FileWatchLink, TranscriptWatchLink {
           _service.flutterWork ??
           (throw const DataRefused.unavailable(
             'this server runs no Flutter apps',
+          ));
+      final result = await work.handle(asked);
+      return DataReply(result as R, _service._revision);
+    }
+    if (request case final HostDevicesRequest<Object?> asked) {
+      final work =
+          _service.hostDevicesWork ??
+          (throw const DataRefused.unavailable(
+            'this server shares no devices',
+          ));
+      final result = await work.handle(asked, device: device);
+      return DataReply(result as R, _service._revision);
+    }
+    if (request case final DevicePeersRequest<Object?> asked) {
+      final work =
+          _service.devicePeersWork ??
+          (throw const DataRefused.unavailable(
+            'this server uses no other machine\'s devices',
           ));
       final result = await work.handle(asked);
       return DataReply(result as R, _service._revision);

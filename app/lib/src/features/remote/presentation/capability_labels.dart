@@ -19,6 +19,7 @@ String capabilityLabel(Capability capability) => switch (capability) {
   Capability.sshPrompts => 'Answer SSH questions',
   Capability.phoneClient =>
     'Use the Karmashala app on a phone (sessions, terminals, files)',
+  Capability.deviceHost => "Use this machine's devices from another server",
 };
 
 /// The bits this build knows how to show. Anything outside it — a grant made

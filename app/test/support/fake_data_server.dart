@@ -893,6 +893,9 @@ class FakeDataServer {
       this.focusedPaneId = focusedPaneId;
       return DataReply(const DataAck() as R, revision, const []);
     }
+    if (request is HostDevicesRequest || request is DevicePeersRequest) {
+      throw const DataRefused.unavailable('no remote devices in this fake');
+    }
     if (request case final FlutterWorkRequest<Object?> work) {
       return DataReply(runs._flutter(work) as R, revision, const []);
     }
@@ -1070,6 +1073,8 @@ class FakeDataServer {
       AgentWorkRequest() ||
       FlutterWorkRequest() ||
       BrowserWorkRequest() ||
+      HostDevicesRequest() ||
+      DevicePeersRequest() ||
       SshWorkRequest() ||
       TerminalWorkRequest() ||
       AttentionRequest() ||

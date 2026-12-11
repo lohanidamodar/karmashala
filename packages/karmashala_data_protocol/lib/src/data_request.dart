@@ -89,6 +89,7 @@ import 'running_values.dart';
 import 'refusal.dart';
 import 'session_values.dart';
 import 'ssh_values.dart';
+import 'remote_device_values.dart';
 import 'workspace_values.dart';
 import 'worktree_values.dart';
 import 'flutter_values.dart';
@@ -98,9 +99,13 @@ import 'env_values.dart';
 import 'github_values.dart';
 import 'store_history_values.dart';
 import 'store_values.dart';
+
 import 'package:store_console/store_console.dart' show StoreKind;
+
 import 'attention_values.dart';
+
 import 'package:karmashala_notifications/attention.dart' show InboxItem;
+
 import 'session_work_values.dart';
 import 'subagent_values.dart';
 import 'transcript_values.dart';
@@ -145,6 +150,7 @@ part 'requests/webhooks_requests.dart';
 part 'requests/pipelines_requests.dart';
 part 'requests/container_requests.dart';
 part 'requests/bot_requests.dart';
+part 'requests/remote_devices_requests.dart';
 
 /// One question or change a client asks of a server's data, answered with an
 /// [R] or refused with [DataRefused]. Typed per domain: no SQL crosses.
@@ -371,6 +377,7 @@ DataRequest<Object?> _domainRequestFromJson(String kind, _Arguments args) =>
     _webhooksRequestFromJson(kind, args) ??
     _pipelinesRequestFromJson(kind, args) ??
     _botRequestFromJson(kind, args) ??
+    _remoteDevicesRequestFromJson(kind, args) ??
     (throw DataRefused.invalid('no data request is called "$kind"'));
 
 /// The answer to a request that changes something and reports nothing more.

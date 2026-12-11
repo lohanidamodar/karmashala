@@ -137,7 +137,13 @@ enum Capability {
   /// never admin, never SSH prompts, and none of the server's secrets, SSH
   /// hosts or agent accounts. Not privileged, so "all" includes it; a pairing
   /// made before it existed gains it only when granted.
-  phoneClient('phone_client', 1 << 13);
+  phoneClient('phone_client', 1 << 13),
+
+  /// Use this machine's devices from another machine's server
+  /// (docs/design/remote-devices.md): `hostDevices.list` and
+  /// `hostDevices.call`, and nothing else — no sessions, data or admin.
+  /// Granted only by name (`pair --grants device_host`), never by "all".
+  deviceHost('device_host', 1 << 14);
 
   const Capability(this.wire, this.bit);
 
@@ -147,7 +153,10 @@ enum Capability {
   /// Granted only when named: what makes a pairing a desktop's, not a
   /// phone's. "all" leaves these out.
   bool get privileged =>
-      this == desktopClient || this == serverAdmin || this == sshPrompts;
+      this == desktopClient ||
+      this == serverAdmin ||
+      this == sshPrompts ||
+      this == deviceHost;
 
   static Capability? tryParse(String wire) => _byWire[wire];
 

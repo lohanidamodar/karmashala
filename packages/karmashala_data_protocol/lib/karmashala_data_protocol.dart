@@ -29,6 +29,7 @@ export 'src/flutter_values.dart';
 export 'src/pipeline_inbox_values.dart';
 export 'src/preference_keys.dart';
 export 'src/refusal.dart';
+export 'src/remote_device_values.dart';
 export 'src/session_values.dart';
 export 'src/session_work_values.dart';
 export 'src/ssh_values.dart';

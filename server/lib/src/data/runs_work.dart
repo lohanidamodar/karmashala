@@ -22,3 +22,19 @@ abstract interface class BrowserWork {
   /// The browser as it stands, for a client that has just subscribed.
   List<DataChange> greeting();
 }
+
+/// This machine's devices, served to a peer holding `device_host`
+/// (`HostDevicesRequest`, docs/design/remote-devices.md) — set once `serve`
+/// has its devices.
+abstract interface class HostDevicesWork {
+  /// Does [request]'s work for the paired [device] (null on the local
+  /// socket) and answers it; throws [DataRefused].
+  Future<Object?> handle(HostDevicesRequest<Object?> request, {String? device});
+}
+
+/// The machines this server uses devices on (`DevicePeersRequest`) — set
+/// once `serve` has its peer links.
+abstract interface class DevicePeersWork {
+  /// Does [request]'s work and answers it; throws [DataRefused].
+  Future<Object?> handle(DevicePeersRequest<Object?> request);
+}
