@@ -60,6 +60,11 @@ dart compile exe packages/mcp_bridge/bin/karmashala_mcp.dart \
 echo "=== SESSION HOST (this machine) ==="
 rm -rf build/host-macos "$APP/Contents/MacOS/host"
 dart build cli -t server/bin/karmashala_host.dart -o build/host-macos
+# An Android device's live screen for another machine (remote devices P2)
+# pushes scrcpy's server jar, which the host finds at lib/scrcpy-server in its
+# own bundle. Copied before the bundle is, so the deployable tarball has it too.
+mkdir -p build/host-macos/bundle/lib
+cp app/assets/scrcpy/scrcpy-server build/host-macos/bundle/lib/scrcpy-server
 cp -R build/host-macos/bundle "$APP/Contents/MacOS/host"
 # Ask the thing itself rather than trusting that a file appeared: a bundle whose
 # dylib it cannot reach still has a binary in the right place.
@@ -85,6 +90,8 @@ for arch in x64 arm64; do
   rm -rf "build/host-linux-$arch"
   dart build cli -t server/bin/karmashala_host.dart \
     --target-os=linux --target-arch="$arch" -o "build/host-linux-$arch"
+  mkdir -p "build/host-linux-$arch/bundle/lib"
+  cp app/assets/scrcpy/scrcpy-server "build/host-linux-$arch/bundle/lib/scrcpy-server"
   # No AppleDouble files or xattr headers: a Linux tar warns on every one.
   COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata -czf \
     "$APP/Contents/MacOS/karmashala_host-$APPSHORT-linux-$arch.tar.gz" \

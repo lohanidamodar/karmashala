@@ -131,6 +131,15 @@ Future<int> _build(
         '-o',
         'build/host-linux-$arch',
       ], cd: clone);
+      // An Android device's live screen (remote devices P2) pushes scrcpy's
+      // server jar, which the host finds at lib/scrcpy-server in its bundle.
+      await _step('add scrcpy-server (linux-$arch)', [
+        'sh',
+        '-c',
+        'mkdir -p "build/host-linux-$arch/bundle/lib" && '
+            'cp app/assets/scrcpy/scrcpy-server '
+            '"build/host-linux-$arch/bundle/lib/scrcpy-server"',
+      ], cd: clone);
       // Written under another name first: a half-written archive with the
       // real one would be deployed.
       await _step('tar $name', [

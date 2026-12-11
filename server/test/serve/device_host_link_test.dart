@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:karmashala_data_protocol/karmashala_data_protocol.dart';
 import 'package:karmashala_host/data.dart';
 import 'package:karmashala_host/karmashala_host.dart';
+import 'package:karmashala_host/src/data/data_streams.dart';
 import 'package:karmashala_host/src/data/runs_work.dart';
 import 'package:karmashala_remote/remote.dart'
     show AttachTier, Capability, CapabilitySet;
@@ -205,6 +206,67 @@ void main() {
     );
   });
 
+  group('streams', () {
+    late _Screens screens;
+
+    setUp(() {
+      screens = _Screens();
+      data.streamSources
+        ..[kDeviceScreenStream] = screens
+        ..[kFlutterLogsStream] = _Screens();
+    });
+
+    Future<DataStreamItems> opened(
+      PipeConnection client,
+      int id,
+      String source,
+      String key,
+    ) async {
+      await client.send(
+        DataStreamOpenMessage(DataStreamEnvelope.open(id, source, key)),
+      );
+      for (var i = 0; i < 40; i++) {
+        for (final message in client.all<DataStreamItemsMessage>()) {
+          final batch = DataStreamEnvelope.readItems(message.envelope);
+          if (batch != null && batch.streamId == id) return batch;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      fail('nothing on stream $id');
+    }
+
+    test(
+      'a live screen of this machine\'s own device opens, and closes',
+      () async {
+        final client = await connect();
+        final batch = await opened(client, 4, kDeviceScreenStream, 'emu-1');
+        expect(batch.ended, isNull);
+        expect(batch.items, [
+          {'t': 'format', 'codec': 'h264', 'width': 4, 'height': 8},
+        ]);
+        expect(screens.keys, ['emu-1']);
+        await client.send(DataStreamCloseMessage(DataStreamEnvelope.close(4)));
+        await client.pump();
+        expect(screens.cancelled, 1);
+        expect(client.all<ErrorMessage>(), isEmpty);
+      },
+    );
+
+    test('any other stream is refused in words', () async {
+      final client = await connect();
+      final batch = await opened(client, 5, kFlutterLogsStream, 'app-1');
+      expect(batch.ended, kDeviceHostRefusal);
+      expect(batch.items, isEmpty);
+    });
+
+    test('a device on another machine is refused: nothing chains', () async {
+      final client = await connect();
+      final batch = await opened(client, 6, kDeviceScreenStream, 'pc/emu-1');
+      expect(batch.ended, contains('another machine'));
+      expect(screens.keys, isEmpty);
+    });
+  });
+
   test('the data API refuses the same on its own', () {
     expect(deviceHostRefusal(const NotesList()), kDeviceHostRefusal);
     expect(deviceHostRefusal(const HostDevicesList()), isNull);
@@ -239,6 +301,22 @@ class _Work implements HostDevicesWork {
       HostDeviceCall(:final tool) => {'ran': tool},
       HostDeviceTouch() => const DataAck(),
     };
+  }
+}
+
+/// A stream source that starts each key with one format item and keeps it
+/// open until closed.
+class _Screens implements DataStreamSource {
+  final keys = <String>[];
+  var cancelled = 0;
+
+  @override
+  DataStreamFeed open(String key) {
+    keys.add(key);
+    final live = StreamController<Object?>(onCancel: () => cancelled++);
+    return DataStreamFeed(const [
+      {'t': 'format', 'codec': 'h264', 'width': 4, 'height': 8},
+    ], live.stream);
   }
 }
 

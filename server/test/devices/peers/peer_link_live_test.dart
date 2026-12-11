@@ -17,6 +17,7 @@ import 'package:karmashala_companion_server/store.dart' show hostDeviceIdFor;
 import 'package:karmashala_data_protocol/karmashala_data_protocol.dart';
 import 'package:karmashala_host/data.dart' show DataService;
 import 'package:karmashala_host/karmashala_host.dart';
+import 'package:karmashala_host/src/data/data_streams.dart';
 import 'package:karmashala_host/src/data/runs_work.dart';
 import 'package:karmashala_host/src/devices/peers/device_peer_store.dart';
 import 'package:karmashala_host/src/devices/peers/peer_link.dart';
@@ -58,6 +59,28 @@ class _MacDevices implements HostDevicesWork {
   }
 }
 
+/// The Mac's live screens: one format item, then whatever the test adds.
+class _MacScreens implements DataStreamSource {
+  static const format = {
+    't': 'format',
+    'codec': 'h264',
+    'width': 480,
+    'height': 1024,
+  };
+
+  final keys = <String>[];
+  final opened = Completer<void>();
+  StreamController<Object?>? live;
+
+  @override
+  DataStreamFeed open(String key) {
+    keys.add(key);
+    final stream = live = StreamController<Object?>();
+    if (!opened.isCompleted) opened.complete();
+    return DataStreamFeed(const [format], stream.stream);
+  }
+}
+
 void main() {
   final deviceId = DeviceId.parse('e' * 32);
   final deviceKey = Uint8List.fromList(List.generate(32, (i) => i + 9));
@@ -68,14 +91,18 @@ void main() {
   late DaemonCompanion companion;
   late StreamController<LifecycleEvent> events;
   late _MacDevices macDevices;
+  late _MacScreens macScreens;
 
   setUp(() async {
     database = AppDatabase.memory();
     registry = SessionRegistry(launcher: FakePtyLauncher());
     events = StreamController<LifecycleEvent>.broadcast();
     macDevices = _MacDevices();
+    macScreens = _MacScreens();
     server = HostServer(registry: registry, ptyLibrary: 'libc.so.6')
-      ..data = (DataService(database)..hostDevicesWork = macDevices);
+      ..data = (DataService(database)
+        ..hostDevicesWork = macDevices
+        ..streamSources[kDeviceScreenStream] = macScreens);
     companion = DaemonCompanion(
       database: database,
       registry: registry,
@@ -186,6 +213,44 @@ void main() {
     // The dial moved the generation on in the peer store.
     final saved = await store.pairingOf(store.peers.single);
     expect(saved!.generation, greaterThan(0));
+  });
+
+  test('a device_host pairing follows a live screen there: its items come '
+      'back unchanged, and the end in the peer\'s words', () async {
+    final store = await paired([Capability.deviceHost]);
+    final peer = link(store);
+    await peer.firstOutcome.timeout(const Duration(seconds: 20));
+    expect(
+      peer.state.state,
+      DevicePeerState.connected,
+      reason: '${peer.state.detail}',
+    );
+
+    final items = <Object?>[];
+    final ended = Completer<String>();
+    final subscription = peer
+        .openStream(kDeviceScreenStream, 'emulator-5554')
+        .listen((batch) {
+          items.addAll(batch.items);
+          if (batch.ended != null) ended.complete(batch.ended);
+        });
+    addTearDown(subscription.cancel);
+    final frame = DeviceScreenFrame(
+      bytes: Uint8List.fromList([0, 0, 0, 1, 0x65, 9]),
+      keyframe: true,
+      ptsUs: 42,
+    ).toJson();
+    await macScreens.opened.future.timeout(const Duration(seconds: 10));
+    expect(macScreens.keys, ['emulator-5554']);
+    macScreens.live!
+      ..add(frame)
+      ..addError(const DataStreamEnded('the emulator stopped'));
+    unawaited(macScreens.live!.close());
+    expect(
+      await ended.future.timeout(const Duration(seconds: 10)),
+      'the emulator stopped',
+    );
+    expect(items, [_MacScreens.format, frame]);
   });
 
   test('a pairing the peer does not know is never connected', () async {

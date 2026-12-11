@@ -45,6 +45,7 @@ import 'package:karmashala_data_protocol/karmashala_data_protocol.dart'
         TerminalOpen,
         UsageLimitNotice,
         UsageLimitNoticed,
+        kDeviceScreenStream,
         kFlutterLogsStream;
 import 'package:karmashala_flutter_apps/flutter_apps.dart'
     show FlutterAppException;
@@ -156,7 +157,9 @@ import '../companion/daemon_companion.dart';
 import '../companion/local_relay.dart' show LocalRelayState;
 import '../domain/session_registry.dart';
 import '../devices/device_app_discovery.dart';
+import '../devices/device_screens.dart';
 import '../devices/host_devices_work.dart';
+import '../devices/live_screens.dart';
 import '../devices/server_device_claims.dart';
 import '../devices/peers/device_peer_store.dart';
 import '../devices/peers/device_peers.dart';
@@ -862,6 +865,18 @@ Future<int> _serve(
     // Runs and builds on an SSH box are sessions of its host (slice 5d).
     remote: ssh.remote,
   );
+  // Live screens (remote devices P2): this machine's devices' pictures,
+  // and a peer's relayed under its `<peer>/` ids.
+  final deviceScreens = DeviceScreens(
+    start: ServerLiveScreens.of(
+      devices,
+      scrcpyServer: scrcpyServerPath(
+        environment: environment ?? Platform.environment,
+      ),
+    ).start,
+    peer: devicePeers.link,
+    log: (message) => errSink.writeln('karmashala_host: $message'),
+  );
   data
     ..flutterWork = flutter
     // This machine's devices, for another machine's server paired with
@@ -873,8 +888,10 @@ Future<int> _serve(
       os: Platform.operatingSystem,
       version: kHostVersion,
       protocol: kProtocolVersion,
+      screens: deviceScreens,
     )
-    ..streamSources[kFlutterLogsStream] = flutter.logs;
+    ..streamSources[kFlutterLogsStream] = flutter.logs
+    ..streamSources[kDeviceScreenStream] = deviceScreens;
   // Each run started is shown in the window a person last used (slice 5b).
   HostedRunIntents(data).attach();
   // A phone on this machine announcing a Flutter app is attached while the
@@ -2674,6 +2691,8 @@ Future<int> _serve(
   await flutter.close();
   appDiscovery.close();
   deviceClaims.close();
+  // The live screens before the peers they relay and the devices they show.
+  await deviceScreens.close();
   await devicePeers.close();
   await devices.close();
   await browser.close();

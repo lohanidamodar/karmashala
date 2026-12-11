@@ -45,14 +45,27 @@ DevicePeerStore tempPeerStore() {
 /// A peer's server as its link would answer: [answer] decides each request,
 /// and every request is kept in [requests].
 class FakePeerSession implements PeerSession {
-  FakePeerSession(this.answer, {this.route = 'lan'});
+  FakePeerSession(this.answer, {this.route = 'lan', this.stream});
 
   final FutureOr<Object?> Function(DataRequest<Object?> request) answer;
+
+  /// What a `dataStreamOpen` follows; null opens nothing (an empty stream).
+  final Stream<DataStreamItems> Function(String source, String key)? stream;
 
   @override
   final String? route;
 
   final requests = <DataRequest<Object?>>[];
+
+  /// Every stream opened, as `(source, key)`.
+  final opened = <(String, String)>[];
+
+  @override
+  Stream<DataStreamItems> openStream(String source, String key) {
+    opened.add((source, key));
+    return stream?.call(source, key) ?? const Stream.empty();
+  }
+
   final _done = Completer<void>();
 
   /// The link dropping, from the far side.
