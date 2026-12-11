@@ -44,8 +44,76 @@ class FakeRemoteDevices {
         'hostDevices.list is for a peer, not this client',
       ),
       final HostDeviceCall call => _call(call),
+      final HostDeviceTouch touch => _touch(touch),
       _ => throw StateError('not a remote devices request: $request'),
     };
+  }
+
+  /// The devices whose `device.screen` stream opens; any other ends at once,
+  /// before a frame, as a server with no live screen of it does.
+  final liveScreens = <String>{};
+
+  /// Every `hostDevices.touch` batch, in order.
+  final touches = <HostDeviceTouch>[];
+
+  /// What every `hostDevices.touch` is refused with, when set.
+  DataRefused? refuseTouch;
+
+  final _screenStreams = <String, StreamController<DataStreamItems>>{};
+  final _screenBacklog = <String, List<DataStreamItems>>{};
+  var _screenIds = 0;
+
+  /// Whether a window has [deviceId]'s live screen open now.
+  bool watchingScreen(String deviceId) => _screenStreams.containsKey(deviceId);
+
+  /// Sends [items] on [deviceId]'s live screen as one batch — held until a
+  /// window opens it. [dropped] counts what the server did not send.
+  void screen(
+    String deviceId,
+    List<DeviceScreenItem> items, {
+    int dropped = 0,
+    String? ended,
+  }) {
+    final batch = DataStreamItems(
+      0,
+      [for (final item in items) item.toJson()],
+      dropped: dropped,
+      ended: ended,
+    );
+    final open = _screenStreams[deviceId];
+    if (open == null) {
+      (_screenBacklog[deviceId] ??= []).add(batch);
+      return;
+    }
+    open.add(batch);
+    if (ended != null) unawaited(open.close());
+  }
+
+  Stream<DataStreamItems> _openScreen(String key) {
+    late final StreamController<DataStreamItems> controller;
+    final id = ++_screenIds;
+    controller = StreamController<DataStreamItems>(
+      onListen: () {
+        if (!available || !liveScreens.contains(key)) {
+          controller
+            ..add(DataStreamItems(id, const [], ended: 'no live screen'))
+            ..close();
+          return;
+        }
+        _screenStreams[key] = controller;
+        for (final batch in _screenBacklog.remove(key) ?? const []) {
+          controller.add(batch);
+        }
+      },
+      onCancel: () => _screenStreams.remove(key),
+    );
+    return controller.stream;
+  }
+
+  DataAck _touch(HostDeviceTouch touch) {
+    touches.add(touch);
+    if (refuseTouch case final refusal?) throw refusal;
+    return const DataAck();
   }
 
   DevicePeer _add(DevicePeerAdd add) {

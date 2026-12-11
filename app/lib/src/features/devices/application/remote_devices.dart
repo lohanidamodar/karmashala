@@ -9,6 +9,8 @@ import 'package:riverpod/riverpod.dart';
 
 import '../../../core/data/data_client.dart';
 import '../../../core/data/data_providers.dart';
+import '../../../core/util/failure_words.dart';
+import 'remote_live_screen.dart';
 
 /// Remote devices (docs/design/remote-devices.md, P1): the devices of the
 /// machines this app's server uses devices on, read through that server —
@@ -376,6 +378,10 @@ class RemoteDevicesService {
   Future<void> boot(RemoteDevice device) =>
       _call('device_boot', {'name': device.id});
 
+  /// Touches on the live screen of [deviceId] this app has open (P2).
+  Future<void> touch(String deviceId, List<DeviceTouch> touches) =>
+      _client.send(HostDeviceTouch(deviceId: deviceId, touches: touches));
+
   /// Writes [shot] where this machine's own screenshots go (the Desktop), or
   /// the temp folder on a host with no home. Answers the path.
   Future<String> saveScreenshot(RemoteScreenshot shot, String what) async {
@@ -572,7 +578,8 @@ class RemoteScreenState {
 
 /// One remote device's screen, taken every [kRemoteScreenInterval] after
 /// the last one came back while something watches it — the view is only
-/// built while its tab is shown, so a hidden tab takes none.
+/// built while its tab is shown, so a hidden tab takes none — and none while
+/// its live screen ([remoteLiveScreenProvider]) is shown.
 final remoteScreenProvider = NotifierProvider.autoDispose
     .family<RemoteScreen, RemoteScreenState, String>(RemoteScreen.new);
 
@@ -583,31 +590,40 @@ class RemoteScreen extends Notifier<RemoteScreenState> {
   Timer? _next;
   var _disposed = false;
 
+  /// Which build a take belongs to: one in flight when the live screen
+  /// started must not schedule the next.
+  var _generation = 0;
+
   RemoteDevicesService get _service => ref.read(remoteDevicesServiceProvider);
 
   @override
   RemoteScreenState build() {
     _disposed = false;
+    final generation = ++_generation;
     ref.onDispose(() {
       _disposed = true;
       _next?.cancel();
     });
-    scheduleMicrotask(_take);
+    final live = ref.watch(
+      remoteLiveScreenProvider(deviceId).select((live) => live.isLive),
+    );
+    if (!live) scheduleMicrotask(() => _take(generation));
     return const RemoteScreenState();
   }
 
-  Future<void> _take() async {
-    if (_disposed) return;
+  Future<void> _take(int generation) async {
+    bool stale() => _disposed || generation != _generation;
+    if (stale()) return;
     try {
       final shot = await _service.screenshot(deviceId);
-      if (_disposed) return;
+      if (stale()) return;
       state = state.copyWith(shot: shot, error: () => null);
     } on Object catch (error) {
-      if (_disposed) return;
+      if (stale()) return;
       state = state.copyWith(error: () => _words(error));
     }
     _next?.cancel();
-    _next = Timer(kRemoteScreenInterval, () => unawaited(_take()));
+    _next = Timer(kRemoteScreenInterval, () => unawaited(_take(generation)));
   }
 
   /// Runs [action] with the view marked busy; answers why it failed, or null.
@@ -634,19 +650,18 @@ class RemoteScreen extends Notifier<RemoteScreenState> {
     ref.invalidate(remoteDeviceListingProvider);
   });
 
-  /// Saves the picture on screen now; answers where, or throws.
+  /// Saves the picture on screen now — taken afresh while the live screen
+  /// shows, as no slow picture is kept then; answers where, or throws.
   Future<String> save(String what) async {
-    final shot = state.shot;
-    if (shot == null) throw StateError('no picture has arrived yet');
+    final shot = state.shot ?? await _service.screenshot(deviceId);
     return _service.saveScreenshot(shot, what);
   }
 
   static String _words(Object error) => switch (error) {
-    DataRefused(:final message) => message,
     FormatException(:final message) =>
       'The picture could not be read: '
           '$message',
-    _ => '$error',
+    _ => describeFailure(error),
   };
 }
 
