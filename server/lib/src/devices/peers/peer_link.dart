@@ -15,6 +15,11 @@ abstract interface class PeerSession {
   /// Sends [request] and answers its result; throws [DataRefused].
   Future<R> send<R>(DataRequest<R> request);
 
+  /// Follows the peer's stream [source] at [key] (`dataStreamOpen`): its
+  /// batches as the peer sends them, the last carrying `ended`. Cancelling
+  /// closes it there.
+  Stream<DataStreamItems> openStream(String source, String key);
+
   /// `lan` or `relay`, as the link last said.
   String? get route;
 
@@ -301,6 +306,21 @@ class PeerLink {
     return answer;
   }
 
+  /// Follows its stream [source] at its own [key] (a live screen,
+  /// [kDeviceScreenStream]), batches passed through unchanged. Throws
+  /// [PeerUnavailable] at once when the peer is not connected; the link
+  /// dropping later ends the stream with the link's reason.
+  Stream<DataStreamItems> openStream(String source, String key) {
+    final stream = _live().openStream(source, key);
+    _seen();
+    return stream;
+  }
+
+  /// Hands [touches] to its live screen of its own device [deviceId].
+  Future<void> touch(String deviceId, List<DeviceTouch> touches) async {
+    await _live().send(HostDeviceTouch(deviceId: deviceId, touches: touches));
+  }
+
   /// Stops dialling and closes the link.
   Future<void> close() async {
     if (_closed) return;
@@ -367,6 +387,10 @@ class _DialledPeer implements PeerSession {
   @override
   Future<R> send<R>(DataRequest<R> request) async =>
       (await _data.send(request)).value;
+
+  @override
+  Stream<DataStreamItems> openStream(String source, String key) =>
+      _data.openStream(source, key);
 
   @override
   String? get route => _route();

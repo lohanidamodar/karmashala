@@ -1,5 +1,6 @@
 import 'package:agent_cli/process.dart';
 import 'package:karmashala_data_protocol/karmashala_data_protocol.dart';
+import 'package:karmashala_host/src/devices/device_screens.dart';
 import 'package:karmashala_host/src/devices/host_devices_work.dart';
 import 'package:karmashala_host/src/devices/server_device_claims.dart';
 import 'package:karmashala_host/src/mcp/tools/server_tool_set.dart';
@@ -114,6 +115,45 @@ void main() {
     expect(
       ((result['devices'] as List).single as Map)['serial'],
       'emulator-5554',
+    );
+  });
+
+  test('a touch with no live screen is unavailable; a peer\'s touch on '
+      'another machine\'s device is refused', () async {
+    const touches = [
+      DeviceTouch(kind: DeviceTouchKind.down, pointer: 0, fx: .5, fy: .5),
+    ];
+    await expectLater(
+      work.handle(
+        const HostDeviceTouch(deviceId: 'emulator-5554', touches: touches),
+        device: 'win-box',
+      ),
+      refused(DataRefusalCode.unavailable, 'no live screen of emulator-5554'),
+    );
+    final screens = DeviceScreens(start: (_) async => throw StateError('no'));
+    addTearDown(screens.close);
+    final withScreens = ServerHostDevicesWork(
+      tools: rig.tools,
+      hostName: 'mac-mini',
+      os: 'macos',
+      version: '1.34.28',
+      protocol: 31,
+      xcodeVersion: () async => null,
+      screens: screens,
+    );
+    await expectLater(
+      withScreens.handle(
+        const HostDeviceTouch(deviceId: 'emulator-5554', touches: touches),
+        device: 'win-box',
+      ),
+      refused(DataRefusalCode.unavailable, 'no live screen of emulator-5554'),
+    );
+    await expectLater(
+      withScreens.handle(
+        const HostDeviceTouch(deviceId: 'pc/emulator-5554', touches: touches),
+        device: 'win-box',
+      ),
+      refused(DataRefusalCode.denied, 'another machine'),
     );
   });
 

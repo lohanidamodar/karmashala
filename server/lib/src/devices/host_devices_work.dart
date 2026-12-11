@@ -6,6 +6,7 @@ import 'package:karmashala_data_protocol/karmashala_data_protocol.dart';
 import '../data/runs_work.dart';
 import '../mcp/tools/device_tool_set.dart' show deviceToolSchemas;
 import '../mcp/tools/server_tool_set.dart';
+import 'device_screens.dart';
 import 'server_device_claims.dart' show kPeerDeviceHolderPrefix;
 
 /// This machine's devices served to another machine's server
@@ -24,11 +25,16 @@ class ServerHostDevicesWork implements HostDevicesWork {
     required this.version,
     required this.protocol,
     Future<String?> Function()? xcodeVersion,
+    DeviceScreens? screens,
   }) : _tools = tools,
        _localTools = localTools ?? tools,
-       _readXcode = xcodeVersion ?? readXcodeVersion;
+       _readXcode = xcodeVersion ?? readXcodeVersion,
+       _screens = screens;
 
   final ServerToolSet _tools;
+
+  /// The live screens `hostDevices.touch` drives; null refuses every touch.
+  final DeviceScreens? _screens;
 
   /// The tools as they run on this machine alone, never through a peer of
   /// its own: what a peer is served, so no answer chains across machines.
@@ -68,10 +74,27 @@ class ServerHostDevicesWork implements HostDevicesWork {
       arguments,
       device,
     ),
-    HostDeviceTouch(:final deviceId) => throw DataRefused.unavailable(
-      'no live screen of $deviceId is open',
+    HostDeviceTouch(:final deviceId, :final touches) => _touch(
+      deviceId,
+      touches,
+      device,
     ),
   };
+
+  /// [touches] to [deviceId]'s live screen here, or — from the local socket
+  /// — to a peer's, by its `<peer>/` prefix.
+  Future<DataAck> _touch(
+    String deviceId,
+    List<DeviceTouch> touches,
+    String? device,
+  ) async {
+    final screens = _screens;
+    if (screens == null) {
+      throw DataRefused.unavailable('no live screen of $deviceId is open');
+    }
+    await screens.touch(deviceId, touches, fromPeer: device != null);
+    return const DataAck();
+  }
 
   Future<HostDeviceInventory> _list(String? device) async {
     final listing = await _run('list_devices', const {}, device);

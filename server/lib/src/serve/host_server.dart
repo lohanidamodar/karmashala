@@ -4,7 +4,13 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:karmashala_data_protocol/karmashala_data_protocol.dart'
-    show DataEnvelope, DataRefused, DataStreamEnvelope, DataStreamItems;
+    show
+        DataEnvelope,
+        DataRefused,
+        DataStreamEnvelope,
+        DataStreamItems,
+        kDeviceScreenStream,
+        splitRemoteDeviceId;
 
 import '../companion/companion_handler.dart';
 import '../data/data_service.dart';
@@ -585,7 +591,9 @@ class _ClientSession implements BoxRelayPeer {
 
   /// Another machine's server using this one's devices (`device_host`
   /// alone): it says hello and asks data requests — which the data API
-  /// narrows to `hostDevices.*` — and is refused every other frame, in words.
+  /// narrows to `hostDevices.*` — and follows live screens of this machine's
+  /// own devices ([kDeviceScreenStream]); every other frame and stream is
+  /// refused, in words.
   bool _refusedToDeviceHost(HostMessage message) {
     switch (message) {
       case HelloMessage() || DataRequestMessage():
@@ -604,21 +612,30 @@ class _ClientSession implements BoxRelayPeer {
           ),
         );
         return true;
+      // A live screen of this machine's own device (P2) and nothing else: a
+      // `<peer>/<id>` would chain through a peer of this machine's.
+      case DataStreamCloseMessage():
+        return false;
       case DataStreamOpenMessage(:final envelope):
         final read = DataStreamEnvelope.readOpen(envelope);
-        if (read != null) {
-          _send(
-            DataStreamItemsMessage(
-              DataStreamEnvelope.items(
-                DataStreamItems(
-                  read.streamId,
-                  const [],
-                  ended: kDeviceHostRefusal,
-                ),
-              ),
-            ),
-          );
+        if (read == null) return true;
+        final String refusal;
+        if (read.source != kDeviceScreenStream) {
+          refusal = kDeviceHostRefusal;
+        } else if (splitRemoteDeviceId(read.key) != null) {
+          refusal =
+              '${read.key} is a device on another machine: this machine shows '
+              'its own devices only, so name them as its list_devices does';
+        } else {
+          return false;
         }
+        _send(
+          DataStreamItemsMessage(
+            DataStreamEnvelope.items(
+              DataStreamItems(read.streamId, const [], ended: refusal),
+            ),
+          ),
+        );
         return true;
       default:
         _send(
