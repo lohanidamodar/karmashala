@@ -90,6 +90,7 @@ import 'refusal.dart';
 import 'session_values.dart';
 import 'ssh_values.dart';
 import 'device_screen_values.dart';
+import 'host_run_values.dart';
 import 'remote_device_values.dart';
 import 'workspace_values.dart';
 import 'worktree_values.dart';
@@ -152,6 +153,7 @@ part 'requests/pipelines_requests.dart';
 part 'requests/container_requests.dart';
 part 'requests/bot_requests.dart';
 part 'requests/remote_devices_requests.dart';
+part 'requests/host_runs_requests.dart';
 
 /// One question or change a client asks of a server's data, answered with an
 /// [R] or refused with [DataRefused]. Typed per domain: no SQL crosses.
@@ -379,6 +381,7 @@ DataRequest<Object?> _domainRequestFromJson(String kind, _Arguments args) =>
     _pipelinesRequestFromJson(kind, args) ??
     _botRequestFromJson(kind, args) ??
     _remoteDevicesRequestFromJson(kind, args) ??
+    _hostRunsRequestFromJson(kind, args) ??
     (throw DataRefused.invalid('no data request is called "$kind"'));
 
 /// The answer to a request that changes something and reports nothing more.

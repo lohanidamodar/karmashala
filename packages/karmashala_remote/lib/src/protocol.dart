@@ -143,7 +143,14 @@ enum Capability {
   /// (docs/design/remote-devices.md): `hostDevices.list` and
   /// `hostDevices.call`, and nothing else — no sessions, data or admin.
   /// Granted only by name (`pair --grants device_host`), never by "all".
-  deviceHost('device_host', 1 << 14);
+  deviceHost('device_host', 1 << 14),
+
+  /// Beside [deviceHost]: sync a checkout into a mirror on this machine and
+  /// `flutter run` it here against this machine's devices
+  /// (`hostRuns.*`, docs/design/remote-devices.md P3). Its own bit because
+  /// a build runs the project's code on this machine, which driving a
+  /// device does not. Granted only by name, never by "all".
+  deviceRuns('device_runs', 1 << 15);
 
   const Capability(this.wire, this.bit);
 
@@ -156,7 +163,8 @@ enum Capability {
       this == desktopClient ||
       this == serverAdmin ||
       this == sshPrompts ||
-      this == deviceHost;
+      this == deviceHost ||
+      this == deviceRuns;
 
   static Capability? tryParse(String wire) => _byWire[wire];
 

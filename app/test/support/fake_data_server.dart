@@ -899,6 +899,11 @@ class FakeDataServer {
       this.focusedPaneId = focusedPaneId;
       return DataReply(const DataAck() as R, revision, const []);
     }
+    if (request is HostRunsRequest) {
+      throw const DataRefused.unavailable(
+        'no runs for other machines in this fake',
+      );
+    }
     if (request is HostDevicesRequest || request is DevicePeersRequest) {
       return DataReply(remoteDevices._handle(request) as R, revision, const []);
     }
@@ -1080,6 +1085,7 @@ class FakeDataServer {
       FlutterWorkRequest() ||
       BrowserWorkRequest() ||
       HostDevicesRequest() ||
+      HostRunsRequest() ||
       DevicePeersRequest() ||
       SshWorkRequest() ||
       TerminalWorkRequest() ||

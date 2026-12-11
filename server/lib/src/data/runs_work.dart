@@ -38,3 +38,12 @@ abstract interface class DevicePeersWork {
   /// Does [request]'s work and answers it; throws [DataRefused].
   Future<Object?> handle(DevicePeersRequest<Object?> request);
 }
+
+/// Runs this machine hosts for a peer holding `device_runs`
+/// (`HostRunsRequest`, docs/design/remote-devices.md P3) — set once `serve`
+/// has its Flutter loop.
+abstract interface class HostRunsWork {
+  /// Does [request]'s work for the paired [device] (null on the local
+  /// socket) and answers it; throws [DataRefused].
+  Future<Object?> handle(HostRunsRequest<Object?> request, {String? device});
+}

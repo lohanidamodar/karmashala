@@ -150,6 +150,7 @@ class DataService {
   /// Remote devices (docs/design/remote-devices.md), set by `serve`: this
   /// machine's devices served to a peer, and the peers this server uses.
   HostDevicesWork? hostDevicesWork;
+  HostRunsWork? hostRunsWork;
   DevicePeersWork? devicePeersWork;
 
   /// The live streams a client can open (`DataStreamEnvelope`), by source.
@@ -592,8 +593,9 @@ class DataService {
     for (final change in batch.changes) {
       if (change case SessionRowChanged(:final session) when session.isBot) {
         _botView = null;
-      } else if (change case ProjectChanged(:final project)
-          when project.isBot) {
+      } else if (change case ProjectChanged(
+        :final project,
+      ) when project.isBot) {
         _botView = null;
       }
     }
@@ -684,6 +686,7 @@ class DataService {
         FlutterWorkRequest() ||
         BrowserWorkRequest() ||
         HostDevicesRequest() ||
+        HostRunsRequest() ||
         DevicePeersRequest() ||
         FilesWorkRequest() ||
         TerminalWorkRequest() ||
@@ -935,6 +938,7 @@ class DataSession implements FileWatchLink, TranscriptWatchLink {
       request is FlutterWorkRequest ||
       request is BrowserWorkRequest ||
       request is HostDevicesRequest ||
+      request is HostRunsRequest ||
       request is DevicePeersRequest ||
       request is FilesWorkRequest ||
       request is TerminalWorkRequest ||
@@ -1056,6 +1060,15 @@ class DataSession implements FileWatchLink, TranscriptWatchLink {
           _service.hostDevicesWork ??
           (throw const DataRefused.unavailable(
             'this server shares no devices',
+          ));
+      final result = await work.handle(asked, device: device);
+      return DataReply(result as R, _service._revision);
+    }
+    if (request case final HostRunsRequest<Object?> asked) {
+      final work =
+          _service.hostRunsWork ??
+          (throw const DataRefused.unavailable(
+            'this server runs no apps for other machines',
           ));
       final result = await work.handle(asked, device: device);
       return DataReply(result as R, _service._revision);

@@ -20,6 +20,8 @@ String capabilityLabel(Capability capability) => switch (capability) {
   Capability.phoneClient =>
     'Use the Karmashala app on a phone (sessions, terminals, files)',
   Capability.deviceHost => "Use this machine's devices from another server",
+  Capability.deviceRuns =>
+    "Run apps on this machine for another server (flutter run)",
 };
 
 /// The bits this build knows how to show. Anything outside it — a grant made
