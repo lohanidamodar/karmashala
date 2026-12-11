@@ -575,6 +575,8 @@ DevicePane
                                                                                                                                                                                           RichText
                                                   SimulatorList
                                                     SizedBox
+                                                  IosDeviceList
+                                                    SizedBox
                                                   DeviceStartOptions
                                                     Column
                                                       SizedBox
@@ -1276,6 +1278,8 @@ DevicePane
                                                           Align
                                                             Text text="Every simulator that can start is running — they are listed above."
                                                               RichText
+                                                  IosDeviceList
+                                                    SizedBox
                                                   DeviceStartOptions
                                                     Column
                                                       SizedBox
@@ -1717,6 +1721,8 @@ DevicePane
                                                                                                                                                                                           RichText
                                                   SimulatorList
                                                     SizedBox
+                                                  IosDeviceList
+                                                    SizedBox
                                                   DeviceStartOptions
                                                     SizedBox
                                                   SizedBox
@@ -2033,6 +2039,8 @@ DevicePane
                                                                                                                                                                                         Center
                                                                                                                                                                                           RichText
                                                   SimulatorList
+                                                    SizedBox
+                                                  IosDeviceList
                                                     SizedBox
                                                   DeviceStartOptions
                                                     Column
@@ -2519,6 +2527,8 @@ DevicePane
                                                                           Text text="not authorised — accept the USB debugging prompt on the device"
                                                                             RichText
                                                   SimulatorList
+                                                    SizedBox
+                                                  IosDeviceList
                                                     SizedBox
                                                   DeviceStartOptions
                                                     SizedBox
@@ -3250,6 +3260,8 @@ DevicePane
                                                             Text text="Every emulator is running — they are listed above."
                                                               RichText
                                                   SimulatorList
+                                                    SizedBox
+                                                  IosDeviceList
                                                     SizedBox
                                                   DeviceStartOptions
                                                     Column

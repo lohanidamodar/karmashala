@@ -30,6 +30,7 @@ class DeviceFleet {
     required this.simulatorIsBusy,
     required this.refreshAndroid,
     required this.refreshSimulators,
+    this.devicectl,
   });
 
   /// adb, or null when no Android SDK was found. Null is a supported state: a
@@ -38,6 +39,10 @@ class DeviceFleet {
 
   /// `simctl`, or null off macOS.
   final SimctlService? simctl;
+
+  /// `devicectl`, for physical iPhones and iPads, or null off macOS — and
+  /// wherever the caller has not wired one, which lists none.
+  final DevicectlService? devicectl;
 
   /// The engine that can touch a simulator's screen, or null when this build
   /// ships none; [SimulatorDeviceDriver] makes that a capability, not a crash.
@@ -57,6 +62,7 @@ class DeviceFleet {
 
   List<AndroidTarget>? _android;
   List<SimulatorTarget>? _ios;
+  List<IosDeviceTarget>? _iosDevices;
 
   Future<List<AndroidTarget>> androidTargets() async {
     final cached = _android;
@@ -79,6 +85,18 @@ class DeviceFleet {
     ];
   }
 
+  /// Physical iPhones and iPads this Mac knows of, paired or not, reachable or
+  /// not. Empty without [devicectl].
+  Future<List<IosDeviceTarget>> iosDeviceTargets() async {
+    final cached = _iosDevices;
+    if (cached != null) return cached;
+    final service = devicectl;
+    if (service == null) return _iosDevices = const [];
+    return _iosDevices = [
+      for (final device in await service.listDevices()) IosDeviceTarget(device),
+    ];
+  }
+
   /// AVDs known to the SDK, which are not devices: an AVD is a name that only
   /// exists while the thing is stopped.
   Future<List<Avd>> avds() async => await adb?.listAvds() ?? const [];
@@ -93,14 +111,16 @@ class DeviceFleet {
     return null;
   }
 
-  /// Every device on this machine, Android first. The two probes start
-  /// together: this is the path every `device_*` call without an id takes.
+  /// Every device on this machine, Android first, then simulators, then
+  /// physical iOS devices. The probes start together: this is the path every
+  /// `device_*` call without an id takes.
   Future<List<DeviceTarget>> all() async {
-    final (android, simulators) = await (
+    final (android, simulators, iosDevices) = await (
       androidTargets(),
       simulatorTargets(),
+      iosDeviceTargets(),
     ).wait;
-    return [...android, ...simulators];
+    return [...android, ...simulators, ...iosDevices];
   }
 
   /// Everything that could be driven now.
@@ -117,20 +137,37 @@ class DeviceFleet {
     for (final target in await androidTargets()) {
       if (target.id == needle) return target;
     }
-    final simulators = await simulatorTargets();
+    final (simulators, iosDevices) = await (
+      simulatorTargets(),
+      iosDeviceTargets(),
+    ).wait;
+    final lower = needle.toLowerCase();
     for (final target in simulators) {
-      if (target.id.toLowerCase() == needle.toLowerCase()) return target;
+      if (target.id.toLowerCase() == lower) return target;
     }
-    final byName = [
+    // A physical device answers to its udid, and to the CoreDevice identifier
+    // devicectl prints beside it.
+    for (final target in iosDevices) {
+      if (target.id.toLowerCase() == lower ||
+          target.device.identifier?.toLowerCase() == lower) {
+        return target;
+      }
+    }
+    final byName = <DeviceTarget>[
       for (final target in simulators)
-        if (target.simulator.name.toLowerCase() == needle.toLowerCase() ||
-            target.label.toLowerCase() == needle.toLowerCase())
+        if (target.simulator.name.toLowerCase() == lower ||
+            target.label.toLowerCase() == lower)
+          target,
+      for (final target in iosDevices)
+        if (target.device.name.toLowerCase() == lower ||
+            target.label.toLowerCase() == lower)
           target,
     ];
     if (byName.length == 1) return byName.single;
     if (byName.length > 1) {
       throw DeviceRefusal(
-        '"$needle" names ${byName.length} simulators: '
+        '"$needle" names ${byName.length} '
+        '${byName.every((t) => t is SimulatorTarget) ? 'simulators' : 'iOS devices'}: '
         '${byName.map((t) => '${t.label} (${t.id})').join(', ')}. '
         'Pass the udid of the one you mean.',
       );
@@ -192,6 +229,11 @@ class DeviceFleet {
       backend: backend,
       target: target,
     ),
+    // Non-null by construction, as above: only devicectl lists these.
+    IosDeviceTarget() => PhysicalIosDeviceDriver(
+      devicectl: devicectl!,
+      target: target,
+    ),
   };
 
   /// Starts a virtual device and waits until it can be talked to. Takes a name
@@ -208,6 +250,18 @@ class DeviceFleet {
     switch (await find(wanted)) {
       case final SimulatorTarget simulator:
         return _bootSimulatorTarget(simulator);
+      case final IosDeviceTarget device:
+        // A phone is on or it is not; nothing here can start one.
+        return BootedDevice(
+          id: device.id,
+          platform: DevicePlatform.ios,
+          name: device.label,
+          booted: device.isReady,
+          note: device.isReady
+              ? '${device.label} is a physical device and already usable.'
+              : '${device.label} is a physical device, which cannot be '
+                    'booted from here. ${device.notReadyReason}',
+        );
       case final AndroidTarget device:
         // The id already names a device adb can see, so it is up. Booting asks
         // for a state, and it is in it.
@@ -317,6 +371,9 @@ class DeviceFleet {
       case SimulatorTarget():
         _ios = null;
         refreshSimulators();
+      case IosDeviceTarget():
+        // Unreachable: the driver lacks powerOff, refused above.
+        break;
     }
     return outcome;
   }
@@ -357,6 +414,15 @@ class DeviceFleet {
             : 'Booted simulators: '
                   '${booted.map((t) => '${t.label} (${t.id})').join(', ')}.',
       );
+    }
+    if (devicectl != null) {
+      final phones = await iosDeviceTargets();
+      if (phones.isNotEmpty) {
+        parts.add(
+          'Physical iOS devices: '
+          '${phones.map((t) => '${t.label} (${t.id}, ${t.device.state.name})').join(', ')}.',
+        );
+      }
     }
     return parts.join(' ');
   }

@@ -86,21 +86,30 @@ class _RemoteDeviceHostsState extends ConsumerState<RemoteDeviceHosts> {
               key: Key('remote-device-${device.id}'),
               title: device.name,
               meta: device.detail,
-              subtitle: 'running · slow live',
+              subtitle: device.hasScreen
+                  ? 'running · slow live'
+                  : remoteIosDeviceStateLine(device),
               actions: [
-                DeviceRowAction(
-                  key: Key('remote-view-${device.id}'),
-                  icon: AppIcons.eye,
-                  tooltip: 'Live view',
-                  onPressed: () => openRemoteDevicePreviewTab(ref, device.id),
-                ),
+                // A physical iPhone has no screen to show from here.
+                if (device.hasScreen)
+                  DeviceRowAction(
+                    key: Key('remote-view-${device.id}'),
+                    icon: AppIcons.eye,
+                    tooltip: 'Live view',
+                    onPressed: () => openRemoteDevicePreviewTab(ref, device.id),
+                  ),
               ],
             ),
           for (final device in other)
             DeviceRow(
               key: Key('remote-device-${device.id}'),
               title: device.name,
-              subtitle: device.state,
+              meta: device.kind == RemoteDeviceKind.iosDevice
+                  ? device.detail
+                  : null,
+              subtitle: device.kind == RemoteDeviceKind.iosDevice
+                  ? remoteIosDeviceStateLine(device)
+                  : device.state,
             ),
         ],
         if (idle.isNotEmpty) ...[
@@ -130,6 +139,19 @@ class _RemoteDeviceHostsState extends ConsumerState<RemoteDeviceHosts> {
     ];
   }
 }
+
+/// A physical iPhone's state in a line a person can act on: what it can do
+/// when connected, what to fix on the phone when not.
+String remoteIosDeviceStateLine(RemoteDevice device) => [
+  ?device.about,
+  switch (device.state) {
+    'connected' || 'available' => 'apps and flutter run, no screen',
+    'unpaired' => 'not paired — trust this Mac on the phone',
+    'developerModeOff' => 'Developer Mode is off on the phone',
+    'unavailable' => 'not reachable — connect or unlock it',
+    final other => other,
+  },
+].join(' · ');
 
 /// The Devices pane's port for the other machines, as the app fills it.
 DeviceOtherHosts? remoteDeviceHostsPort(Ref ref) {

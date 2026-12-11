@@ -142,6 +142,31 @@ void main() {
       // The host groups are as before: the server's own rows are not one.
       expect([for (final h in listing.hosts) h.peer.id], ['mac', 'lab']);
     });
+
+    test('a physical iPhone on a machine is a run choice by its udid', () {
+      final listing = RemoteDeviceListing.fromToolResult({
+        'iosDevices': [
+          {
+            'udid': 'mac/00008130-A',
+            'name': 'Test iPhone',
+            'model': 'iPhone 15 Pro',
+            'osVersion': '18.1',
+            'connection': 'usb',
+            'state': 'connected',
+            'ready': true,
+            'host': 'mac',
+          },
+        ],
+        'peers': [_mac.toJson()],
+      });
+      final choice = runDeviceGroups(listing)[1].devices.single;
+      expect(choice.id, 'mac/00008130-A');
+      expect(choice.ready, isTrue);
+      expect(
+        choice.detail,
+        'iOS device · iPhone 15 Pro · USB · iOS 18.1 · connected',
+      );
+    });
   });
 
   group('the run bar', () {

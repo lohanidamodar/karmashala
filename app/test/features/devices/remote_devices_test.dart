@@ -87,6 +87,21 @@ const Map<String, Object?> _listing = {
       'host': 'mac',
     },
   ],
+  // A physical iPhone on the Mac (P4): a row with its state, no live view.
+  'iosDevices': [
+    {
+      'udid': 'mac/00008130-A',
+      'name': 'Desk iPhone',
+      'platform': 'ios',
+      'model': 'iPhone 15 Pro',
+      'osVersion': '18.1',
+      'connection': 'usb',
+      'state': 'connected',
+      'ready': true,
+      'missingReason': 'A physical iPhone: no screenshot.',
+      'host': 'mac',
+    },
+  ],
 };
 
 const _sizes = [
@@ -130,7 +145,13 @@ void main() {
       final mac = listing.hosts.first;
       expect(
         [for (final d in mac.devices) d.id],
-        ['mac/emulator-5554', 'mac/SIM-1', 'mac/SIM-2', 'mac/Tablet'],
+        [
+          'mac/emulator-5554',
+          'mac/SIM-1',
+          'mac/SIM-2',
+          'mac/00008130-A',
+          'mac/Tablet',
+        ],
       );
       expect(listing.device('mac/Tablet')!.kind, RemoteDeviceKind.avd);
       expect(listing.device('mac/Tablet')!.name, 'Tablet');
@@ -140,6 +161,51 @@ void main() {
         height: 2400,
       ));
       expect(listing.hosts.last.devices, isEmpty);
+    });
+
+    test('physical iPhones (iosDevices): udid-keyed, no screen, never '
+        'bootable, with the host\'s reason', () {
+      final listing = RemoteDeviceListing.fromToolResult({
+        'iosDevices': [
+          {
+            'udid': 'mac/00008130-A',
+            'name': 'Test iPhone',
+            'model': 'iPhone 15 Pro',
+            'osVersion': '18.1',
+            'connection': 'usb',
+            'state': 'connected',
+            'ready': true,
+            'missingReason': 'no screenshot',
+            'host': 'mac',
+            'hostName': 'Studio Mac',
+          },
+          {
+            'udid': 'mac/00008130-B',
+            'name': 'Old iPad',
+            'state': 'developerModeOff',
+            'ready': false,
+            'missingReason': 'Developer Mode is off',
+            'host': 'mac',
+          },
+          // The server's own Mac: this machine's, not a host group's.
+          {'udid': '00008130-C', 'name': 'Desk iPhone', 'ready': true},
+        ],
+        'peers': [_mac.toJson()],
+      });
+      final phone = listing.device('mac/00008130-A')!;
+      expect(phone.kind, RemoteDeviceKind.iosDevice);
+      expect(phone.idKey, 'udid');
+      expect(phone.hasScreen, isFalse);
+      expect(phone.canBoot, isFalse);
+      expect(phone.detail, 'iOS 18.1');
+      expect(phone.about, 'iPhone 15 Pro · USB');
+      expect(phone.missingReason, 'no screenshot');
+      final ipad = listing.device('mac/00008130-B')!;
+      expect(ipad.ready, isFalse);
+      expect(ipad.canBoot, isFalse);
+      expect(ipad.state, 'developerModeOff');
+      expect(listing.thisMachine.single.id, '00008130-C');
+      expect(listing.thisMachine.single.kind, RemoteDeviceKind.iosDevice);
     });
 
     test('a device whose host no peer names still gets a group', () {
@@ -317,6 +383,19 @@ void main() {
           expect(
             find.byKey(const Key('remote-view-mac/SIM-1')),
             findsOneWidget,
+          );
+          // The physical iPhone: its state, and no live view to open.
+          expect(
+            find.byKey(const Key('remote-device-mac/00008130-A')),
+            findsOneWidget,
+          );
+          expect(
+            find.textContaining('iPhone 15 Pro · USB · apps and flutter run'),
+            findsOneWidget,
+          );
+          expect(
+            find.byKey(const Key('remote-view-mac/00008130-A')),
+            findsNothing,
           );
           expect(tester.takeException(), isNull);
         });

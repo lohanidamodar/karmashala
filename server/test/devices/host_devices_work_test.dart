@@ -240,6 +240,10 @@ void main() {
           {'name': 'far/Pixel_9', 'host': 'far'},
         ],
         'simulators': <Object?>[],
+        'iosDevices': [
+          {'udid': '00008130-MINE', 'ready': true},
+          {'udid': 'far/00008130-FAR', 'host': 'far', 'hostName': 'Far'},
+        ],
         'iosNote': 'no Xcode',
         'peers': [
           {'id': 'far', 'name': 'Far', 'state': 'connected'},
@@ -262,6 +266,10 @@ void main() {
         {'name': 'Pixel_8'},
       ],
       'simulators': <Object?>[],
+      // A physical iPhone a peer lent this machine is not offered onward.
+      'iosDevices': [
+        {'udid': '00008130-MINE', 'ready': true},
+      ],
       'iosNote': 'no Xcode',
     });
     expect(inventory.host.xcode, isNull);

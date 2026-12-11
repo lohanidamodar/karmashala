@@ -27,6 +27,10 @@ enum RemoteDeviceKind {
 
   /// An iOS simulator, running or not.
   simulator,
+
+  /// A physical iPhone or iPad on a Mac (devicectl): apps and `flutter run`
+  /// only — no screen to show, tap or capture.
+  iosDevice,
 }
 
 /// A width and height, as `list_devices` spells one: `1080x2400`.
@@ -54,6 +58,8 @@ class RemoteDevice {
     this.detail,
     this.tapSize,
     this.pixelSize,
+    this.about,
+    this.missingReason,
   });
 
   /// `<peerId>/<localId>`: what every call names it by.
@@ -78,10 +84,26 @@ class RemoteDevice {
   /// The screen in pixels, when known apart from [tapSize] (a simulator).
   final RemoteSize? pixelSize;
 
-  /// The key the device tools read its id from.
-  String get idKey => kind == RemoteDeviceKind.simulator ? 'udid' : 'serial';
+  /// A physical iPhone's model and how it is connected ("iPhone 15 Pro ·
+  /// USB"); null for every other kind.
+  final String? about;
 
-  bool get canBoot => !ready && kind != RemoteDeviceKind.android;
+  /// What the host said this device cannot do, or why it is not ready — a
+  /// physical iPhone's line. Null when it said nothing.
+  final String? missingReason;
+
+  /// The key the device tools read its id from.
+  String get idKey => switch (kind) {
+    RemoteDeviceKind.simulator || RemoteDeviceKind.iosDevice => 'udid',
+    _ => 'serial',
+  };
+
+  bool get canBoot =>
+      !ready &&
+      (kind == RemoteDeviceKind.avd || kind == RemoteDeviceKind.simulator);
+
+  /// Whether its screen can be shown: every kind but a physical iPhone.
+  bool get hasScreen => kind != RemoteDeviceKind.iosDevice;
 }
 
 /// One machine and its devices, with how the server's link to it stands.
@@ -193,6 +215,32 @@ class RemoteDeviceListing {
           // pixels when a tap is mapped ([simulatorPointScale]).
           tapSize: parseRemoteSize(row['screenSize']),
           pixelSize: pixels,
+        );
+      });
+    }
+    for (final row in _maps(json['iosDevices'])) {
+      add(row, () {
+        final id = row['udid'];
+        if (id is! String) return null;
+        final about = [
+          if (row['model'] case final String model) model,
+          if (row['connection'] case final String connection)
+            connection == 'usb' ? 'USB' : 'network',
+        ];
+        return RemoteDevice(
+          id: id,
+          hostId: hostOf(row),
+          name: (row['name'] as String?) ?? _localPart(id),
+          kind: RemoteDeviceKind.iosDevice,
+          ready: row['ready'] == true,
+          state: (row['state'] as String?) ?? 'unknown',
+          // Short, as a simulator's runtime is: a row sets it beside the name.
+          detail: switch (row['osVersion']) {
+            final String os => 'iOS $os',
+            _ => null,
+          },
+          about: about.isEmpty ? null : about.join(' · '),
+          missingReason: row['missingReason'] as String?,
         );
       });
     }

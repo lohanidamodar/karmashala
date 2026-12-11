@@ -82,6 +82,7 @@ Future<Map<String, Object?>> mergePeerDevices(
   final devices = [..._rows(local['devices'])];
   final avds = [..._rows(local['avds'])];
   final simulators = [..._rows(local['simulators'])];
+  final iosDevices = [..._rows(local['iosDevices'])];
   final notes = <String>[];
   final simulatorPeers = <PeerListing>[];
   for (final listing in listings) {
@@ -108,6 +109,11 @@ Future<Map<String, Object?>> mergePeerDevices(
     for (final row in _rows(remote['simulators'])) {
       simulators.add(tagged(row, 'udid'));
     }
+    // Physical iPhones on the peer (P4): prefixed the same way, so a
+    // device_install_app or flutter_run with the id reaches that Mac.
+    for (final row in _rows(remote['iosDevices'])) {
+      iosDevices.add(tagged(row, 'udid'));
+    }
     if (remote['iosNote'] == null && inventory.host.os == 'macos') {
       simulatorPeers.add(listing);
     }
@@ -123,6 +129,9 @@ Future<Map<String, Object?>> mergePeerDevices(
     'devices': devices,
     'avds': avds,
     'simulators': simulators,
+    // Kept absent when nobody has any, as an older server's answer is.
+    if (local.containsKey('iosDevices') || iosDevices.isNotEmpty)
+      'iosDevices': iosDevices,
     if (iosNote is String && simulatorPeers.isNotEmpty)
       'iosNote': _iosNoteWithPeers(simulatorPeers),
     if (notes.isNotEmpty) 'peerNotes': notes,

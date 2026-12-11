@@ -1,4 +1,5 @@
 import 'android_device.dart';
+import 'ios_physical_device.dart';
 import 'ios_simulator.dart';
 
 /// The two kinds of thing this app can drive. A *fact* about a device, used to
@@ -115,4 +116,28 @@ final class SimulatorTarget extends DeviceTarget {
             'drive.',
     };
   }
+}
+
+/// A physical iPhone or iPad on this Mac, driven through `xcrun devicectl`.
+/// iOS like a simulator, and a different thing to drive: devicectl installs,
+/// launches and stops apps, and cannot see or touch the screen.
+final class IosDeviceTarget extends DeviceTarget {
+  const IosDeviceTarget(this.device);
+
+  final IosPhysicalDevice device;
+
+  @override
+  String get id => device.udid;
+
+  @override
+  String get label => device.displayName;
+
+  @override
+  DevicePlatform get platform => DevicePlatform.ios;
+
+  @override
+  bool get isReady => device.isReady;
+
+  @override
+  String? get notReadyReason => device.notReadyReason;
 }
