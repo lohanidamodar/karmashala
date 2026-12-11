@@ -1,5 +1,7 @@
+import '../../devices/peers/device_peers.dart';
 import '../../devices/server_devices.dart';
 import 'device_app_tools.dart';
+import 'device_peer_routing.dart';
 import 'device_drive_tools.dart';
 import 'device_file_tools.dart';
 import 'device_inventory_tools.dart';
@@ -16,16 +18,60 @@ export 'device_drive_tools.dart' show kDeviceLocatingPolicy;
 /// by the server with every client closed. One family; the id says which
 /// device. Recording (`device_record_start/stop`) needs a live view and stays
 /// a client's until slice 4b.
+///
+/// With [peers] (docs/design/remote-devices.md), `list_devices` also lists
+/// every connected peer's devices under `<peerId>/` ids, and a call whose
+/// device id is prefixed runs on that peer instead — for an agent's MCP call
+/// and the local socket's `hostDevices.call` alike, since both come here.
 class DeviceToolSet extends ServerToolSet {
-  DeviceToolSet(this.devices);
+  DeviceToolSet(this.devices, {this.peers});
 
   final ServerDevices devices;
+
+  /// The machines this server uses devices on; null for none.
+  final DevicePeers? peers;
 
   @override
   List<Map<String, Object?>> get schemas => deviceToolSchemas;
 
   @override
   Future<Object?>? call(
+    String tool,
+    Map<String, dynamic> arguments,
+    String? callerSessionId,
+  ) {
+    final peers = this.peers;
+    if (peers == null || !handles(tool)) {
+      return callLocal(tool, arguments, callerSessionId);
+    }
+    return runTool(() async {
+      if (tool == 'list_devices') {
+        final local = await callLocal(tool, arguments, callerSessionId);
+        return local is Map<String, Object?>
+            ? mergePeerDevices(local, peers)
+            : local;
+      }
+      final remote = remoteCallOf(tool, arguments);
+      if (remote == null) {
+        return callLocal(tool, arguments, callerSessionId);
+      }
+      return forwardToPeer(peers, tool, remote.peerId, remote.arguments);
+    });
+  }
+
+  /// Whether [tool] is one of this family's.
+  static bool handles(String tool) =>
+      DeviceInventoryTools.handles(tool) ||
+      DeviceObserveTools.handles(tool) ||
+      DeviceDriveTools.handles(tool) ||
+      DeviceAppTools.handles(tool) ||
+      DeviceFileTools.handles(tool) ||
+      DeviceStateTools.handles(tool);
+
+  /// [tool] on this machine's own devices only: no peer is listed or asked.
+  /// What a peer holding `device_host` is served — a device on a third
+  /// machine is never reached through this one.
+  Future<Object?> callLocal(
     String tool,
     Map<String, dynamic> arguments,
     String? callerSessionId,
