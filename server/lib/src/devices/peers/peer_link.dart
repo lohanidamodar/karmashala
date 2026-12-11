@@ -306,6 +306,14 @@ class PeerLink {
     return answer;
   }
 
+  /// Sends [request] to its server and answers the result; throws
+  /// [PeerUnavailable] when it is not connected, [DataRefused] for its no.
+  Future<R> request<R>(DataRequest<R> request) async {
+    final answer = await _live().send(request);
+    _seen();
+    return answer;
+  }
+
   /// Follows its stream [source] at its own [key] (a live screen,
   /// [kDeviceScreenStream]), batches passed through unchanged. Throws
   /// [PeerUnavailable] at once when the peer is not connected; the link

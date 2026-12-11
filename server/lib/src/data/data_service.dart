@@ -896,8 +896,17 @@ class DataSession implements FileWatchLink, TranscriptWatchLink {
   final CapabilitySet? grants;
 
   void _refuseForPhone(DataRequest<Object?> request) {
+    // Runs on this machine (P3) are another machine's server's, by its own
+    // grant: never this machine's own socket, a phone's or a desktop's.
+    if (request is HostRunsRequest &&
+        (device == null || !(grants?.has(Capability.deviceRuns) ?? false))) {
+      throw const DataRefused.denied(kDeviceRunsRefusal);
+    }
     if (deviceHost) {
-      final refusal = deviceHostRefusal(request);
+      final refusal = deviceHostRefusal(
+        request,
+        runs: grants?.has(Capability.deviceRuns) ?? false,
+      );
       if (refusal != null) throw DataRefused.denied(refusal);
     }
     if (!phone) return;
@@ -1378,9 +1387,20 @@ const String kDeviceHostRefusal =
 /// Why another machine's server, paired with `device_host` alone, may not
 /// ask [request], or null when it may: it uses this machine's devices
 /// (`hostDevices.*`) and nothing else — no subscription, sessions, data or
-/// admin.
-String? deviceHostRefusal(DataRequest<Object?> request) =>
-    request is HostDevicesRequest ? null : kDeviceHostRefusal;
+/// admin. With [runs] (its pairing also grants `device_runs`, P3) it may
+/// also ask `hostRuns.*`; without, those are refused [kDeviceRunsRefusal].
+String? deviceHostRefusal(DataRequest<Object?> request, {bool runs = false}) =>
+    switch (request) {
+      HostDevicesRequest() => null,
+      HostRunsRequest() => runs ? null : kDeviceRunsRefusal,
+      _ => kDeviceHostRefusal,
+    };
+
+/// What a link without `device_runs` is told when it asks to run an app on
+/// this machine (`hostRuns.*`, or a run's `flutter.logs` / `run.output`).
+const String kDeviceRunsRefusal =
+    'this pairing may not run apps on this machine; pair with --grants '
+    'device_host,device_runs';
 
 /// Why the app on a phone may not ask [request], or null when it may. The
 /// phone tier is a desktop client's minus what rewrites how this server is

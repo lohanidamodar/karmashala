@@ -23,6 +23,7 @@ DataRequest<Object?>? _hostRunsRequestFromJson(String kind, _Arguments args) =>
         project: args.string('project'),
         deviceId: args.string('deviceId'),
         arguments: args.strings('arguments', orEmpty: true),
+        directory: args.optionalString('directory'),
       ),
       HostRunsCall.name => HostRunsCall(
         tool: args.string('tool'),
@@ -137,6 +138,7 @@ final class HostRunsFlutterRun extends HostRunsRequest<Object?> {
     required this.project,
     required this.deviceId,
     this.arguments = const [],
+    this.directory,
   });
 
   static const String name = 'hostRuns.flutterRun';
@@ -144,6 +146,11 @@ final class HostRunsFlutterRun extends HostRunsRequest<Object?> {
   final String project;
   final String deviceId;
   final List<String> arguments;
+
+  /// The Flutter project's folder inside the mirror, relative and
+  /// `/`-separated (`app`, `packages/mobile`), when it is not the checkout's
+  /// root; null for the root.
+  final String? directory;
 
   @override
   String get kind => name;
@@ -153,6 +160,7 @@ final class HostRunsFlutterRun extends HostRunsRequest<Object?> {
     'project': project,
     'deviceId': deviceId,
     'arguments': arguments,
+    'directory': ?directory,
   };
 
   @override

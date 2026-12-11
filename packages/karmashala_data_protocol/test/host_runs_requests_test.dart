@@ -12,6 +12,11 @@ void main() {
         deviceId: 'ABC-UDID',
         arguments: ['--flavor', 'dev'],
       ),
+      const HostRunsFlutterRun(
+        project: 'p1',
+        deviceId: 'emulator-5554',
+        directory: 'app',
+      ),
       const HostRunsCall(
         tool: 'flutter_reload',
         arguments: {'appId': '127.0.0.1:5/x='},

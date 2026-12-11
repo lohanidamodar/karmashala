@@ -10,11 +10,14 @@ import 'package:karmashala_data_protocol/karmashala_data_protocol.dart'
         DataStreamEnvelope,
         DataStreamItems,
         kDeviceScreenStream,
+        kFlutterLogsStream,
+        kRunOutputStream,
         splitRemoteDeviceId;
 
 import '../companion/companion_handler.dart';
 import '../data/data_service.dart';
 import '../data/data_streams.dart';
+import '../data/runs_work.dart' show HostRunFollowing;
 import '../domain/host_session.dart';
 import 'package:karmashala_host_protocol/protocol.dart';
 import 'package:karmashala_remote/remote.dart' show Capability;
@@ -620,7 +623,13 @@ class _ClientSession implements BoxRelayPeer {
         final read = DataStreamEnvelope.readOpen(envelope);
         if (read == null) return true;
         final String refusal;
-        if (read.source != kDeviceScreenStream) {
+        if (read.source == kFlutterLogsStream ||
+            read.source == kRunOutputStream) {
+          // A run it started here (P3), by its `device_runs` grant.
+          final why = _runStreamRefusal(read.source, read.key);
+          if (why == null) return false;
+          refusal = why;
+        } else if (read.source != kDeviceScreenStream) {
           refusal = kDeviceHostRefusal;
         } else if (splitRemoteDeviceId(read.key) != null) {
           refusal =
@@ -647,6 +656,23 @@ class _ClientSession implements BoxRelayPeer {
         );
         return true;
     }
+  }
+
+  /// Why this device-host link may not follow a run's [source] at [key], or
+  /// null: it needs `device_runs`, a key naming nothing on another machine,
+  /// and a run or app it started here itself.
+  String? _runStreamRefusal(String source, String key) {
+    final device = _trust.deviceId;
+    if (!_trust.deviceRuns || device == null) return kDeviceRunsRefusal;
+    if (source == kRunOutputStream && splitRemoteDeviceId(key) != null) {
+      return '$key is a run on another machine: this machine shows its own '
+          'runs only';
+    }
+    final work = _server.data?.hostRunsWork;
+    if (work is! HostRunFollowing) {
+      return 'this server runs no apps for other machines';
+    }
+    return (work as HostRunFollowing).followRefusal(device, source, key);
   }
 
   static int _requestIdOf(HostMessage message) => switch (message) {

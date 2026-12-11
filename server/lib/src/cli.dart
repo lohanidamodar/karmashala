@@ -184,7 +184,12 @@ its code and QR, then wait until a device pairs or the window closes.
                               SSH questions). Another machine's server
                               using this one's emulators and simulators,
                               and nothing else: --grants=device_host
-                              (or --grants=devices)
+                              (or --grants=devices). To also let it
+                              build and run its Flutter apps here on
+                              those devices (it runs that project's
+                              code on this machine):
+                              --grants=device_host,device_runs
+                              (or --grants=runs)
   --capabilities=<list|all>   the same, by its older name
   --relay=<url>               meet the phone at this relay, for this window
   --name=<label>              the name the paired device gets
