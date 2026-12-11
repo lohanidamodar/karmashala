@@ -8,6 +8,7 @@ import 'package:karmashala_flutter_apps/flutter_apps.dart';
 import '../../flutter/run_configurations.dart' show ConfiguredRun;
 import '../peers/peer_checkout_sync.dart';
 import '../peers/peer_link.dart';
+import 'peer_tunnels.dart';
 import 'run_streams.dart' show PeerLinkOf;
 
 /// How long a peer's `flutter_apps` may take inside a merged listing before
@@ -81,6 +82,10 @@ class PeerFlutterRuns {
   /// Brings a peer's mirror up to a checkout before a run there; null until
   /// `serve` has one, which refuses every remote run in words.
   PeerCheckoutSync? sync;
+
+  /// Answers a remote app's `vmServiceUri` as a listener on this machine
+  /// that tunnels to it; null leaves the other machine's own address.
+  PeerTunnels? tunnels;
 
   final _apps = <String, ({DateTime at, List<Map<String, Object?>> rows})>{};
 
@@ -178,15 +183,18 @@ class PeerFlutterRuns {
         '${error.message}',
       );
     }
-    final answer = await _ask(
-      link,
-      tool,
-      HostRunsFlutterRun(
-        project: project,
-        deviceId: localDeviceId,
-        arguments: arguments,
-        directory: directory,
+    final answer = await _tunnelled(
+      await _ask(
+        link,
+        tool,
+        HostRunsFlutterRun(
+          project: project,
+          deviceId: localDeviceId,
+          arguments: arguments,
+          directory: directory,
+        ),
       ),
+      peerId,
     );
     _apps.remove(peerId);
     if (answer case {'run': {'paneId': final String pane}}) {
@@ -211,9 +219,9 @@ class PeerFlutterRuns {
   ) async {
     final link = _require(peerId, tool);
     final pane = tool == 'flutter_run' ? arguments['paneId'] : null;
-    final Object? answer;
+    final Object? asked;
     try {
-      answer = await _ask(
+      asked = await _ask(
         link,
         tool,
         HostRunsCall(tool: tool, arguments: arguments),
@@ -231,6 +239,8 @@ class PeerFlutterRuns {
       }
       rethrow;
     }
+    if (tool == 'flutter_apps') await _keepListed(peerId, asked);
+    final answer = await _tunnelled(asked, peerId);
     if (tool != 'flutter_logs' && tool != 'flutter_apps') _apps.remove(peerId);
     if (tool == 'flutter_run') _moved(peerId);
     return prefixRunIds(answer, peerId);
@@ -357,6 +367,21 @@ class PeerFlutterRuns {
           ?attachedAppFromToolRow(row),
   ];
 
+  /// [answer] — still in [peerId]'s own ids — with each app's VM service
+  /// answered as this machine's tunnel to it ([PeerTunnels.rewrite]).
+  Future<Object?> _tunnelled(Object? answer, String peerId) async =>
+      await tunnels?.rewrite(answer, peerId) ?? answer;
+
+  /// Closes the tunnels of [peerId]'s apps its `flutter_apps` [answer] no
+  /// longer lists.
+  Future<void> _keepListed(String peerId, Object? answer) async {
+    final listed = answer is Map ? answer['apps'] : null;
+    if (listed is! List) return;
+    await tunnels?.keepOnly(peerId, {
+      for (final row in _rows(listed)) ?(row['id'] as String?),
+    });
+  }
+
   /// Every connected peer's `flutter_apps` rows, ids prefixed and each row
   /// carrying `host` and `hostName`; a peer that is down or slow is a note,
   /// and so — once — is a run started from here that its server restarting
@@ -394,9 +419,11 @@ class PeerFlutterRuns {
       );
     }
     try {
-      final answer = await link
+      final asked = await link
           .request(const HostRunsCall(tool: 'flutter_apps', arguments: {}))
           .timeout(appsTimeout);
+      await _keepListed(link.id, asked);
+      final answer = await _tunnelled(asked, link.id);
       final rows = [
         for (final row in _rows(_map(answer)['apps']))
           {

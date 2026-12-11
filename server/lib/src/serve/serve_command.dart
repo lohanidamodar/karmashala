@@ -39,6 +39,7 @@ import 'package:karmashala_data_protocol/karmashala_data_protocol.dart'
         HostRunsSyncCommit,
         InboxDismiss,
         kRunOutputStream,
+        kTunnelBytesStream,
         DecisionAppend,
         DecisionRecorded,
         OpenSessionTab,
@@ -177,7 +178,9 @@ import '../devices/peers/peer_link.dart';
 import '../devices/peers/peer_sync.dart';
 import '../devices/runs/host_mirrors.dart';
 import '../devices/runs/host_runs_work.dart';
+import '../devices/runs/host_tunnels.dart';
 import '../devices/runs/peer_flutter_runs.dart';
+import '../devices/runs/peer_tunnels.dart';
 import '../devices/runs/run_streams.dart';
 import '../devices/server_devices.dart';
 import '../env/server_env_vault.dart';
@@ -896,6 +899,12 @@ Future<int> _serve(
   // Flutter runs on a paired machine (remote devices P3): a `<peer>/`
   // device, app or pane id is run and driven there, from the checkout's
   // copy in that machine's mirror.
+  // A remote app's VM service is answered as a listener here that tunnels
+  // to it, so DevTools, an IDE or marionette on this machine can reach it.
+  final peerTunnels = PeerTunnels(
+    link: devicePeers.link,
+    log: (message) => errSink.writeln('karmashala_host: $message'),
+  );
   flutter.peers = PeerFlutterRuns(
     link: devicePeers.link,
     links: () => [
@@ -905,7 +914,7 @@ Future<int> _serve(
       devicePeers,
       log: (message) => errSink.writeln('karmashala_host: $message'),
     ),
-  );
+  )..tunnels = peerTunnels;
   final hostMirrors = HostMirrors(dataDirectory: dataDirectory);
   // And the runs this machine hosts for a peer holding `device_runs`, with
   // the flutter_* tools as they run here alone, so nothing chains.
@@ -927,6 +936,10 @@ Future<int> _serve(
       _ => throw DataRefused.invalid('${request.kind} is not a sync'),
     },
   );
+  // Its tunnels to the VM services of the apps those runs attached to,
+  // over this machine's loopback only.
+  final hostTunnels = HostTunnels(target: hostRuns.vmServiceOf);
+  hostRuns.tunnels = hostTunnels;
   data
     ..flutterWork = flutter
     ..hostRunsWork = hostRuns
@@ -952,6 +965,7 @@ Future<int> _serve(
       outputOf: flutter.loop.outputBytesOf,
       peer: devicePeers.link,
     )
+    ..streamSources[kTunnelBytesStream] = hostTunnels.source
     ..streamSources[kDeviceScreenStream] = deviceScreens;
   // Each run started is shown in the window a person last used (slice 5b).
   HostedRunIntents(data).attach();
@@ -2795,6 +2809,8 @@ Future<int> _serve(
   // The live screens before the peers they relay and the devices they show.
   await deviceScreens.close();
   await hostMirrors.close();
+  hostTunnels.closeAll();
+  await peerTunnels.close();
   await devicePeers.close();
   await devices.close();
   await browser.close();

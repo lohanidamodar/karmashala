@@ -2,6 +2,28 @@ import 'package:karmashala_data_protocol/karmashala_data_protocol.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test('every tunnel request reads back what it wrote, as a hostRuns one', () {
+    final requests = <DataRequest<Object?>>[
+      const HostRunsTunnelOpen('127.0.0.1:53119/AbCd='),
+      const HostRunsTunnelWrite(tunnelId: 't1', offset: 12, base64: 'AAAA'),
+      const HostRunsTunnelClose('t1'),
+    ];
+    for (final request in requests) {
+      expect(request, isA<HostRunsRequest<Object?>>(), reason: request.kind);
+      final back = DataRequest.fromJson(
+        request.kind,
+        request.argumentsToJson(),
+      );
+      expect(back.runtimeType, request.runtimeType, reason: request.kind);
+      expect(back.argumentsToJson(), request.argumentsToJson());
+    }
+    final opened = const HostRunsTunnelOpen(
+      'a',
+    ).resultFromJson(const HostTunnelOpened('t9').toJson());
+    expect(opened.tunnelId, 't9');
+    expect(kTunnelBytesStream, 'tunnel.bytes');
+  });
+
   test('every hostRuns request reads back what it wrote', () {
     final requests = <DataRequest<Object?>>[
       const HostRunsSyncBegin(project: 'p1', snapshot: 'abc', size: 10),

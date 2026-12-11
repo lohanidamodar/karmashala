@@ -13,6 +13,7 @@ import '../../flutter/flutter_loop.dart';
 import '../../mcp/tools/flutter_tool_set.dart';
 import '../peers/peer_checkout_sync.dart';
 import '../server_device_claims.dart' show kPeerDeviceHolderPrefix;
+import 'host_tunnels.dart';
 
 /// What `hostRuns.syncBegin`/`syncChunk`/`syncCommit` are handed to: the
 /// mirrors kept here for the paired [device] (builder P3-S's `HostMirrors`).
@@ -127,6 +128,10 @@ class ServerHostRunsWork implements HostRunsWork, HostRunFollowing {
   HostRunsSyncHandler? _sync;
   set sync(HostRunsSyncHandler? handler) => _sync = handler;
 
+  /// The tunnels to the VM services of the apps a peer's runs here attached
+  /// to (`hostRuns.tunnel*`); null refuses every tunnel.
+  HostTunnels? tunnels;
+
   /// The panes each peer started here, by pane id → paired device.
   final _panes = <String, String>{};
 
@@ -156,6 +161,19 @@ class ServerHostRunsWork implements HostRunsWork, HostRunFollowing {
     for (final pane in panesOf(device)) ?_flutter.byPane(pane)?.appId,
   };
 
+  /// The VM service address [appId] announced, when it is an app a run
+  /// [device] started here attached to and that run has not ended; null
+  /// otherwise. What a tunnel may reach ([HostTunnels]).
+  Uri? vmServiceOf(String device, String appId) {
+    for (final pane in panesOf(device)) {
+      final run = _flutter.byPane(pane);
+      if (run == null || run.appId != appId || run.endedAt != null) continue;
+      final uri = run.vmServiceUri;
+      if (uri != null) return Uri.tryParse(uri);
+    }
+    return null;
+  }
+
   @override
   Future<Object?> handle(
     HostRunsRequest<Object?> request, {
@@ -183,6 +201,9 @@ class ServerHostRunsWork implements HostRunsWork, HostRunFollowing {
         tool,
         arguments,
       ),
+      HostRunsTunnelOpen() ||
+      HostRunsTunnelWrite() ||
+      HostRunsTunnelClose() => _tunnelsOrRefuse().handle(request, peer),
     };
   }
 
@@ -198,8 +219,19 @@ class ServerHostRunsWork implements HostRunsWork, HostRunFollowing {
           ? null
           : '"$key" is not an app this machine runs for yours';
     }
+    if (source == kTunnelBytesStream) {
+      final open = tunnels;
+      if (open == null) return 'this server opens no tunnels';
+      return open.followRefusal(device, key);
+    }
     return 'this pairing may not follow $source';
   }
+
+  HostTunnels _tunnelsOrRefuse() =>
+      tunnels ??
+      (throw const DataRefused.unavailable(
+        'this server opens no tunnels to the apps it runs for other machines',
+      ));
 
   Future<Object?> _syncOf(HostRunsRequest<Object?> request, String device) {
     final handler =

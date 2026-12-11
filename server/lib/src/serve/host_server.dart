@@ -12,6 +12,7 @@ import 'package:karmashala_data_protocol/karmashala_data_protocol.dart'
         kDeviceScreenStream,
         kFlutterLogsStream,
         kRunOutputStream,
+        kTunnelBytesStream,
         splitRemoteDeviceId;
 
 import '../companion/companion_handler.dart';
@@ -624,6 +625,7 @@ class _ClientSession implements BoxRelayPeer {
         if (read == null) return true;
         final String refusal;
         if (read.source == kFlutterLogsStream ||
+            read.source == kTunnelBytesStream ||
             read.source == kRunOutputStream) {
           // A run it started here (P3), by its `device_runs` grant.
           final why = _runStreamRefusal(read.source, read.key);
