@@ -1167,7 +1167,20 @@ class _DeviceRuntime {
     _closed = true;
     peerLive = false;
     _active?.resumeGrace?.cancel();
-    _active?.host?.close('the device runtime closed');
+    final switched = _active?.host;
+    if (switched != null) {
+      switched.close('the device runtime closed');
+      // A switched link says nothing when it ends, and [_hostEnded] does
+      // nothing once this runtime is closed: the socket under it is dropped
+      // here, or a revoked desktop or peer server would sit on a live socket
+      // its requests are never answered on, still thinking itself connected.
+      final transport = _active!.transport;
+      try {
+        await transport.close();
+      } on Object {
+        // Already gone.
+      }
+    }
     // Staged attachment bytes belong to this link. Nothing outside it can name
     // the upload, so a `.part` that outlives it is bytes nobody will quote.
     try {
