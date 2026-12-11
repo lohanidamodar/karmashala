@@ -26,6 +26,11 @@ abstract interface class PeerSession {
   /// Completes once the link is over, from either side.
   Future<void> get done;
 
+  /// True when the link's socket dropped and the link is held for a resume
+  /// — nothing sent then is answered until it resumes, which may be never —
+  /// and false once it has resumed.
+  Stream<bool> get held;
+
   Future<void> close();
 }
 
@@ -167,7 +172,29 @@ class PeerLink {
         // What it says of itself, for the peers list; a failure here is
         // the next list's to report.
         unawaited(list().then((_) {}, onError: (Object _) {}));
+        // A link held for a resume answers nothing: the peer is offline
+        // until it resumes, so a call is refused at once rather than waiting
+        // on an answer that may never come (a revoked pairing's never does).
+        final holds = session.held.listen((held) {
+          if (_closed || !identical(_session, session)) return;
+          _listing = null;
+          if (held) {
+            _set(
+              state: DevicePeerState.offline,
+              detail: 'The link to ${peer.name} dropped; resuming it.',
+            );
+            _log('device peer ${peer.id}: link held for a resume');
+          } else {
+            _set(
+              state: DevicePeerState.connected,
+              route: session.route,
+              lastSeenAt: _now(),
+            );
+            _log('device peer ${peer.id}: link resumed');
+          }
+        });
         await session.done;
+        await holds.cancel();
         _session = null;
         _listing = null;
         if (_closed) return;
@@ -371,9 +398,13 @@ PeerConnector dialPeerWith(
   HostClientLink? opened;
   bool offers(String feature) =>
       opened?.welcome.features.contains(feature) ?? false;
+  final held = StreamController<bool>.broadcast(sync: true);
   final sealed = await dialer.dial(
     pairing,
     resumeOffered: () => offers(_kResumeFeature),
+    onHeld: (on) {
+      if (!held.isClosed) held.add(on);
+    },
     promoteOffered: () => offers(_kPromoteFeature),
     keepaliveOffered: () => offers(_kKeepaliveFeature),
     onRoute: (relay) => route = relay == null ? 'lan' : 'relay',
@@ -387,17 +418,23 @@ PeerConnector dialPeerWith(
     );
   } on Object {
     sealed.close('the peer link did not open');
+    unawaited(held.close());
     rethrow;
   }
-  return _DialledPeer(link, HostDataLink.onLink(link), () => route);
+  unawaited(link.done.whenComplete(held.close));
+  return _DialledPeer(link, HostDataLink.onLink(link), () => route, held);
 };
 
 class _DialledPeer implements PeerSession {
-  _DialledPeer(this._link, this._data, this._route);
+  _DialledPeer(this._link, this._data, this._route, this._held);
 
   final HostClientLink _link;
   final HostDataLink _data;
   final String? Function() _route;
+  final StreamController<bool> _held;
+
+  @override
+  Stream<bool> get held => _held.stream;
 
   @override
   Future<R> send<R>(DataRequest<R> request) async =>

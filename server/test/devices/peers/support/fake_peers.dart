@@ -82,6 +82,14 @@ class FakePeerSession implements PeerSession {
   @override
   Future<void> get done => _done.future;
 
+  final _held = StreamController<bool>.broadcast(sync: true);
+
+  @override
+  Stream<bool> get held => _held.stream;
+
+  /// The link held for a resume ([on]), or resumed.
+  void hold(bool on) => _held.add(on);
+
   @override
   Future<void> close() async => drop();
 }

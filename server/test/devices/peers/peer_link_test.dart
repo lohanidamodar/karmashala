@@ -64,6 +64,30 @@ void main() {
     },
   );
 
+  test('a link held for a resume is offline, and a call is refused at once '
+      'rather than left waiting; resumed, it is connected again', () async {
+    final session = FakePeerSession(echoPeer(macInventory()));
+    final link = _link((_, _) async => session)..start();
+    await link.firstOutcome;
+    expect(link.state.state, DevicePeerState.connected);
+
+    session.hold(true);
+    expect(link.state.state, DevicePeerState.offline);
+    expect(link.state.detail, contains('dropped; resuming it'));
+    final asked = session.requests.length;
+    await expectLater(
+      link.call('device_tap', {'serial': 'X'}),
+      throwsA(isA<PeerUnavailable>()),
+    );
+    expect(session.requests.length, asked, reason: 'nothing was sent');
+
+    session.hold(false);
+    expect(link.state.state, DevicePeerState.connected);
+    expect(link.state.route, 'lan');
+    await link.call('device_tap', {'serial': 'X'});
+    expect(session.requests.length, asked + 1);
+  });
+
   test('a refused pairing is refused, and never dialled again', () async {
     var dials = 0;
     final link = _link((_, _) async {
