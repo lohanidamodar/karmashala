@@ -49,6 +49,7 @@ import 'package:karmashala_data_protocol/karmashala_data_protocol.dart'
 import 'package:karmashala_flutter_apps/flutter_apps.dart'
     show FlutterAppException;
 import 'package:karmashala_launch/karmashala_launch.dart' show AgentPaneLaunch;
+import 'package:karmashala_remote/client.dart' show DesktopServerDialer;
 import 'package:karmashala_session_engine/karmashala_session_engine.dart'
     show hostSessionIdOf;
 import 'package:karmashala_session_engine/store.dart'
@@ -156,6 +157,9 @@ import '../companion/local_relay.dart' show LocalRelayState;
 import '../domain/session_registry.dart';
 import '../devices/device_app_discovery.dart';
 import '../devices/server_device_claims.dart';
+import '../devices/peers/device_peer_store.dart';
+import '../devices/peers/device_peers.dart';
+import '../devices/peers/peer_link.dart';
 import '../devices/server_devices.dart';
 import '../env/server_env_vault.dart';
 import '../files/server_files.dart';
@@ -826,6 +830,23 @@ Future<int> _serve(
     runners: ssh.runners,
     log: (message) => errSink.writeln('karmashala_host: $message'),
   );
+  // The machines whose devices this one uses (docs/design/remote-devices.md):
+  // each dialled the way a desktop dials its server and kept up in the
+  // background; their devices are listed and driven under `<peer>/` ids.
+  final devicePeerStore = DevicePeerStore(
+    p.join(dataDirectory, kDevicePeersFileName),
+  );
+  final devicePeers = DevicePeers(
+    store: devicePeerStore,
+    connect: dialPeerWith(
+      DesktopServerDialer(
+        store: devicePeerStore,
+        onLog: (message) => errSink.writeln('karmashala_host: peer $message'),
+      ),
+    ),
+    log: (message) => errSink.writeln('karmashala_host: $message'),
+  )..start();
+  data.devicePeersWork = devicePeers;
   final flutter = ServerFlutterWork(
     claims: deviceClaims,
     androidSdkRoot: devices.androidSdkRoot,
@@ -2381,7 +2402,7 @@ Future<int> _serve(
     )
     ..add(BuildToolSet(builds: flutter.builds, rows: checkoutRows))
     // list_devices and device_* drive this machine's devices (slice 4a).
-    ..add(DeviceToolSet(devices))
+    ..add(DeviceToolSet(devices, peers: devicePeers))
     // What the app's own tools did, the server's since slice 5b: a window
     // is only asked to show the result.
     ..add(OpenSessionToolSet(tools, launches: launches))
@@ -2641,6 +2662,7 @@ Future<int> _serve(
   await flutter.close();
   appDiscovery.close();
   deviceClaims.close();
+  await devicePeers.close();
   await devices.close();
   await browser.close();
   await activity.close();

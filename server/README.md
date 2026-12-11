@@ -301,6 +301,27 @@ payload) and, when the code names no address, `host:port`; then *Use* it (the
 app starts again as its client). Its panes, notes and sessions are this
 server's; the desktop's own devices stay its own.
 
+### Using another machine's devices
+
+A server can drive the Android emulators and iOS Simulators of another
+machine — a Mac beside a Windows PC — through that machine's own server,
+never SSH. On the machine with the devices:
+
+```sh
+karmashala_host pair --grants device_host --address=<its LAN address>:47820
+```
+
+Give that code to the server that will use them as `devicePeers.add {code,
+address?, name?}`. It is kept owner-only in `<data>/device_peers.json` and
+dialled in the background like a desktop dials its server (the typed
+address, the LAN address it announces, then its relays — sealed end to end).
+`list_devices` then lists its devices beside this machine's, under ids
+prefixed with the peer (`mac/6F3A…`, `mac/emulator-5554`, `mac/Pixel_8`)
+and with `host`/`hostName` on each row; `peers` says how each link stands,
+and a peer that is down is a note in `peerNotes`, not an error. Any
+`device_*` call with a prefixed id runs on that machine, with claims taken
+there. `devicePeers.remove {id}` forgets it.
+
 ### Moving a phone from the companion to the app
 
 The old phone companion is retired: it is no longer built or released, and

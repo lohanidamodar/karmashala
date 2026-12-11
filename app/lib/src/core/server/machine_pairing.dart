@@ -40,12 +40,6 @@ Future<CompanionPairing> pairWithMachine({
         : await _phoneDeviceId(store),
     deviceName: _machineName(deviceName),
   );
-  RemoteTransport? lan(String? endpoint) {
-    final at = parseEndpoint(endpoint);
-    if (at == null) return null;
-    return (lanDialer ?? _dialLan)(at.$1, at.$2);
-  }
-
   final typedAddress = address?.trim().isEmpty ?? true ? null : address!.trim();
   if (typedAddress != null && parseEndpoint(typedAddress) == null) {
     throw const CompanionPairingException(
@@ -57,27 +51,19 @@ Future<CompanionPairing> pairWithMachine({
   CompanionPairing record;
   String? direct;
   String? heardAt;
-  if (HostPairingInvite.looksLike(text)) {
-    final HostPairingInvite invite;
-    try {
-      invite = HostPairingInvite.decode(text);
-    } on HostInviteExpiredException catch (error) {
-      throw CompanionPairingException(error.message);
-    } on HostInviteTooNewException {
-      throw const CompanionPairingException(
-        'This code was made by a newer Karmashala. Update this app, then '
-        'try it again.',
-      );
-    } on ProtocolException {
-      throw const CompanionPairingException('That is not a Karmashala code.');
-    }
-    direct = invite.route == HostRoute.direct ? invite.endpoint : typedAddress;
-    record = await client.pairWithTypedCode(
-      codeSecret: PairingCode.tryDecode(invite.code)!,
-      relay: invite.relay ?? Uri.parse('https://invalid.local'),
-      transport: lan(direct),
+  if (hostsServer || HostPairingInvite.looksLike(text)) {
+    // A desktop is told where its server is, and an invite names its one
+    // route: the exchange another server's `devicePeers.add` makes too.
+    final paired = await pairWithServerCode(
+      client: client,
+      code: text,
+      address: typedAddress,
+      lanDialer: lanDialer ?? _dialLan,
+      grantsHint: hostsServer ? '--grants desktop' : '',
       timeout: timeout,
     );
+    record = paired.record;
+    direct = paired.direct;
   } else if (text.startsWith('{')) {
     final PairingPayload payload;
     try {
@@ -86,50 +72,33 @@ Future<CompanionPairing> pairWithMachine({
       throw const CompanionPairingException('That is not a Karmashala code.');
     }
     direct = typedAddress;
-    final namesRelay = payload.relay.host != 'invalid.local';
-    if (!hostsServer) {
-      // "Pair a phone" on a desktop with no relay: the phone meets it on
-      // this network, by its beacon, or at the address typed.
-      final raced = await _raceLegs(
-        attempt: (transport) =>
-            client.pair(payload, transport: transport, timeout: timeout),
-        direct: parseEndpoint(direct),
-        relay: namesRelay ? payload.relay : null,
-        rendezvous: payload.rendezvous,
-        lanLock: lanLock,
-        scout: scout,
-        lanDialer: lanDialer ?? _dialLan,
-        timeout: timeout,
-      );
-      record = raced.record;
-      heardAt = raced.at;
-      if (raced.leg != _Leg.direct) direct = null;
-    } else {
-      if (direct == null && !namesRelay) {
-        throw const CompanionPairingException(
-          'This code names no relay: give the server\'s address too.',
-        );
-      }
-      record = await client.pair(
-        payload,
-        transport: lan(direct),
-        timeout: timeout,
-      );
-    }
+    // "Pair a phone" on a desktop with no relay: the phone meets it on
+    // this network, by its beacon, or at the address typed.
+    final raced = await _raceLegs(
+      attempt: (transport) =>
+          client.pair(payload, transport: transport, timeout: timeout),
+      direct: parseEndpoint(direct),
+      relay: namesRelay(payload) ? payload.relay : null,
+      rendezvous: payload.rendezvous,
+      lanLock: lanLock,
+      scout: scout,
+      lanDialer: lanDialer ?? _dialLan,
+      timeout: timeout,
+    );
+    record = raced.record;
+    heardAt = raced.at;
+    if (raced.leg != _Leg.direct) direct = null;
   } else {
     final secret = PairingCode.tryDecode(text);
     if (secret == null) {
       throw CompanionPairingException(
-        'That is not a Karmashala code. Paste the code `karmashala_host pair'
-        '${hostsServer ? ' --grants desktop' : ''}` printed, or its payload.',
+        'That is not a Karmashala code. Paste the code `karmashala_host pair` '
+        'printed, or its payload.',
       );
     }
     // With no address, a phone meets the server on this network or on the
-    // relay the companion used for typed codes; a desktop is always told
-    // where the server is.
-    final relay = typedAddress == null && !hostsServer
-        ? await _pairingRelay(store)
-        : null;
+    // relay the companion used for typed codes.
+    final relay = typedAddress == null ? await _pairingRelay(store) : null;
     if (typedAddress == null && relay == null) {
       throw const CompanionPairingException(
         'A typed code needs the server\'s address (host:port), or paste the '
@@ -137,33 +106,27 @@ Future<CompanionPairing> pairWithMachine({
       );
     }
     direct = typedAddress;
-    Future<CompanionPairing> attempt(RemoteTransport? transport) =>
-        client.pairWithTypedCode(
-          codeSecret: secret,
-          relay: relay ?? Uri.parse('https://invalid.local'),
-          transport: transport,
-          timeout: timeout,
-        );
-    if (!hostsServer) {
-      final raced = await _raceLegs(
-        attempt: attempt,
-        direct: parseEndpoint(direct),
-        relay: relay,
-        // Both ends derive the rendezvous from the code alone.
-        rendezvous: await derivePairingRendezvous(
-          (await derivePairingSecret(secret)).bytes,
-        ),
-        lanLock: lanLock,
-        scout: scout,
-        lanDialer: lanDialer ?? _dialLan,
+    final raced = await _raceLegs(
+      attempt: (transport) => client.pairWithTypedCode(
+        codeSecret: secret,
+        relay: relay ?? Uri.parse('https://invalid.local'),
+        transport: transport,
         timeout: timeout,
-      );
-      record = raced.record;
-      heardAt = raced.at;
-      if (raced.leg != _Leg.direct) direct = null;
-    } else {
-      record = await attempt(lan(direct));
-    }
+      ),
+      direct: parseEndpoint(direct),
+      relay: relay,
+      // Both ends derive the rendezvous from the code alone.
+      rendezvous: await derivePairingRendezvous(
+        (await derivePairingSecret(secret)).bytes,
+      ),
+      lanLock: lanLock,
+      scout: scout,
+      lanDialer: lanDialer ?? _dialLan,
+      timeout: timeout,
+    );
+    record = raced.record;
+    heardAt = raced.at;
+    if (raced.leg != _Leg.direct) direct = null;
   }
   final usable = hostsServer
       ? record.capabilities.has(Capability.desktopClient)
@@ -183,7 +146,7 @@ Future<CompanionPairing> pairWithMachine({
     );
   }
   if (direct != null) {
-    record = record.copyWith(directEndpoint: direct, route: HostRoute.direct);
+    record = withDirectRoute(record, direct);
   } else if (heardAt != null) {
     // Found by its beacon: where it was heard is the first dial's LAN hint,
     // until its own `host.status` names one.
