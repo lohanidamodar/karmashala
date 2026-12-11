@@ -74,6 +74,11 @@ class FlutterData {
   /// [appId]'s console, its backlog first, then live.
   Stream<DataStreamItems> console(String appId) =>
       _client.openStream(kFlutterLogsStream, appId);
+
+  /// The terminal output of the run [paneId] on another machine
+  /// (`<peerId>/<paneId>`): its recent output first, then live.
+  Stream<DataStreamItems> runOutput(String paneId) =>
+      _client.openStream(kRunOutputStream, paneId);
 }
 
 final flutterDataProvider = Provider<FlutterData>(

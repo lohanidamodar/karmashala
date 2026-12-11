@@ -64,6 +64,14 @@ extension TerminalPaneTitles on TerminalSessionsController {
       }
       return serial;
     }
+    // A run on another machine is named for where it runs.
+    if (remoteRunPaneKey(paneId) case final remotePaneId?) {
+      final peerId = splitRemoteDeviceId(remotePaneId)?.peerId ?? remotePaneId;
+      final listing = ref.exists(remoteDeviceListingProvider)
+          ? ref.read(remoteDeviceListingProvider).value
+          : null;
+      return 'Run output · via ${remoteHostName(peerId, listing)}';
+    }
     if (isUsagePane(paneId)) return 'Usage';
     if (isStoresPane(paneId)) return 'Stores';
     if (isLogsPane(paneId)) return 'Logs';

@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:convert' show base64Encode;
+import 'dart:convert' show base64Encode, utf8;
 import 'dart:io' show ZLibEncoder;
 import 'dart:typed_data';
 
