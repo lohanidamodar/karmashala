@@ -35,6 +35,7 @@ import 'package:karmashala_data_protocol/karmashala_data_protocol.dart'
         AutomationSave,
         DataRefused,
         InboxDismiss,
+        kRunOutputStream,
         DecisionAppend,
         DecisionRecorded,
         OpenSessionTab,
@@ -170,6 +171,9 @@ import '../devices/server_device_claims.dart';
 import '../devices/peers/device_peer_store.dart';
 import '../devices/peers/device_peers.dart';
 import '../devices/peers/peer_link.dart';
+import '../devices/runs/host_runs_work.dart';
+import '../devices/runs/peer_flutter_runs.dart';
+import '../devices/runs/run_streams.dart';
 import '../devices/server_devices.dart';
 import '../env/server_env_vault.dart';
 import '../files/server_files.dart';
@@ -884,8 +888,36 @@ Future<int> _serve(
     peer: devicePeers.link,
     log: (message) => errSink.writeln('karmashala_host: $message'),
   );
+  // Flutter runs on a paired machine (remote devices P3): a `<peer>/`
+  // device, app or pane id is run and driven there, from the checkout's
+  // copy in that machine's mirror.
+  flutter.peers = PeerFlutterRuns(
+    link: devicePeers.link,
+    links: () => [
+      for (final peer in devicePeers.peers) ?devicePeers.link(peer.id),
+    ],
+    // TODO(P3-S): sync: ServerPeerCheckoutSync(...) — until it is set,
+    // every run on a peer is refused "cannot copy a checkout" in words.
+  );
+  // And the runs this machine hosts for a peer holding `device_runs`, with
+  // the flutter_* tools as they run here alone, so nothing chains.
+  final hostRuns = ServerHostRunsWork(
+    dataDirectory: dataDirectory,
+    flutter: LoopHostRunsFlutter(
+      loop: flutter.loop,
+      tools: FlutterToolSet(
+        apps: flutter.apps,
+        loop: flutter.loop,
+        rows: CheckoutRows(database),
+        configurations: flutter.configurations,
+      ),
+    ),
+    // TODO(P3-S): sync: HostMirrors(...).handle — until it is set, every
+    // hostRuns.sync* is refused "keeps no mirrors" in words.
+  );
   data
     ..flutterWork = flutter
+    ..hostRunsWork = hostRuns
     // This machine's devices, for another machine's server paired with
     // `device_host` and for the app here (docs/design/remote-devices.md).
     ..hostDevicesWork = ServerHostDevicesWork(
@@ -897,7 +929,17 @@ Future<int> _serve(
       protocol: kProtocolVersion,
       screens: deviceScreens,
     )
-    ..streamSources[kFlutterLogsStream] = flutter.logs
+    // An app's console and a run's output, a peer's relayed under its
+    // `<peer>/` ids.
+    ..streamSources[kFlutterLogsStream] = PeerRelayedSource(
+      local: flutter.logs,
+      source: kFlutterLogsStream,
+      peer: devicePeers.link,
+    )
+    ..streamSources[kRunOutputStream] = RunOutputSource(
+      outputOf: flutter.loop.outputBytesOf,
+      peer: devicePeers.link,
+    )
     ..streamSources[kDeviceScreenStream] = deviceScreens;
   // Each run started is shown in the window a person last used (slice 5b).
   HostedRunIntents(data).attach();
@@ -2472,6 +2514,7 @@ Future<int> _serve(
         loop: flutter.loop,
         rows: checkoutRows,
         configurations: flutter.configurations,
+        peers: flutter.peers,
       ),
     )
     ..add(BuildToolSet(builds: flutter.builds, rows: checkoutRows))

@@ -254,9 +254,17 @@ void main() {
 
     test('any other stream is refused in words', () async {
       final client = await connect();
-      final batch = await opened(client, 5, kFlutterLogsStream, 'app-1');
+      final batch = await opened(client, 5, 'terminal.output', 'pane-1');
       expect(batch.ended, kDeviceHostRefusal);
       expect(batch.items, isEmpty);
+    });
+
+    test('a run\'s streams need device_runs', () async {
+      final client = await connect();
+      final logs = await opened(client, 5, kFlutterLogsStream, 'app-1');
+      expect(logs.ended, kDeviceRunsRefusal);
+      final output = await opened(client, 6, kRunOutputStream, 'hosted-1');
+      expect(output.ended, kDeviceRunsRefusal);
     });
 
     test('a device on another machine is refused: nothing chains', () async {
@@ -267,7 +275,155 @@ void main() {
     });
   });
 
+  group('with device_runs beside device_host (P3)', () {
+    final runs = LinkTrust.remote(
+      admin: false,
+      sshPrompts: false,
+      transcripts: false,
+      deviceHost: true,
+      grants: CapabilitySet.of([Capability.deviceHost, Capability.deviceRuns]),
+      deviceId: 'win-box',
+      label: 'studio-pc',
+    );
+    late _Runs runWork;
+
+    setUp(() {
+      runWork = _Runs();
+      data
+        ..hostRunsWork = runWork
+        ..streamSources[kFlutterLogsStream] = _Screens()
+        ..streamSources[kRunOutputStream] = _Screens();
+    });
+
+    Future<PipeConnection> connectRuns() async {
+      final client = PipeConnection('peer');
+      unawaited(server.serveConnection(client, trust: runs));
+      await client.send(const HelloMessage(requestId: 1, clientId: 'peer'));
+      return client;
+    }
+
+    Future<DataStreamItems> opened(
+      PipeConnection client,
+      int id,
+      String source,
+      String key,
+    ) async {
+      await client.send(
+        DataStreamOpenMessage(DataStreamEnvelope.open(id, source, key)),
+      );
+      for (var i = 0; i < 40; i++) {
+        for (final message in client.all<DataStreamItemsMessage>()) {
+          final batch = DataStreamEnvelope.readItems(message.envelope);
+          if (batch != null && batch.streamId == id) return batch;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      fail('nothing on stream $id');
+    }
+
+    test('the trust holds device_runs; device_host alone does not', () {
+      expect(runs.deviceRuns, isTrue);
+      expect(deviceHost.deviceRuns, isFalse);
+    });
+
+    test('device_host alone: hostRuns.* is refused in words', () async {
+      data.hostRunsWork = runWork;
+      final client = await connect();
+      const request = HostRunsCall(tool: 'flutter_apps', arguments: {});
+      final json = await ask(client, 3, request);
+      expect(
+        () => DataEnvelope.readAnswer(json, request),
+        throwsA(
+          isA<DataRefused>().having(
+            (r) => r.message,
+            'message',
+            'this pairing may not run apps on this machine; pair with '
+                '--grants device_host,device_runs',
+          ),
+        ),
+      );
+      expect(runWork.devices, isEmpty);
+    });
+
+    test('hostRuns.* is answered for the paired device; everything else '
+        'stays refused', () async {
+      final client = await connectRuns();
+      const request = HostRunsCall(tool: 'flutter_apps', arguments: {});
+      final json = await ask(client, 3, request);
+      expect(DataEnvelope.readAnswer(json, request).value, {'ran': true});
+      expect(runWork.devices, ['win-box']);
+
+      final notes = await ask(client, 4, const NotesList());
+      expect(
+        () => DataEnvelope.readAnswer(notes, const NotesList()),
+        throwsA(
+          isA<DataRefused>().having(
+            (r) => r.message,
+            'message',
+            kDeviceHostRefusal,
+          ),
+        ),
+      );
+    });
+
+    test('its own run\'s output and app\'s console open; another\'s, or a '
+        'prefixed key, are refused', () async {
+      final client = await connectRuns();
+      final own = await opened(client, 5, kRunOutputStream, 'hosted-1');
+      expect(own.ended, isNull);
+      final logs = await opened(
+        client,
+        6,
+        kFlutterLogsStream,
+        '127.0.0.1:5/a=',
+      );
+      expect(logs.ended, isNull);
+      final other = await opened(client, 7, kRunOutputStream, 'hosted-2');
+      expect(other.ended, contains('no run "hosted-2"'));
+      final prefixed = await opened(
+        client,
+        8,
+        kRunOutputStream,
+        'mac/hosted-1',
+      );
+      expect(prefixed.ended, contains('another machine'));
+      final strange = await opened(
+        client,
+        9,
+        kFlutterLogsStream,
+        'mac/127.0.0.1:5/a=',
+      );
+      expect(strange.ended, contains('not an app'));
+    });
+  });
+
+  test('pair --grants runs is device_host and device_runs', () {
+    final grants = parseCapabilities('runs');
+    expect(grants.has(Capability.deviceHost), isTrue);
+    expect(grants.has(Capability.deviceRuns), isTrue);
+    expect(grants.attachTier, AttachTier.deviceHost);
+    expect(parseCapabilities('device_host,device_runs').bits, grants.bits);
+    expect(CapabilitySet.all.has(Capability.deviceRuns), isFalse);
+  });
+
   test('the data API refuses the same on its own', () {
+    expect(
+      deviceHostRefusal(
+        const HostRunsCall(tool: 'flutter_apps', arguments: {}),
+      ),
+      kDeviceRunsRefusal,
+    );
+    expect(
+      deviceHostRefusal(
+        const HostRunsCall(tool: 'flutter_apps', arguments: {}),
+        runs: true,
+      ),
+      isNull,
+    );
+    expect(
+      deviceHostRefusal(const NotesList(), runs: true),
+      kDeviceHostRefusal,
+    );
     expect(deviceHostRefusal(const NotesList()), kDeviceHostRefusal);
     expect(deviceHostRefusal(const HostDevicesList()), isNull);
     expect(
@@ -302,6 +458,27 @@ class _Work implements HostDevicesWork {
       HostDeviceTouch() => const DataAck(),
     };
   }
+}
+
+class _Runs implements HostRunsWork, HostRunFollowing {
+  final devices = <String?>[];
+
+  @override
+  Future<Object?> handle(
+    HostRunsRequest<Object?> request, {
+    String? device,
+  }) async {
+    devices.add(device);
+    return {'ran': true};
+  }
+
+  @override
+  String? followRefusal(String device, String source, String key) =>
+      device == 'win-box' && (key == 'hosted-1' || key == '127.0.0.1:5/a=')
+      ? null
+      : source == kRunOutputStream
+      ? 'no run "$key" was started on this machine by yours'
+      : '"$key" is not an app this machine runs for yours';
 }
 
 /// A stream source that starts each key with one format item and keeps it

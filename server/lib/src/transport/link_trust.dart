@@ -61,6 +61,13 @@ class LinkTrust {
   /// step 3). Ignored for a desktop client, which may do all a desktop does.
   final CapabilitySet? grants;
 
+  /// A [deviceHost] link whose pairing also grants `device_runs`
+  /// (docs/design/remote-devices.md P3): it may sync a checkout here, run it
+  /// with `flutter run` and follow the runs it started (`hostRuns.*`,
+  /// `flutter.logs`, `run.output`).
+  bool get deviceRuns =>
+      deviceHost && (grants?.has(Capability.deviceRuns) ?? false);
+
   /// Whether this link holds [capability]: always, unless it is a phone
   /// whose pairing leaves it out, or a [deviceHost] link, which holds none.
   bool may(Capability capability) =>

@@ -47,3 +47,11 @@ abstract interface class HostRunsWork {
   /// socket) and answers it; throws [DataRefused].
   Future<Object?> handle(HostRunsRequest<Object?> request, {String? device});
 }
+
+/// What a [HostRunsWork] also decides: which of its runs' streams
+/// (`flutter.logs` by app id, `run.output` by pane id) a peer may follow.
+abstract interface class HostRunFollowing {
+  /// Why the paired [device] may not follow [source] at [key] — a run or
+  /// app it did not start here — or null when it may.
+  String? followRefusal(String device, String source, String key);
+}

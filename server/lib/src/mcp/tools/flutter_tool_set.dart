@@ -1,6 +1,10 @@
+import 'package:agent_cli/process.dart' show EnvironmentPath;
 import 'package:karmashala_automations/store.dart' show CheckoutRows;
+import 'package:karmashala_data_protocol/karmashala_data_protocol.dart'
+    show DataRefused;
 import 'package:karmashala_flutter_apps/flutter_apps.dart';
 
+import '../../devices/runs/peer_flutter_runs.dart';
 import '../../flutter/attached_apps.dart';
 import '../../flutter/checkout_project.dart';
 import '../../flutter/flutter_loop.dart';
@@ -22,6 +26,7 @@ class FlutterToolSet extends ServerToolSet {
     required this.loop,
     required this.rows,
     this.configurations,
+    this.peers,
   });
 
   final ServerAttachedApps apps;
@@ -30,6 +35,11 @@ class FlutterToolSet extends ServerToolSet {
 
   /// The named run configurations; null on a server that keeps none.
   final FlutterRunConfigurations? configurations;
+
+  /// Runs on paired machines (remote devices P3): a `<peer>/` device, app or
+  /// pane id goes there. Null runs everything on this machine — what a peer
+  /// is served, so nothing chains.
+  final PeerFlutterRuns? peers;
 
   @override
   List<Map<String, Object?>> get schemas => [
@@ -46,6 +56,9 @@ class FlutterToolSet extends ServerToolSet {
     () => switch (tool) {
       'flutter_apps' => _list(),
       'flutter_attach' => _attach(arguments),
+      'flutter_reload' || 'flutter_logs' || 'flutter_pick_widget'
+          when _remoteApp(arguments) != null =>
+        _onPeerApp(tool, arguments),
       'flutter_reload' => _reload(arguments),
       'flutter_logs' => _logs(arguments),
       'flutter_pick_widget' => _pick(arguments),
@@ -56,19 +69,49 @@ class FlutterToolSet extends ServerToolSet {
     },
   );
 
+  // --- runs on a paired machine (P3) ----------------------------------------
+
+  ({String peerId, String localId})? _remoteApp(Map<String, dynamic> args) =>
+      peers?.remoteApp(args['appId'] as String?);
+
+  /// A flutter_* tool on an app a paired machine runs, with that machine's
+  /// own id; its answer comes back with the ids prefixed.
+  Future<Object?> _onPeerApp(String tool, Map<String, dynamic> args) {
+    final remote = _remoteApp(args)!;
+    return _peer(
+      () =>
+          peers!.call(remote.peerId, tool, {...args, 'appId': remote.localId}),
+    );
+  }
+
+  /// [action] with a peer's refusal as the agent's error, in its words.
+  static Future<Object?> _peer(Future<Object?> Function() action) async {
+    try {
+      return await action();
+    } on DataRefused catch (error) {
+      throw StateError(error.message);
+    }
+  }
+
   // --- flutter_apps & co -----------------------------------------------------
 
   Future<Object?> _list() async {
     await apps.look();
     final registry = apps.registry;
+    final remote = await peers?.apps() ?? const <PeerApps>[];
+    final notes = [for (final peer in remote) ?peer.note];
     return {
       'summary': describeRegistry(registry),
       'checkedAt': registry.lookedAt?.toIso8601String(),
       'discoveryDirectory': registry.discoveryDirectory,
       if (registry.discoveryFailure != null)
         'couldNotLook': registry.discoveryFailure,
-      'apps': [for (final app in registry.apps) app.toJson()],
+      'apps': [
+        for (final app in registry.apps) app.toJson(),
+        for (final peer in remote) ...peer.rows,
+      ],
       if (registry.attached.isEmpty) 'howToMakeOneVisible': apps.attachHint,
+      if (notes.isNotEmpty) 'peerNotes': notes,
     };
   }
 
@@ -222,6 +265,17 @@ class FlutterToolSet extends ServerToolSet {
         'in arguments.',
       );
     }
+    final remotePane = action == 'stop' || action == 'status'
+        ? peers?.remoteId(args['paneId'] as String?)
+        : null;
+    if (remotePane != null) {
+      return _peer(
+        () => peers!.call(remotePane.peerId, 'flutter_run', {
+          'action': action,
+          'paneId': remotePane.localId,
+        }),
+      );
+    }
     return switch (action) {
       'run' => _launch(args, caller),
       'stop' => _stop(args),
@@ -259,17 +313,48 @@ class FlutterToolSet extends ServerToolSet {
                   '"${resolved.configuration!.name}" names no default device'}.',
       );
     }
-    final outcome = await loop.run(
-      project: resolved.project,
-      deviceId: device,
-      sessionId: caller,
-      extraArguments: resolved.arguments,
-    );
+    // A device on a paired machine (P3): this machine's configuration, run
+    // from the checkout's copy there.
+    final remote = peers?.remoteId(device);
+    final answer = remote != null
+        ? await _peer(
+                () => peers!.runResolved(
+                  rows: rows,
+                  checkoutId: (args['checkoutId'] as String?)?.trim() ?? '',
+                  resolved: resolved,
+                  peerId: remote.peerId,
+                  localDeviceId: remote.localId,
+                ),
+              )
+              as Map<String, Object?>
+        : await launchAt(
+            project: resolved.project,
+            deviceId: device,
+            sessionId: caller,
+            arguments: resolved.arguments,
+          );
     return {
-      ..._answer(outcome.preflight, outcome.run),
+      ...answer,
       if (resolved.configuration case final configuration?)
         'configuration': configuration.name,
     };
+  }
+
+  /// `flutter run` in [project] on this machine's [deviceId], answered as
+  /// flutter_run answers: what a peer's run here is answered with too.
+  Future<Map<String, Object?>> launchAt({
+    required EnvironmentPath project,
+    required String deviceId,
+    String? sessionId,
+    List<String> arguments = const [],
+  }) async {
+    final outcome = await loop.run(
+      project: project,
+      deviceId: deviceId,
+      sessionId: sessionId,
+      extraArguments: arguments,
+    );
+    return _answer(outcome.preflight, outcome.run);
   }
 
   // --- flutter_run_configs & flutter_run_config -------------------------------

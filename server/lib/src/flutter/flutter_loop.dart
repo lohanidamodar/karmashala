@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:agent_cli/process.dart';
 import 'package:karmashala_automations/store.dart' show CheckoutRows;
@@ -84,8 +85,19 @@ class ServerFlutterLoop {
   final _watchers = <String, StreamSubscription<void>>{};
   Future<void> _queue = Future<void>.value();
 
+  final _endings = <String, Completer<FlutterCommandRun>>{};
+
   /// Every verdict a gate's exit set off has been written.
   Future<void> drain() => _queue;
+
+  /// [paneId]'s run once its process has ended, with its exit code; null
+  /// for a pane this loop did not start.
+  Future<FlutterCommandRun?> whenEnded(String paneId) async {
+    final run = _runs[paneId];
+    if (run == null) return null;
+    if (run.endedAt != null) return run;
+    return (_endings[paneId] ??= Completer<FlutterCommandRun>()).future;
+  }
 
   /// The runs started here, oldest first.
   List<FlutterCommandRun> get runs => List.unmodifiable(_runs.values);
@@ -105,6 +117,13 @@ class ServerFlutterLoop {
   List<String> tailOf(String paneId, {int lines = kFlutterRunRowsRead}) {
     final runId = _runIds[paneId];
     return runId == null ? const [] : hosted.tailOf(runId, lines: lines);
+  }
+
+  /// [paneId]'s raw output, recent then live ([HostedRuns.outputBytesOf]);
+  /// null for a pane this loop did not start or whose session is gone.
+  ({Uint8List recent, Stream<Uint8List> live})? outputBytesOf(String paneId) {
+    final runId = _runIds[paneId];
+    return runId == null ? null : hosted.outputBytesOf(runId);
   }
 
   FlutterCommandRun? liveRunFor(String directory, FlutterCommandKind kind) {
@@ -369,6 +388,9 @@ class ServerFlutterLoop {
     if (stopped != null && stopped.endedAt == null) {
       _runs[paneId] = stopped.copyWith(endedAt: _now());
     }
+    if (_runs[paneId] case final ended?) {
+      _endings.remove(paneId)?.complete(ended);
+    }
     return _runs[paneId];
   }
 
@@ -498,6 +520,7 @@ class ServerFlutterLoop {
       exitCode: ended.exitCode,
     );
     _runs[paneId] = done;
+    _endings.remove(paneId)?.complete(done);
     if (!done.kind.isGate) return;
     final tail = tailOf(paneId, lines: kFlutterGateRowsRecorded);
     _queue = _queue
