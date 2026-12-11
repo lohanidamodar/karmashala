@@ -36,6 +36,7 @@ import 'device_recording_indicator.dart';
 import 'device_stream_status.dart';
 import '../application/simulator_live_view.dart';
 import 'simulator_live_pane.dart';
+import 'ios_device_list.dart';
 import 'simulator_list.dart';
 import 'device_toolbar_model.dart';
 import 'device_touch_surface.dart';

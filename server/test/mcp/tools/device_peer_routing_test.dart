@@ -79,6 +79,13 @@ void main() {
     expect(simulators.single['host'], 'studio-mac');
     final avds = (result['avds']! as List).cast<Map>();
     expect(avds.single['name'], 'studio-mac/Pixel_8');
+    // A physical iPhone on the Mac (P4) is prefixed and tagged the same way.
+    final phones = (result['iosDevices']! as List).cast<Map>();
+    expect(phones.single['udid'], 'studio-mac/00008130-PHONE');
+    expect(phones.single['host'], 'studio-mac');
+    expect(phones.single['hostName'], 'Studio Mac');
+    expect(phones.single['ready'], isTrue);
+    expect(phones.single['connection'], 'usb');
 
     final peerRows = (result['peers']! as List).cast<Map>();
     expect(
@@ -120,12 +127,25 @@ void main() {
     expect((shot! as Map)['arguments'], {'udid': '6F3A-UDID'});
     final boot = await call('device_boot', {'name': 'studio-mac/Pixel_8'});
     expect((boot! as Map)['arguments'], {'name': 'Pixel_8'});
+    final launch = await call('device_launch_app', {
+      'udid': 'studio-mac/00008130-PHONE',
+      'appId': 'com.example.app',
+    });
+    expect((launch! as Map)['arguments'], {
+      'udid': '00008130-PHONE',
+      'appId': 'com.example.app',
+    });
 
     final forwarded = [
       for (final request in mac.requests)
         if (request is HostDeviceCall) request.tool,
     ];
-    expect(forwarded, ['device_tap', 'device_screenshot', 'device_boot']);
+    expect(forwarded, [
+      'device_tap',
+      'device_screenshot',
+      'device_boot',
+      'device_launch_app',
+    ]);
   });
 
   test('an unknown peer is refused, naming the ones there are', () async {

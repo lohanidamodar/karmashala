@@ -47,7 +47,13 @@ class _DeviceEmptyState extends ConsumerWidget {
         (ref.watch(avdsProvider).asData?.value.isNotEmpty ?? false) ||
         (ref.watch(hostCanRunSimulatorsProvider) &&
             (ref.watch(startableSimulatorsProvider).isNotEmpty ||
-                ref.watch(bootedSimulatorsProvider).isNotEmpty));
+                ref.watch(bootedSimulatorsProvider).isNotEmpty ||
+                (ref
+                        .watch(physicalIosDevicesProvider)
+                        .asData
+                        ?.value
+                        .isNotEmpty ??
+                    false)));
     // With nothing to list the message is the whole pane, centred as every
     // other empty pane is.
     final icon = failed ? AppIcons.warning : AppIcons.deviceMobile;
@@ -85,6 +91,8 @@ class _DeviceEmptyState extends ConsumerWidget {
               // Below the Android sections and independent of them: a Mac
               // with no SDK still has simulators to start.
               const SimulatorList(),
+              // Physical iPhones on this Mac: their state, no screen.
+              const IosDeviceList(),
               // Under both lists, because it governs both: inside Emulators,
               // a Mac with Xcode and no Android SDK never saw it.
               const DeviceStartOptions(),

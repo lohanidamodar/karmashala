@@ -211,18 +211,20 @@ RunDeviceChoice _choiceOf(RemoteDevice device) {
       device.detail == 'emulator' ? 'Android emulator' : 'Android',
     RemoteDeviceKind.avd => 'Android emulator',
     RemoteDeviceKind.simulator => 'iOS Simulator',
+    RemoteDeviceKind.iosDevice => 'iOS device',
   };
-  final runtime = device.kind == RemoteDeviceKind.simulator
+  final runtime =
+      device.kind == RemoteDeviceKind.simulator ||
+          device.kind == RemoteDeviceKind.iosDevice
       ? device.detail
       : null;
+  final state = device.kind == RemoteDeviceKind.iosDevice
+      ? (device.ready ? 'connected' : 'not connected')
+      : (device.ready ? 'running' : 'not running');
   return RunDeviceChoice(
     id: device.id,
     name: device.name,
-    detail: [
-      kind,
-      ?runtime,
-      device.ready ? 'running' : 'not running',
-    ].join(' · '),
+    detail: [kind, ?device.about, ?runtime, state].join(' · '),
     ready: device.ready,
   );
 }

@@ -93,6 +93,11 @@ class ServerLiveScreens {
     return switch (target) {
       AndroidTarget() => _android(target.id),
       SimulatorTarget() => _simulatorScreen(target.id),
+      IosDeviceTarget() => throw LiveScreenRefused(
+        '${target.label} is a physical iPhone, and this machine cannot show '
+        'its screen: devicectl has no screen capture. Use an iOS Simulator, '
+        'or run the app on it with flutter_run.',
+      ),
     };
   }
 

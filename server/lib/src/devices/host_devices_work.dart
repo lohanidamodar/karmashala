@@ -175,7 +175,8 @@ class ServerHostDevicesWork implements HostDevicesWork {
   }
 
   /// [listing] without the rows a peer of this machine lent it (`host`) or
-  /// the peers themselves.
+  /// the peers themselves — in every array, `iosDevices` (P4) included, so a
+  /// physical iPhone another machine lent this one is never offered onward.
   static Map<String, Object?> _thisMachineOnly(Map<String, Object?> listing) =>
       {
         for (final MapEntry(:key, :value) in listing.entries)

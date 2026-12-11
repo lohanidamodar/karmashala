@@ -117,6 +117,20 @@ HostDeviceInventory macInventory({String name = 'Studio-Mac'}) =>
             'running': true,
           },
         ],
+        // A physical iPhone on the Mac (P4, devicectl).
+        'iosDevices': [
+          {
+            'udid': '00008130-PHONE',
+            'name': 'Test iPhone',
+            'platform': 'ios',
+            'model': 'iPhone 15 Pro',
+            'osVersion': '18.1',
+            'connection': 'usb',
+            'state': 'connected',
+            'ready': true,
+            'missingReason': 'A physical iPhone: no screenshot…',
+          },
+        ],
       },
     );
 
