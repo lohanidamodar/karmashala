@@ -4952,7 +4952,7 @@
     },
     {
       "name": "list_devices",
-      "description": "List everything this machine can drive: connected Android devices and running emulators, plus iOS Simulators (every booted one, and the bootable ones newest-runtime-first). Android devices appear under \"devices\" keyed by serial; simulators under \"simulators\" keyed by udid, with \"running\" saying which are up. Either identifier can be passed to every other device_* tool. Devices that are not usable (unauthorized, offline, no installed runtime) are included and marked so you can explain the problem rather than reporting no devices. Coordinates: Android is device pixels, a simulator is points.",
+      "description": "List everything this machine can drive: connected Android devices and running emulators, plus iOS Simulators (every booted one, and the bootable ones newest-runtime-first). Android devices appear under \"devices\" keyed by serial; simulators under \"simulators\" keyed by udid, with \"running\" saying which are up. Either identifier can be passed to every other device_* tool. Devices that are not usable (unauthorized, offline, no installed runtime) are included and marked so you can explain the problem rather than reporting no devices. Coordinates: Android is device pixels, a simulator is points. On a Mac, physical iPhones and iPads are under \"iosDevices\" keyed by udid: install, launch and stop apps and flutter_run on them, but no screenshot, input, UI dump or logs — \"missingReason\" says why.",
       "inputSchema": {
         "type": "object",
         "properties": {
