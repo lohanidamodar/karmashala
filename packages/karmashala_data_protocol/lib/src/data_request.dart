@@ -89,6 +89,7 @@ import 'running_values.dart';
 import 'refusal.dart';
 import 'session_values.dart';
 import 'ssh_values.dart';
+import 'device_screen_values.dart';
 import 'remote_device_values.dart';
 import 'workspace_values.dart';
 import 'worktree_values.dart';

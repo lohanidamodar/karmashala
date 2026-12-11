@@ -237,6 +237,7 @@ class _Work implements HostDevicesWork {
         listing: {'devices': [], 'avds': [], 'simulators': []},
       ),
       HostDeviceCall(:final tool) => {'ran': tool},
+      HostDeviceTouch() => const DataAck(),
     };
   }
 }

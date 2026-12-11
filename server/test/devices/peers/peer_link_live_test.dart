@@ -37,6 +37,9 @@ class _MacDevices implements HostDevicesWork {
     String? device,
   }) async {
     switch (request) {
+      case HostDeviceTouch():
+        asked.add(('touch', device));
+        return const DataAck();
       case HostDevicesList():
         asked.add(('list', device));
         return macInventory();

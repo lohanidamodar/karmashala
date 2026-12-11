@@ -68,6 +68,9 @@ class ServerHostDevicesWork implements HostDevicesWork {
       arguments,
       device,
     ),
+    HostDeviceTouch(:final deviceId) => throw DataRefused.unavailable(
+      'no live screen of $deviceId is open',
+    ),
   };
 
   Future<HostDeviceInventory> _list(String? device) async {

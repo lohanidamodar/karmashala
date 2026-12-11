@@ -14,6 +14,10 @@ DataRequest<Object?>? _remoteDevicesRequestFromJson(
     tool: args.string('tool'),
     arguments: args.value('arguments', (json) => json),
   ),
+  HostDeviceTouch.name => HostDeviceTouch(
+    deviceId: args.string('deviceId'),
+    touches: args.objects('touches', DeviceTouch.fromJson),
+  ),
   DevicePeersList.name => const DevicePeersList(),
   DevicePeerAdd.name => DevicePeerAdd(
     code: args.string('code'),
@@ -157,6 +161,34 @@ final class DevicePeerRemove extends DevicePeersRequest<DataAck> {
 
   @override
   Map<String, Object?> argumentsToJson() => {'id': id};
+
+  @override
+  Object? resultToJson(DataAck result) => null;
+
+  @override
+  DataAck resultFromJson(Object? json) => const DataAck();
+}
+
+/// Touches on a device whose live screen ([kDeviceScreenStream]) this link
+/// has open, in the order they happened: handed to that live view's own
+/// input (scrcpy's control socket, WebDriverAgent). Refused `unavailable`
+/// when no live screen of [deviceId] is open.
+final class HostDeviceTouch extends HostDevicesRequest<DataAck> {
+  const HostDeviceTouch({required this.deviceId, required this.touches});
+
+  static const String name = 'hostDevices.touch';
+
+  final String deviceId;
+  final List<DeviceTouch> touches;
+
+  @override
+  String get kind => name;
+
+  @override
+  Map<String, Object?> argumentsToJson() => {
+    'deviceId': deviceId,
+    'touches': [for (final touch in touches) touch.toJson()],
+  };
 
   @override
   Object? resultToJson(DataAck result) => null;
