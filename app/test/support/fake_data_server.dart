@@ -1695,7 +1695,9 @@ class FakeDataLink implements DataEndpoint {
 
   @override
   Stream<DataStreamItems> openStream(String source, String key) =>
-      _server.runs._open(source, key);
+      source == kDeviceScreenStream
+      ? _server.remoteDevices._openScreen(key)
+      : _server.runs._open(source, key);
 
   @override
   Future<void> get done => _done.future;
