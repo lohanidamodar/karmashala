@@ -67,6 +67,9 @@ class GitService {
     'update-ref',
     'worktree',
     'hash-object',
+    'bundle',
+    'clean',
+    'init',
   };
 
   Duration? _timeoutFor(List<String> args) {
@@ -1288,4 +1291,137 @@ class GitService {
       throw GitException('git apply failed: ${result.stderr.trim()}');
     }
   }
+
+  // --- Peer sync (docs/design/remote-devices.md P3) ---------------------
+
+  /// A commit of [repo]'s working tree as it stands — uncommitted edits and
+  /// untracked files git does not ignore included — held by [ref] (under
+  /// `refs/karmashala/`). Its parent is `HEAD`, so history is shared with
+  /// whatever already has `HEAD`. The user's index, `HEAD`, branches and
+  /// stash are untouched; it is staged in a private index of its own.
+  ///
+  /// A clean tree answers `HEAD` itself, and a tree unchanged since the last
+  /// snapshot answers that snapshot again, so the same files always give the
+  /// same commit. Throws [GitException].
+  Future<String> snapshotWorkingTree(EnvironmentPath repo, String ref) async {
+    final dirs = PeerSyncGitDirs(await checkpointDirs(repo));
+    await ensureCheckpointDirs(repo, dirs);
+    final tree = await writeWorkingTree(repo, dirs);
+    final head = await revParse(repo, 'HEAD^{commit}');
+    if (head != null && await revParse(repo, '$head^{tree}') == tree) {
+      await updateRef(repo, ref, head);
+      return head;
+    }
+    final previous = await revParse(repo, '$ref^{commit}');
+    if (previous != null &&
+        await revParse(repo, '$previous^{tree}') == tree &&
+        await revParse(repo, '$previous^') == head) {
+      return previous;
+    }
+    final snapshot = await commitTree(
+      repo,
+      tree: tree,
+      parent: head,
+      message: 'Karmashala peer sync snapshot',
+    );
+    await updateRef(repo, ref, snapshot);
+    return snapshot;
+  }
+
+  /// Whether [repo] holds commit [sha].
+  Future<bool> hasCommit(EnvironmentPath repo, String sha) async =>
+      await revParse(repo, '$sha^{commit}') != null;
+
+  /// Writes [ref] — everything it reaches, or only what lies past [base]
+  /// when the receiver is known to hold [base] — to a bundle at [file].
+  /// Throws [GitException], and when [ref] is at [base] already, since an
+  /// empty bundle cannot be written: the caller has nothing to send.
+  Future<GitBundle> bundle(
+    EnvironmentPath repo,
+    String ref, {
+    required String file,
+    String? base,
+  }) async {
+    final tip = await revParse(repo, '$ref^{commit}');
+    if (tip == null) throw GitException('$ref names no commit to bundle.');
+    if (base != null && await revParse(repo, '$base^{commit}') == tip) {
+      throw GitException('$ref is at $base already: nothing to bundle.');
+    }
+    await _out(repo, [
+      'bundle',
+      'create',
+      '-q',
+      file,
+      base == null ? ref : '$base..$ref',
+    ], 'bundle create');
+    return GitBundle(path: file, ref: ref, tip: tip);
+  }
+
+  /// The refs [bundleFile] carries, each with its commit.
+  Future<Map<String, String>> bundleHeads(
+    EnvironmentPath repo,
+    String bundleFile,
+  ) async {
+    final out = await _out(repo, [
+      'bundle',
+      'list-heads',
+      bundleFile,
+    ], 'bundle list-heads');
+    return {
+      for (final line in out.split(RegExp(r'\r?\n')))
+        if (line.trim().split(' ') case [final sha, final name]) name: sha,
+    };
+  }
+
+  /// The commit a mirror's `HEAD` is at, or null when [mirror] is not a
+  /// repository of its own yet.
+  Future<String?> mirrorHead(EnvironmentPath mirror) async {
+    if (!await files.exists(hostPathOf('${mirror.path}/.git/HEAD'))) {
+      return null;
+    }
+    return revParse(mirror, 'HEAD^{commit}');
+  }
+
+  /// Brings [mirror] to [ref] of [bundleFile]: makes the repository if there
+  /// is none, fetches the bundle into `refs/karmashala/sync`, checks it out
+  /// detached and forced, and removes untracked files — but not ignored
+  /// ones, so `build/`, `.dart_tool/` and `Pods/` keep builds incremental.
+  /// Answers the commit `HEAD` is now at. Throws [GitException], with git's
+  /// words when the mirror lacks a commit the bundle builds on.
+  Future<String> receiveBundle(
+    EnvironmentPath mirror, {
+    required String bundleFile,
+    required String ref,
+  }) async {
+    if (!await files.exists(hostPathOf('${mirror.path}/.git/HEAD'))) {
+      await files.createDirectory(hostPathOf(mirror.path));
+      await _out(mirror, ['init', '-q'], 'init');
+    }
+    await _out(mirror, [
+      'fetch',
+      '-q',
+      '--no-tags',
+      bundleFile,
+      '+$ref:$kPeerSyncMirrorRef',
+    ], 'fetch (bundle)');
+    await _out(mirror, [
+      'checkout',
+      '-q',
+      '--force',
+      '--detach',
+      kPeerSyncMirrorRef,
+    ], 'checkout');
+    await _out(mirror, ['clean', '-q', '-f', '-d'], 'clean');
+    final head = await revParse(mirror, 'HEAD^{commit}');
+    if (head == null) throw GitException('the mirror has no HEAD after sync');
+    return head;
+  }
 }
+
+/// Where a mirror keeps the last commit a peer synced into it.
+const String kPeerSyncMirrorRef = 'refs/karmashala/sync';
+
+/// The ref a checkout's snapshot for [peer] under [project] is kept in, so
+/// the next bundle can build on it.
+String peerSyncRef(String peer, String project) =>
+    'refs/karmashala/peer-sync/$peer/$project';

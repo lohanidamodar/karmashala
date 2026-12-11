@@ -13,7 +13,12 @@ const String kRunOutputStream = 'run.output';
 
 /// What `hostRuns.syncBegin` answers.
 final class HostSyncStart {
-  const HostSyncStart({this.uploadId, this.mirrorHead, this.alreadyAt = false});
+  const HostSyncStart({
+    this.uploadId,
+    this.mirrorHead,
+    this.alreadyAt = false,
+    this.path,
+  });
 
   /// Where the chunks go; null when [alreadyAt].
   final String? uploadId;
@@ -25,16 +30,22 @@ final class HostSyncStart {
   /// The mirror is at the snapshot already.
   final bool alreadyAt;
 
+  /// The mirror's folder on that machine, as [HostMirror.path], so a peer
+  /// told [alreadyAt] still knows where it is.
+  final String? path;
+
   Map<String, Object?> toJson() => {
     'uploadId': ?uploadId,
     'mirrorHead': ?mirrorHead,
     if (alreadyAt) 'alreadyAt': true,
+    'path': ?path,
   };
 
   static HostSyncStart fromJson(Map<String, Object?> json) => HostSyncStart(
     uploadId: json['uploadId'] as String?,
     mirrorHead: json['mirrorHead'] as String?,
     alreadyAt: json['alreadyAt'] == true,
+    path: json['path'] as String?,
   );
 }
 

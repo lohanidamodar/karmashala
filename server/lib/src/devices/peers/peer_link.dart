@@ -316,6 +316,21 @@ class PeerLink {
     return stream;
   }
 
+  /// Sends [request] to the peer and answers its result. A peer that is not
+  /// connected is refused `unavailable` in the words of its state; the
+  /// peer's own refusals come back unchanged.
+  Future<R> request<R>(DataRequest<R> request) async {
+    final PeerSession session;
+    try {
+      session = _live();
+    } on PeerUnavailable catch (error) {
+      throw DataRefused.unavailable(error.message);
+    }
+    final answer = await session.send(request);
+    _seen();
+    return answer;
+  }
+
   /// Hands [touches] to its live screen of its own device [deviceId].
   Future<void> touch(String deviceId, List<DeviceTouch> touches) async {
     await _live().send(HostDeviceTouch(deviceId: deviceId, touches: touches));
