@@ -15,6 +15,7 @@ import '../../../core/util/clock_provider.dart';
 import '../../../app/shell/reveal_in_file_manager.dart';
 import '../../../app/shell/workbench_tabs.dart';
 import '../../settings/application/settings_controller.dart';
+import '../presentation/remote_device_hosts.dart' show remoteDeviceHostsPort;
 
 /// What the app fills into `karmashala_device_pane`'s ports. Installed once,
 /// on the root container: every default the package ships is honest on its
@@ -43,6 +44,8 @@ final deviceBindings = [
   deviceHoldersProvider.overrideWith(serverDeviceHolders),
   // A live view opens as a workbench tab, one per device; the pane lists.
   devicePreviewOpenerProvider.overrideWithValue(openDevicePreviewTab),
+  // Other machines' devices, through this app's server (remote devices P1).
+  deviceOtherHostsProvider.overrideWith(remoteDeviceHostsPort),
   devicePathRevealerProvider.overrideWith(
     (ref) => _ShellPathRevealer(ref.watch(revealInFileManagerProvider)),
   ),

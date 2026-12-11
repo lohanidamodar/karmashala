@@ -41,11 +41,16 @@ void activateTerminalTab(WidgetRef ref, String tabId) {
 /// stream of the same phone. A new one opens **on the side** — beside the
 /// work, in the group other previews are in — so the phone is watched next
 /// to what drives it, not instead of it (owner, 2026-10-01).
-void openDevicePreviewTab(WidgetRef ref, AndroidDevice device) {
+void openDevicePreviewTab(WidgetRef ref, AndroidDevice device) =>
+    openRemoteDevicePreviewTab(ref, device.serial);
+
+/// [openDevicePreviewTab] by id alone — for a device on another machine
+/// (`<peerId>/<localId>`), whose tab shows its "slow live" screen.
+void openRemoteDevicePreviewTab(WidgetRef ref, String deviceId) {
   final tabId = ref
       .read(terminalSessionsControllerProvider.notifier)
       .openDocumentBeside(
-        devicePreviewPaneId(device.serial),
+        devicePreviewPaneId(deviceId),
         sharesGroup: isDevicePreviewPane,
       );
   activateTerminalTab(ref, tabId);

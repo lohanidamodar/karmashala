@@ -9,6 +9,7 @@ import 'package:agent_cli/process.dart';
 import 'package:karmashala_core/util.dart';
 import 'package:karmashala_media/media.dart';
 import 'package:path/path.dart' as p;
+import 'package:flutter/widgets.dart' show WidgetBuilder;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:karmashala_devices/karmashala_devices.dart';
@@ -184,4 +185,30 @@ final devicePreviewOpenerProvider =
 /// How a device file or recording is shown in the host's file manager.
 final devicePathRevealerProvider = Provider<DevicePathRevealer>(
   (ref) => const NoPathRevealer(),
+);
+
+/// Devices on other machines — a Mac's simulators reached through its own
+/// Karmashala (remote devices, P1). The host fills it when its server uses
+/// any; null, the default, is a pane of this machine's devices alone.
+class DeviceOtherHosts {
+  const DeviceOtherHosts({
+    required this.present,
+    required this.section,
+    required this.refresh,
+  });
+
+  /// Whether any machine is listed: the pane then groups its list by host,
+  /// this machine first.
+  final bool present;
+
+  /// The other machines' groups, drawn under this machine's.
+  final WidgetBuilder section;
+
+  /// Reads them again — what the list's Refresh also does.
+  final void Function() refresh;
+}
+
+/// Disposed with the pane, so nothing reads the other machines unwatched.
+final deviceOtherHostsProvider = Provider.autoDispose<DeviceOtherHosts?>(
+  (ref) => null,
 );

@@ -134,6 +134,7 @@ class _DeviceToolbar extends ConsumerWidget {
                   ref.invalidate(devicesProvider);
                   ref.invalidate(avdsProvider);
                   ref.invalidate(iosSimulatorsProvider);
+                  ref.read(deviceOtherHostsProvider)?.refresh();
                 },
               ),
               // Restart belongs to whichever live view is up; [onRestart] is
@@ -385,6 +386,7 @@ class _DeviceListToolbar extends ConsumerWidget {
               ref.invalidate(devicesProvider);
               ref.invalidate(avdsProvider);
               ref.invalidate(iosSimulatorsProvider);
+              ref.read(deviceOtherHostsProvider)?.refresh();
             },
           ),
         ],
