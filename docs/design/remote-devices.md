@@ -9,7 +9,11 @@ relayed through peers; the app plays it live and sends touches) and **P3 built**
 (grant `device_runs` — pair with `--grants runs`; a checkout is snapshotted
 with its uncommitted work and sent as incremental git bundles into a fixed
 mirror on the peer; `flutter run` runs there; flutter_* tools, the run bar's
-device picker and a read-only "Run output" tab work on `<peer>/` ids). None of
+device picker and a read-only "Run output" tab work on `<peer>/` ids; peers'
+apps listed live; a remote app's VM service tunnelled to a loopback port on
+Windows for DevTools/IDEs) and **P4 built** (physical iPhones/iPads through
+`xcrun devicectl`: list, install, launch, terminate, open URL; no screenshot,
+tap or live screen on a phone — that is said in words). None of
 it has run against a real Mac yet; §8's spike is still the first live check.
 
 **Goal.** From Karmashala on Windows (the app, agent sessions, MCP tools), use
