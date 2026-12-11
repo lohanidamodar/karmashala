@@ -46,6 +46,7 @@ class _RecordingStreamService implements DeviceStreamService {
     int? maxSize,
     int? maxFps,
     bool useControlSocket = true,
+    int? videoBitRate,
   }) {
     starts.add(serial);
     return Completer<DeviceStreamSession>().future;

@@ -2,9 +2,11 @@
 
 Status: 2026-12-11 — **P1 built** on branch `session/6e5faf48` (grant `device_host`,
 peer links, merged `list_devices`, forwarded `device_*` calls, Settings →
-Machines → Device hosts, slow-live view). Not yet run against a real Mac;
-the spike below is still the first live check. Earlier note: spike not run (it needs
-the owner's Mac; see §8).
+Machines → Device hosts, slow-live view) and **P2 built** (`device.screen`
+stream: scrcpy H.264 for Android, WDA JPEG for simulators, as base64 JSON
+items on the existing data streams — no new frame type yet; `hostDevices.touch`;
+relayed through peers; the app plays it live and sends touches). Neither has
+run against a real Mac yet; §8's spike is still the first live check.
 
 **Goal.** From Karmashala on Windows (the app, agent sessions, MCP tools), use
 Android emulators and iOS Simulators that run on another machine — typically
