@@ -5,8 +5,12 @@ peer links, merged `list_devices`, forwarded `device_*` calls, Settings →
 Machines → Device hosts, slow-live view) and **P2 built** (`device.screen`
 stream: scrcpy H.264 for Android, WDA JPEG for simulators, as base64 JSON
 items on the existing data streams — no new frame type yet; `hostDevices.touch`;
-relayed through peers; the app plays it live and sends touches). Neither has
-run against a real Mac yet; §8's spike is still the first live check.
+relayed through peers; the app plays it live and sends touches) and **P3 built**
+(grant `device_runs` — pair with `--grants runs`; a checkout is snapshotted
+with its uncommitted work and sent as incremental git bundles into a fixed
+mirror on the peer; `flutter run` runs there; flutter_* tools, the run bar's
+device picker and a read-only "Run output" tab work on `<peer>/` ids). None of
+it has run against a real Mac yet; §8's spike is still the first live check.
 
 **Goal.** From Karmashala on Windows (the app, agent sessions, MCP tools), use
 Android emulators and iOS Simulators that run on another machine — typically
