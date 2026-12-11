@@ -352,13 +352,15 @@ class DataService {
   /// [admin] it may not rename, grant or revoke devices; without
   /// [sshPrompts] it is neither told nor may answer an SSH question; without
   /// [transcripts] it may not read a session's transcript. A [phone] is also
-  /// refused what [phoneRefusal] names, by its [grants].
+  /// refused what [phoneRefusal] names, by its [grants]. A [deviceHost] link
+  /// is refused all but `hostDevices.*` ([deviceHostRefusal]).
   DataSession open(
     void Function(DataChanges changes) deliver, {
     bool admin = true,
     bool sshPrompts = true,
     bool transcripts = true,
     bool phone = false,
+    bool deviceHost = false,
     CapabilitySet? grants,
     String? device,
   }) {
@@ -369,6 +371,7 @@ class DataService {
       sshPrompts: sshPrompts,
       transcripts: transcripts,
       phone: phone,
+      deviceHost: deviceHost,
       grants: grants,
       device: device,
     );
@@ -864,6 +867,7 @@ class DataSession implements FileWatchLink, TranscriptWatchLink {
     required this.sshPrompts,
     required this.transcripts,
     required this.phone,
+    this.deviceHost = false,
     this.grants,
     this.device,
   });
@@ -881,10 +885,18 @@ class DataSession implements FileWatchLink, TranscriptWatchLink {
   /// The app on a phone (Stage 1): refused what [phoneRefusal] names.
   final bool phone;
 
+  /// Another machine's server using this one's devices (`device_host`
+  /// alone): refused all but what [deviceHostRefusal] lets through.
+  final bool deviceHost;
+
   /// A [phone]'s pairing grants; null grants it every bit.
   final CapabilitySet? grants;
 
   void _refuseForPhone(DataRequest<Object?> request) {
+    if (deviceHost) {
+      final refusal = deviceHostRefusal(request);
+      if (refusal != null) throw DataRefused.denied(refusal);
+    }
     if (!phone) return;
     final refusal = phoneRefusal(request, grants: grants);
     if (refusal != null) throw DataRefused.denied(refusal);
@@ -1344,6 +1356,18 @@ class DataSession implements FileWatchLink, TranscriptWatchLink {
     return const DataAck();
   }
 }
+
+/// What a link paired with `device_host` alone is told when it asks for
+/// anything but this machine's devices.
+const String kDeviceHostRefusal =
+    'this pairing may only use this machine\'s devices';
+
+/// Why another machine's server, paired with `device_host` alone, may not
+/// ask [request], or null when it may: it uses this machine's devices
+/// (`hostDevices.*`) and nothing else — no subscription, sessions, data or
+/// admin.
+String? deviceHostRefusal(DataRequest<Object?> request) =>
+    request is HostDevicesRequest ? null : kDeviceHostRefusal;
 
 /// Why the app on a phone may not ask [request], or null when it may. The
 /// phone tier is a desktop client's minus what rewrites how this server is

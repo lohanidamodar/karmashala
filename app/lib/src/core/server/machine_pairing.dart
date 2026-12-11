@@ -130,7 +130,7 @@ Future<CompanionPairing> pairWithMachine({
   }
   final usable = hostsServer
       ? record.capabilities.has(Capability.desktopClient)
-      : record.capabilities.attachTier != null;
+      : record.capabilities.attachTier?.servesApp ?? false;
   if (!usable) {
     throw CompanionPairingException(
       hostsServer

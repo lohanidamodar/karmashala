@@ -33,6 +33,17 @@ void main() {
     );
   });
 
+  test('device_host, or devices, grants another server this machine\'s '
+      'devices alone — never by "all"', () {
+    for (final name in ['device_host', 'devices']) {
+      final grants = parseCapabilities(name);
+      expect(grants.granted, {Capability.deviceHost}, reason: name);
+      expect(grants.attachTier, AttachTier.deviceHost, reason: name);
+    }
+    expect(parseCapabilities('all').has(Capability.deviceHost), isFalse);
+    expect(describeCapabilities(parseCapabilities('devices')), 'device_host');
+  });
+
   test('an unknown name is refused, listing the aliases', () {
     expect(
       () => parseCapabilities('desk'),

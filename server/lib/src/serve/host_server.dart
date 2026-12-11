@@ -553,6 +553,7 @@ class _ClientSession implements BoxRelayPeer {
   /// words: it pairs nothing, closes no pairing window, spawns no argv of its
   /// own, and administers the server only when its pairing grants it.
   bool _refusedRemotely(HostMessage message) {
+    if (_trust.deviceHost) return _refusedToDeviceHost(message);
     String? refusal;
     var requestId = 0;
     switch (message) {
@@ -581,6 +582,67 @@ class _ClientSession implements BoxRelayPeer {
     _send(ErrorMessage(requestId, ProtocolErrorCode.badRequest, refusal));
     return true;
   }
+
+  /// Another machine's server using this one's devices (`device_host`
+  /// alone): it says hello and asks data requests — which the data API
+  /// narrows to `hostDevices.*` — and is refused every other frame, in words.
+  bool _refusedToDeviceHost(HostMessage message) {
+    switch (message) {
+      case HelloMessage() || DataRequestMessage():
+        return false;
+      case CompanionNoticeMessage():
+        return true;
+      case ServerCallMessage(:final requestId):
+        _send(ServerResultMessage.failure(requestId, kDeviceHostRefusal));
+        return true;
+      case PromptAnswerMessage(:final requestId):
+        _send(
+          PromptAnsweredMessage.refused(
+            requestId: requestId,
+            refusal: PromptRefusalKind.refused,
+            message: kDeviceHostRefusal,
+          ),
+        );
+        return true;
+      case DataStreamOpenMessage(:final envelope):
+        final read = DataStreamEnvelope.readOpen(envelope);
+        if (read != null) {
+          _send(
+            DataStreamItemsMessage(
+              DataStreamEnvelope.items(
+                DataStreamItems(
+                  read.streamId,
+                  const [],
+                  ended: kDeviceHostRefusal,
+                ),
+              ),
+            ),
+          );
+        }
+        return true;
+      default:
+        _send(
+          ErrorMessage(
+            _requestIdOf(message),
+            ProtocolErrorCode.badRequest,
+            kDeviceHostRefusal,
+          ),
+        );
+        return true;
+    }
+  }
+
+  static int _requestIdOf(HostMessage message) => switch (message) {
+    ListMessage(:final requestId) ||
+    OpenMessage(:final requestId) ||
+    AttachMessage(:final requestId) ||
+    ClaimMessage(:final requestId) ||
+    ReleaseMessage(:final requestId) ||
+    CloseMessage(:final requestId) ||
+    PairMessage(:final requestId) ||
+    WatchMessage(:final requestId) => requestId,
+    _ => 0,
+  };
 
   /// Not awaited: an answer reads the screen back between keys, and this
   /// client's other frames must not wait behind it.
@@ -665,6 +727,7 @@ class _ClientSession implements BoxRelayPeer {
       sshPrompts: _trust.sshPrompts,
       transcripts: _trust.transcripts,
       phone: _trust.phone,
+      deviceHost: _trust.deviceHost,
       grants: _trust.grants,
       device: _trust.deviceId,
     );

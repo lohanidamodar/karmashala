@@ -169,6 +169,20 @@ void main() {
     expect(links, isEmpty);
   });
 
+  // Another machine's server using this one's devices: it switches, at a
+  // tier the server narrows to `hostDevices.*` (docs/design/remote-devices.md).
+  test('a pairing with device_host alone switches, its grants carried to the '
+      'host end', () async {
+    await pair(CapabilitySet.of([Capability.deviceHost]));
+    await start();
+    final link = await DesktopServerDialer(
+      store: InMemoryCompanionStore(),
+    ).dial(await record(direct: '127.0.0.1:${service.lanPortBound}'));
+    addTearDown(() => link.close());
+    expect(await echo(link, [4, 5, 6]), [4, 5, 6]);
+    expect(links.single.capabilities.attachTier, AttachTier.deviceHost);
+  });
+
   test('a dropped socket is held for a resume, then ends the byte stream at '
       'both ends, and the next dial is served on the next generation', () async {
     await pair(CapabilitySet.of([Capability.desktopClient]));

@@ -181,7 +181,10 @@ its code and QR, then wait until a device pairs or the window closes.
                               is the same set). Another machine's
                               desktop app: --grants=desktop (add ,admin to let
                               it administer this server, ,ssh to answer its
-                              SSH questions)
+                              SSH questions). Another machine's server
+                              using this one's emulators and simulators,
+                              and nothing else: --grants=device_host
+                              (or --grants=devices)
   --capabilities=<list|all>   the same, by its older name
   --relay=<url>               meet the phone at this relay, for this window
   --name=<label>              the name the paired device gets

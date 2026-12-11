@@ -186,12 +186,15 @@ class CapabilitySet {
   bool has(Capability capability) => bits & capability.bit != 0;
 
   /// The tier a `host.attach` is served at, or null when this set may not
-  /// attach. [AttachTier.desktop] wins when both bits are held, so a phone
-  /// grant never narrows a desktop's.
+  /// attach. The broader tier wins when several bits are held — desktop,
+  /// then phone, then [AttachTier.deviceHost] — so a narrower grant never
+  /// narrows a broader one's.
   AttachTier? get attachTier => has(Capability.desktopClient)
       ? AttachTier.desktop
       : has(Capability.phoneClient)
       ? AttachTier.phone
+      : has(Capability.deviceHost)
+      ? AttachTier.deviceHost
       : null;
 
   /// Whether a frame of [type] is allowed. Types with no capability (events and
@@ -233,9 +236,19 @@ class CapabilitySet {
   String toString() => 'CapabilitySet(${granted.map((c) => c.wire).join(',')})';
 }
 
-/// What a switched link is served as: a desktop client, or the app on a
-/// phone ([Capability.phoneClient]).
-enum AttachTier { desktop, phone }
+/// What a switched link is served as: a desktop client, the app on a phone
+/// ([Capability.phoneClient]), or another machine's server using this one's
+/// devices ([Capability.deviceHost]) — which may ask `hostDevices.*` and
+/// nothing else.
+enum AttachTier {
+  desktop,
+  phone,
+  deviceHost;
+
+  /// Whether the app runs over a link of this tier: not over a
+  /// [deviceHost] one, which carries a server's device calls only.
+  bool get servesApp => this != deviceHost;
+}
 
 /// Which end is allowed to send a frame type.
 enum FrameOrigin { companion, host, either }

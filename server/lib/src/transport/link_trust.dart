@@ -10,6 +10,7 @@ class LinkTrust {
     required this.sshPrompts,
     required this.transcripts,
   }) : phone = false,
+       deviceHost = false,
        grants = null,
        label = null,
        deviceId = null;
@@ -26,18 +27,21 @@ class LinkTrust {
   /// [sshPrompts] to be asked (and answer) the server's SSH questions,
   /// [transcripts] to read sessions' transcripts (`sessions.transcript`).
   /// A [phone] never holds [admin] or [sshPrompts], whatever it was granted:
-  /// `desktop_client` is the way to those.
+  /// `desktop_client` is the way to those. A [deviceHost] link holds none of
+  /// the three.
   const LinkTrust.remote({
     required bool admin,
     required bool sshPrompts,
-    required this.transcripts,
+    required bool transcripts,
     this.phone = false,
+    this.deviceHost = false,
     this.grants,
     this.label,
     this.deviceId,
   }) : remote = true,
-       admin = admin && !phone,
-       sshPrompts = sshPrompts && !phone;
+       admin = admin && !phone && !deviceHost,
+       sshPrompts = sshPrompts && !phone && !deviceHost,
+       transcripts = transcripts && !deviceHost;
 
   final bool remote;
   final bool admin;
@@ -48,14 +52,19 @@ class LinkTrust {
   /// server's secrets, SSH hosts and agent-account deletes.
   final bool phone;
 
+  /// Another machine's server using this one's devices (`device_host`
+  /// alone): it may say hello and ask `hostDevices.*` data requests, and is
+  /// refused everything else in words (`kDeviceHostRefusal`).
+  final bool deviceHost;
+
   /// A [phone]'s pairing grants, each refused in words when left out (Stage 3
   /// step 3). Ignored for a desktop client, which may do all a desktop does.
   final CapabilitySet? grants;
 
   /// Whether this link holds [capability]: always, unless it is a phone
-  /// whose pairing leaves it out.
+  /// whose pairing leaves it out, or a [deviceHost] link, which holds none.
   bool may(Capability capability) =>
-      !phone || (grants?.has(capability) ?? true);
+      !deviceHost && (!phone || (grants?.has(capability) ?? true));
 
   /// The paired device's name, for a client that names itself nothing.
   final String? label;
@@ -67,6 +76,7 @@ class LinkTrust {
   @override
   String toString() => remote
       ? 'remote(${label ?? '?'}${phone ? ', phone' : ''}'
+            '${deviceHost ? ', device host' : ''}'
             '${admin ? ', admin' : ''}'
             '${sshPrompts ? ', ssh prompts' : ''}'
             '${transcripts ? ', transcripts' : ''})'
