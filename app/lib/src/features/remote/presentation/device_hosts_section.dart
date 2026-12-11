@@ -5,6 +5,7 @@ import 'package:karmashala_data_protocol/karmashala_data_protocol.dart'
 import 'package:karmashala_ui/dialogs.dart';
 import 'package:karmashala_ui/tokens.dart';
 
+import '../../../core/util/failure_words.dart';
 import '../../devices/application/remote_devices.dart';
 import '../../settings/presentation/settings_row.dart';
 import '../../settings/presentation/settings_section.dart';
@@ -47,7 +48,7 @@ class DeviceHostsSection extends ConsumerWidget {
               error is DataRefused
                   ? 'This server cannot use another machine\'s devices: '
                         '${error.message}'
-                  : 'Could not read the device hosts: $error',
+                  : 'Could not read the device hosts: ${describeFailure(error)}',
             )
           else if (peers.isLoading && !peers.hasValue)
             const SettingsNote('Reading the device hosts…'),
@@ -88,7 +89,11 @@ class DeviceHostsSection extends ConsumerWidget {
     } on Object catch (error) {
       if (context.mounted) {
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          SnackBar(content: Text('Could not remove ${peer.name}: $error')),
+          SnackBar(
+            content: Text(
+              'Could not remove ${peer.name}: ${describeFailure(error)}',
+            ),
+          ),
         );
       }
     }
@@ -146,7 +151,8 @@ class _AddDeviceHostDialogState extends ConsumerState<AddDeviceHostDialog> {
     } on DataRefused catch (refusal) {
       if (mounted) setState(() => _error = refusal.message);
     } on Object catch (error) {
-      if (mounted) setState(() => _error = 'Pairing failed: $error');
+      if (mounted)
+        setState(() => _error = 'Pairing failed: ${describeFailure(error)}');
     } finally {
       if (mounted) setState(() => _busy = false);
     }

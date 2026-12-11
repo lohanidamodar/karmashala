@@ -1,6 +1,9 @@
 # Remote devices through a peer Karmashala host
 
-Status: design, 2026-12-11. Nothing here is built. Spike not run yet (it needs
+Status: 2026-12-11 — **P1 built** on branch `session/6e5faf48` (grant `device_host`,
+peer links, merged `list_devices`, forwarded `device_*` calls, Settings →
+Machines → Device hosts, slow-live view). Not yet run against a real Mac;
+the spike below is still the first live check. Earlier note: spike not run (it needs
 the owner's Mac; see §8).
 
 **Goal.** From Karmashala on Windows (the app, agent sessions, MCP tools), use
