@@ -34,6 +34,9 @@ import 'package:karmashala_data_protocol/karmashala_data_protocol.dart'
         AnthropicSignIn,
         AutomationSave,
         DataRefused,
+        HostRunsSyncBegin,
+        HostRunsSyncChunk,
+        HostRunsSyncCommit,
         InboxDismiss,
         kRunOutputStream,
         DecisionAppend,
@@ -171,6 +174,8 @@ import '../devices/server_device_claims.dart';
 import '../devices/peers/device_peer_store.dart';
 import '../devices/peers/device_peers.dart';
 import '../devices/peers/peer_link.dart';
+import '../devices/peers/peer_sync.dart';
+import '../devices/runs/host_mirrors.dart';
 import '../devices/runs/host_runs_work.dart';
 import '../devices/runs/peer_flutter_runs.dart';
 import '../devices/runs/run_streams.dart';
@@ -896,9 +901,12 @@ Future<int> _serve(
     links: () => [
       for (final peer in devicePeers.peers) ?devicePeers.link(peer.id),
     ],
-    // TODO(P3-S): sync: ServerPeerCheckoutSync(...) — until it is set,
-    // every run on a peer is refused "cannot copy a checkout" in words.
+    sync: ServerPeerCheckoutSync.overPeers(
+      devicePeers,
+      log: (message) => errSink.writeln('karmashala_host: $message'),
+    ),
   );
+  final hostMirrors = HostMirrors(dataDirectory: dataDirectory);
   // And the runs this machine hosts for a peer holding `device_runs`, with
   // the flutter_* tools as they run here alone, so nothing chains.
   final hostRuns = ServerHostRunsWork(
@@ -912,8 +920,12 @@ Future<int> _serve(
         configurations: flutter.configurations,
       ),
     ),
-    // TODO(P3-S): sync: HostMirrors(...).handle — until it is set, every
-    // hostRuns.sync* is refused "keeps no mirrors" in words.
+    sync: (request, device) => switch (request) {
+      final HostRunsSyncBegin r => hostMirrors.begin(device, r),
+      final HostRunsSyncChunk r => hostMirrors.chunk(device, r),
+      final HostRunsSyncCommit r => hostMirrors.commit(device, r),
+      _ => throw DataRefused.invalid('${request.kind} is not a sync'),
+    },
   );
   data
     ..flutterWork = flutter
@@ -2782,6 +2794,7 @@ Future<int> _serve(
   deviceClaims.close();
   // The live screens before the peers they relay and the devices they show.
   await deviceScreens.close();
+  await hostMirrors.close();
   await devicePeers.close();
   await devices.close();
   await browser.close();
