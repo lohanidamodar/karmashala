@@ -3,6 +3,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:karmashala_device_pane/pane.dart';
+import 'package:karmashala_data_protocol/karmashala_data_protocol.dart'
+    show splitRemoteDeviceId;
+import '../../devices/presentation/remote_device_view.dart';
 import 'package:karmashala_ui/icons.dart';
 import 'package:karmashala_ui/primitives.dart' show keyboardIsSpokenFor;
 import 'package:karmashala_ui/tokens.dart';

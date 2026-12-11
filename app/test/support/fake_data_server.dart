@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert' show base64Encode;
+import 'dart:io' show ZLibEncoder;
 import 'dart:typed_data';
 
 import 'package:karmashala_automations/karmashala_automations.dart';
@@ -122,6 +124,7 @@ part 'fake_pairings.dart';
 part 'fake_worktrees.dart';
 part 'fake_automations.dart';
 part 'fake_conversations.dart';
+part 'fake_remote_devices.dart';
 part 'fake_agent_work.dart';
 part 'fake_ssh_work.dart';
 part 'fake_git_work.dart';
@@ -370,6 +373,9 @@ class FakeDataServer {
 
   /// The paired devices, keys and push tokens kept as the store keeps them.
   late final deviceRows = FakeDeviceRows._(this);
+
+  /// The machines this server uses devices on, and their devices' answers.
+  final remoteDevices = FakeRemoteDevices._();
 
   /// The conversation index: turns a test seeds, found by plain words.
   final conversations = FakeConversations._();
@@ -894,7 +900,7 @@ class FakeDataServer {
       return DataReply(const DataAck() as R, revision, const []);
     }
     if (request is HostDevicesRequest || request is DevicePeersRequest) {
-      throw const DataRefused.unavailable('no remote devices in this fake');
+      return DataReply(remoteDevices._handle(request) as R, revision, const []);
     }
     if (request case final FlutterWorkRequest<Object?> work) {
       return DataReply(runs._flutter(work) as R, revision, const []);

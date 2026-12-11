@@ -52,7 +52,10 @@ class _DeviceEmptyState extends ConsumerWidget {
     // other empty pane is.
     final icon = failed ? AppIcons.warning : AppIcons.deviceMobile;
     final iconColor = failed ? Theme.of(context).colorScheme.error : null;
-    if (!anything) {
+    // Devices on other machines: the list is grouped by host, this one first.
+    final others = ref.watch(deviceOtherHostsProvider);
+    final grouped = others != null && others.present;
+    if (!anything && !grouped) {
       return PanePlaceholder(
         icon: icon,
         iconColor: iconColor,
@@ -71,6 +74,7 @@ class _DeviceEmptyState extends ConsumerWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (grouped) const DeviceHostHeader(title: 'This computer'),
               // One line, not a hero: the lists under it are the pane.
               PanePlaceholder.inline(
                 icon: icon,
@@ -84,6 +88,7 @@ class _DeviceEmptyState extends ConsumerWidget {
               // Under both lists, because it governs both: inside Emulators,
               // a Mac with Xcode and no Android SDK never saw it.
               const DeviceStartOptions(),
+              if (grouped) others.section(context),
               const SizedBox(height: Insets.md),
             ],
           ),

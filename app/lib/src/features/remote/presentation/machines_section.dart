@@ -12,6 +12,7 @@ import '../../explorer/application/session_list_snapshot.dart';
 import '../../settings/presentation/settings_row.dart';
 import '../../settings/presentation/settings_section.dart';
 import '../application/machines_providers.dart';
+import 'device_hosts_section.dart';
 import 'machine_rename.dart';
 import 'machine_route.dart';
 import 'machine_switch.dart';
@@ -37,7 +38,7 @@ class MachinesSection extends ConsumerWidget {
         ? '`karmashala_host pair --grants desktop`'
         : '`karmashala_host pair`';
     // Board rows: a row per server, then adding one as the list's last row.
-    return SettingsSection(
+    final servers = SettingsSection(
       title: 'MACHINES',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -100,6 +101,13 @@ class MachinesSection extends ConsumerWidget {
             ),
         ],
       ),
+    );
+    // The machines whose devices this server uses: a second list, apart
+    // from the server this window is a client of.
+    if (!hostsServer) return servers;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [servers, const DeviceHostsSection()],
     );
   }
 

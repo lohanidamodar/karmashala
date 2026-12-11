@@ -110,6 +110,13 @@ extension _TerminalPaneRegions on _TerminalPaneStackState {
     // picture: off screen the session is torn down, and coming back resumes
     // it. Keyed by the pane: two previews can share a region.
     if (devicePreviewSerial(paneId) case final serial?) {
+      // Another machine's device: its screen "slow live", taken only while
+      // shown — the same gate pauses it.
+      if (splitRemoteDeviceId(serial) != null) {
+        return showing
+            ? RemoteDeviceView(key: ValueKey(paneId), deviceId: serial)
+            : const SizedBox.shrink();
+      }
       return showing && ref.read(capabilitiesProvider).devicesArea
           ? DevicePane.preview(
               key: ValueKey(paneId),
