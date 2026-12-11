@@ -18,15 +18,21 @@ import 'server_device_claims.dart' show kPeerDeviceHolderPrefix;
 class ServerHostDevicesWork implements HostDevicesWork {
   ServerHostDevicesWork({
     required ServerToolSet tools,
+    ServerToolSet? localTools,
     required this.hostName,
     required this.os,
     required this.version,
     required this.protocol,
     Future<String?> Function()? xcodeVersion,
   }) : _tools = tools,
+       _localTools = localTools ?? tools,
        _readXcode = xcodeVersion ?? readXcodeVersion;
 
   final ServerToolSet _tools;
+
+  /// The tools as they run on this machine alone, never through a peer of
+  /// its own: what a peer is served, so no answer chains across machines.
+  final ServerToolSet _localTools;
   final String hostName;
 
   /// `macos`, `windows` or `linux` ([Platform.operatingSystem]).
@@ -121,7 +127,7 @@ class ServerHostDevicesWork implements HostDevicesWork {
     final Object? result;
     try {
       result =
-          await (_tools.call(
+          await ((device == null ? _tools : _localTools).call(
                 tool,
                 Map<String, dynamic>.of(arguments),
                 device == null ? null : '$kPeerDeviceHolderPrefix$device',

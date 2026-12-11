@@ -241,6 +241,28 @@ void main() {
     expect(local['peers'], hasLength(1));
     expect(local['devices'], hasLength(2));
   });
+
+  test('a peer is served by this machine'
+      's own tools, the app by the '
+      'peer-aware ones', () async {
+    final routed = _Listing({'from': 'peers'});
+    final local = _Listing({'from': 'local'});
+    final split = ServerHostDevicesWork(
+      tools: routed,
+      localTools: local,
+      hostName: 'pc',
+      os: 'windows',
+      version: '1',
+      protocol: 31,
+      xcodeVersion: () async => null,
+    );
+    const tap = HostDeviceCall(
+      tool: 'device_tap',
+      arguments: {'serial': 'emulator-5554', 'x': 1, 'y': 1},
+    );
+    expect(await split.handle(tap, device: 'mac'), {'from': 'local'});
+    expect(await split.handle(tap), {'from': 'peers'});
+  });
 }
 
 class _Listing extends ServerToolSet {

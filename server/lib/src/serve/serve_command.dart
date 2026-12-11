@@ -867,7 +867,8 @@ Future<int> _serve(
     // This machine's devices, for another machine's server paired with
     // `device_host` and for the app here (docs/design/remote-devices.md).
     ..hostDevicesWork = ServerHostDevicesWork(
-      tools: DeviceToolSet(devices),
+      tools: DeviceToolSet(devices, peers: devicePeers),
+      localTools: DeviceToolSet(devices),
       hostName: Platform.localHostname,
       os: Platform.operatingSystem,
       version: kHostVersion,
