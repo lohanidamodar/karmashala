@@ -84,7 +84,9 @@ class PeerLink {
     this.listingFresh = kPeerListingFresh,
     DateTime Function()? now,
     void Function(String message)? log,
+    Duration Function(DataRequest<Object?> request)? requestTimeout,
   }) : _now = now ?? DateTime.now,
+       _requestTimeout = requestTimeout ?? peerRequestTimeout,
        _log = log ?? _silent,
        _state = DevicePeer(
          id: peer.id,
@@ -104,6 +106,9 @@ class PeerLink {
   final Duration listingFresh;
   final DateTime Function() _now;
   final void Function(String message) _log;
+
+  /// How long a request may wait for its answer ([peerRequestTimeout]).
+  final Duration Function(DataRequest<Object?> request) _requestTimeout;
 
   DevicePeer _state;
   PeerSession? _session;
@@ -311,7 +316,7 @@ class PeerLink {
     }
     return _listing$ ??= () async {
       try {
-        final inventory = await _live().send(const HostDevicesList());
+        final inventory = await _answered(_live(), const HostDevicesList());
         _listing = (at: _now(), inventory: inventory);
         _seen(host: inventory.host);
         return inventory;
@@ -324,7 +329,8 @@ class PeerLink {
   /// Runs [tool] there with its own device ids in [arguments], and answers
   /// what its tool answered.
   Future<Object?> call(String tool, Map<String, Object?> arguments) async {
-    final answer = await _live().send(
+    final answer = await _answered(
+      _live(),
       HostDeviceCall(tool: tool, arguments: arguments),
     );
     _seen();
@@ -353,14 +359,34 @@ class PeerLink {
     } on PeerUnavailable catch (error) {
       throw DataRefused.unavailable(error.message);
     }
-    final answer = await session.send(request);
+    final answer = await _answered(session, request);
     _seen();
     return answer;
   }
 
   /// Hands [touches] to its live screen of its own device [deviceId].
   Future<void> touch(String deviceId, List<DeviceTouch> touches) async {
-    await _live().send(HostDeviceTouch(deviceId: deviceId, touches: touches));
+    await _answered(
+      _live(),
+      HostDeviceTouch(deviceId: deviceId, touches: touches),
+    );
+  }
+
+  /// [request]'s answer from [session], or a refusal naming this peer when
+  /// none comes within its timeout ([peerRequestTimeout]): a peer that is connected but
+  /// never answers must not hold a tool call for ever.
+  Future<R> _answered<R>(PeerSession session, DataRequest<R> request) {
+    final limit = _requestTimeout(request);
+    return session
+        .send(request)
+        .timeout(
+          limit,
+          onTimeout: () => throw DataRefused.unavailable(
+            '${peer.name} did not answer ${request.kind} within '
+            '${limit.inSeconds} s; it may be busy or stuck. Try again, or '
+            'check the Karmashala server on that machine.',
+          ),
+        );
   }
 
   /// Stops dialling and closes the link.
@@ -458,3 +484,15 @@ class _DialledPeer implements PeerSession {
 }
 
 void _silent(String _) {}
+
+/// How long a peer is given to answer [request] before the call is refused:
+/// long for what builds, boots or installs, short for what only reads.
+Duration peerRequestTimeout(DataRequest<Object?> request) => switch (request) {
+  HostRunsFlutterRun() => const Duration(minutes: 15),
+  HostRunsSyncCommit() => const Duration(minutes: 5),
+  HostDeviceCall(:final tool)
+      when tool == 'device_boot' || tool == 'device_install_app' =>
+    const Duration(minutes: 10),
+  HostDevicesList() || HostDeviceTouch() => const Duration(seconds: 30),
+  _ => const Duration(minutes: 2),
+};

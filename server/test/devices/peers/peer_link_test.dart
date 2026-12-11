@@ -38,6 +38,43 @@ Future<void> _until(bool Function() done) async {
 
 void main() {
   test(
+    'a peer that never answers is refused in words, not waited on',
+    () async {
+      final session = FakePeerSession((_) => Completer<Object?>().future);
+      final link = PeerLink(
+        peer: _peer,
+        connect: (_, _) async => session,
+        pairing: () async => fakePairing(),
+        redialDelays: _fast,
+        needsUpdateRedial: const Duration(hours: 1),
+        requestTimeout: (_) => const Duration(milliseconds: 50),
+      )..start();
+      addTearDown(link.close);
+      await _until(() => link.isConnected);
+      await expectLater(
+        link.call('device_tap', {'serial': 'emulator-5554'}),
+        throwsA(
+          isA<DataRefused>().having(
+            (e) => e.message,
+            'message',
+            contains('Studio Mac did not answer hostDevices.call'),
+          ),
+        ),
+      );
+      expect(
+        peerRequestTimeout(
+          const HostRunsFlutterRun(project: 'p', deviceId: 'd'),
+        ),
+        const Duration(minutes: 15),
+      );
+      expect(
+        peerRequestTimeout(const HostDevicesList()),
+        const Duration(seconds: 30),
+      );
+    },
+  );
+
+  test(
     'connected: the route is said, and a listing is reused for 5 s',
     () async {
       final session = FakePeerSession(echoPeer(macInventory()), route: 'relay');
