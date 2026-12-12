@@ -55,10 +55,19 @@ class SessionLastActive {
 
 /// The newest of the readings the app holds for one session. Pure, never asking
 /// a clock; [createdAt] is not a reading and is only the tie-break.
+///
+/// [recordedAt] is the agent evidence the server kept on the row
+/// (`Session.lastActiveAt`): the same kind of reading as [agentEvidenceAt],
+/// still there after the session left the server's status watch.
 SessionLastActive newestLastActive({
   DateTime? agentEvidenceAt,
   DateTime? storeModifiedAt,
+  DateTime? recordedAt,
 }) {
+  if (recordedAt != null &&
+      (agentEvidenceAt == null || recordedAt.isAfter(agentEvidenceAt))) {
+    agentEvidenceAt = recordedAt;
+  }
   if (agentEvidenceAt == null && storeModifiedAt == null) {
     return SessionLastActive.unknown;
   }

@@ -2,6 +2,8 @@ import 'package:karmashala_git/github.dart';
 import 'package:karmashala_projects/karmashala_projects.dart'
     show StoredSection;
 import 'package:karmashala_session/delivery.dart';
+import 'package:karmashala_session/resume.dart'
+    show SessionActivityOrder, compareByLastActive;
 import 'package:karmashala_session/session.dart';
 
 /// What a rule may ask about one session — only facts the app has already
@@ -19,6 +21,7 @@ class SectionFacts {
     this.pullRequestState,
     this.checks,
     this.awaitingInput = false,
+    this.lastActive,
   });
 
   /// The workspace row id — what selection, pinning and the DAO all key on.
@@ -53,6 +56,10 @@ class SectionFacts {
   /// list, not the attention inbox, which retires an item once it is looked at.
   final bool awaitingInput;
 
+  /// When the session was last active, and when it was made — what
+  /// [RecentRule] ranks by. Null when nobody read it.
+  final SessionActivityOrder? lastActive;
+
   @override
   String toString() =>
       'SectionFacts($id, ${status?.name ?? 'imported'}, ${branch ?? '?'}, '
@@ -72,7 +79,10 @@ enum SectionRuleKind {
   pullRequestOpen,
   awaitingInput,
   endedInFailure,
-  branchGlob;
+  branchGlob,
+
+  /// The sessions most recently active, running or not. See [RecentRule].
+  recent;
 
   static SectionRuleKind? byName(String? name) {
     for (final kind in values) {
@@ -112,6 +122,7 @@ sealed class SectionRule {
         SectionRuleKind.endedInFailure => const EndedInFailureRule(),
         SectionRuleKind.branchGlob =>
           pattern == null ? null : BranchGlobRule(pattern),
+        SectionRuleKind.recent => const RecentRule(),
         null => null,
       };
 
@@ -193,6 +204,25 @@ class EndedInFailureRule extends SectionRule {
 
   @override
   bool matches(SectionFacts facts) => facts.status == SessionStatus.failed;
+}
+
+/// **The sessions last active, newest first** — running, stopped or done — so
+/// the one to go back to is at the top whichever project it is in (owner,
+/// 2026-12-12: "I want to be able to find and resume recent sessions
+/// first"). A rank, not a test of one session: [assignSections] picks the
+/// [count] newest that no section above has taken. A session nothing has
+/// ever seen active is not recent.
+class RecentRule extends SectionRule {
+  const RecentRule();
+
+  /// How many it holds.
+  static const int count = 8;
+
+  @override
+  SectionRuleKind get kind => SectionRuleKind.recent;
+
+  @override
+  bool matches(SectionFacts facts) => false;
 }
 
 /// A branch matching a glob — `release/*`, `feat/**`, `hotfix-?`. Compiled
@@ -361,12 +391,53 @@ Map<String, List<SectionFacts>> assignSections(
   };
   if (sections.isEmpty) return claimed;
 
+  final recent = sections.indexWhere(
+    (section) => section.rule.kind == SectionRuleKind.recent,
+  );
+  final unclaimed = <SectionFacts>[];
   for (final item in items) {
     final section = claimantFor(sections, item, pinnedIds: pinnedIds);
-    if (section != null) claimed[section.id]!.add(item);
+    // A rule below Recent waits: Recent takes its rows first.
+    if (section != null &&
+        (recent < 0 || _explicitlyIn(section, item, pinnedIds) ||
+            sections.indexOf(section) < recent)) {
+      claimed[section.id]!.add(item);
+    } else {
+      unclaimed.add(item);
+    }
+  }
+  if (recent < 0) return claimed;
+
+  // Recent is a rank over what the sections above it left.
+  final ranked = [
+    for (final item in unclaimed)
+      if (item.lastActive?.lastActive.isKnown ?? false) item,
+  ]..sort((a, b) => compareByLastActive(a.lastActive!, b.lastActive!));
+  final taken = {
+    for (final item in ranked.take(RecentRule.count)) item.id,
+  };
+  claimed[sections[recent].id]!.addAll(ranked.take(RecentRule.count));
+  for (final item in unclaimed) {
+    if (taken.contains(item.id)) continue;
+    for (final section in sections.skip(recent + 1)) {
+      if (section.rule.matches(item)) {
+        claimed[section.id]!.add(item);
+        break;
+      }
+    }
   }
   return claimed;
 }
+
+bool _explicitlyIn(
+  ExplorerSection section,
+  SectionFacts item,
+  Set<String> pinnedIds,
+) => switch (section.rule.kind) {
+  SectionRuleKind.pinned => pinnedIds.contains(item.id),
+  SectionRuleKind.manual => section.members.contains(item.id),
+  _ => false,
+};
 
 /// The one section that takes [item], or null when none does. Split out so the
 /// priority order can be asserted with two sections and one row.

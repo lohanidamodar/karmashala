@@ -12,6 +12,7 @@ import '../../sessions/application/observed_deliveries.dart';
 import '../../notifications/application/notification_providers.dart';
 import 'package:karmashala_notifications/attention.dart';
 import '../../sessions/application/delivery_providers.dart';
+import '../../sessions/application/session_last_active_providers.dart';
 import '../../sessions/application/session_list_prefs.dart';
 import '../../sessions/application/session_providers.dart';
 import '../../sessions/application/session_signals.dart';
@@ -218,6 +219,8 @@ final sectionCandidatesProvider = Provider.autoDispose<List<SectionCandidate>>((
     SessionChangeKind.status,
     SessionChangeKind.placement,
     SessionChangeKind.workspace,
+    // Recent ranks by it.
+    SessionChangeKind.activity,
   });
   final repositories = {
     for (final repository in ref.read(workspaceDataProvider).repositories)
@@ -290,10 +293,17 @@ final explorerSectionFactsProvider = Provider.autoDispose<List<SectionFacts>>((
     for (final attention in ref.watch(sessionAttentionProvider))
       if (attention.kind == AttentionKind.needsInput) attention.session.openId,
   };
+  final lastActiveOf = ref.read(sessionLastActiveProvider);
 
   return List.unmodifiable(<SectionFacts>[
     for (final candidate in candidates)
-      _factsFor(ref, candidate, observed: observed, waiting: waiting),
+      _factsFor(
+        ref,
+        candidate,
+        observed: observed,
+        waiting: waiting,
+        lastActiveOf: lastActiveOf,
+      ),
   ]);
 });
 
@@ -302,6 +312,7 @@ SectionFacts _factsFor(
   SectionCandidate candidate, {
   required Map<String, SessionDelivery> observed,
   required Set<String> waiting,
+  required SessionLastActiveLookup lastActiveOf,
 }) {
   // The strip's own last reading first: it is the only source carrying the
   // pull request *and* the branch together, so there is nothing to reconcile.
@@ -330,6 +341,13 @@ SectionFacts _factsFor(
     pullRequestState: pullRequest?.state,
     checks: pullRequest?.checks.state,
     awaitingInput: waiting.contains(candidate.id),
+    lastActive: (
+      lastActive: lastActiveOf(
+        candidate.id,
+        storeModifiedAt: candidate.imported?.updatedAt,
+      ),
+      createdAt: candidate.native?.createdAt ?? candidate.imported!.createdAt,
+    ),
   );
 }
 

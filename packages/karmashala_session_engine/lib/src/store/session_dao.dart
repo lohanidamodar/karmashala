@@ -175,6 +175,22 @@ class SessionDao implements SessionStatusStore {
     ]);
   }
 
+  /// Records that session [id]'s agent was seen active at [at]
+  /// ([Session.lastActiveAt]). Only ever forward: an older reading — a source
+  /// that lags, a status replayed after a restart — leaves the row alone.
+  /// Whether the row moved.
+  bool recordLastActive(String id, DateTime at) {
+    final current = getById(id);
+    if (current == null) return false;
+    final known = current.lastActiveAt;
+    if (known != null && !at.isAfter(known)) return false;
+    _db.execute('UPDATE sessions SET last_active_at = ? WHERE id = ?;', [
+      isoFromDate(at),
+      id,
+    ]);
+    return true;
+  }
+
   /// Records which pane a session's PTY is in. Separate from [update] because
   /// it is written once, when the pane is created, and never as part of an edit.
   void updatePaneId(String id, String? paneId) {
@@ -580,6 +596,9 @@ class SessionDao implements SessionStatusStore {
       operatorGranted: ((row['operator_granted'] as int?) ?? 0) != 0,
       role: row['role'] as String?,
       asleepAt: row['asleep_at'] == null ? null : dateFromIso(row['asleep_at']),
+      lastActiveAt: row['last_active_at'] == null
+          ? null
+          : dateFromIso(row['last_active_at']),
     );
   }
 }

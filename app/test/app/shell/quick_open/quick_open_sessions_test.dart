@@ -216,6 +216,65 @@ void main() {
     );
   });
 
+  testWidgets('a stopped session is ranked by the time the server kept on its '
+      'row', (tester) async {
+    // Owner, 2026-12-12: "I can't find the session if they were recently
+    // active but archived or stopped after that." Neither has a live status;
+    // the one used an hour ago was created a month ago.
+    for (final (id, title, created, used) in [
+      ('used', 'Match used', const Duration(days: 30), const Duration(hours: 1)),
+      ('fresh', 'Match fresh', const Duration(days: 2), const Duration(days: 2)),
+    ]) {
+      db.server.sessionRows.insert(
+        Session(
+          id: id,
+          repositoryId: 'r1',
+          agentInstallationId: 'a1',
+          title: title,
+          useWorktree: false,
+          status: SessionStatus.cancelled,
+          createdAt: now.subtract(created),
+          lastActiveAt: now.subtract(used),
+        ),
+      );
+    }
+    await open(tester);
+
+    await type(tester, 'Match');
+
+    final rows = listed(tester);
+    expect(rows.indexOf('Match used'), lessThan(rows.indexOf('Match fresh')));
+    expect(find.textContaining('active 1h ago'), findsOneWidget);
+  });
+
+  testWidgets('with nothing typed, recency alone orders the sessions — the '
+      'repository on screen is not a reason to come first', (tester) async {
+    server.repositoryRows.insert(
+      repository(id: 'r2', name: 'site', path: r'C:\src\demo\site'),
+    );
+    for (var i = 0; i < 6; i++) {
+      session('here$i', title: 'Here $i', createdAgo: Duration(days: 10 + i));
+      active('here$i', Duration(days: 5 + i));
+    }
+    db.server.sessionRows.insert(
+      Session(
+        id: 'elsewhere',
+        repositoryId: 'r2',
+        agentInstallationId: 'a1',
+        title: 'Elsewhere',
+        useWorktree: false,
+        status: SessionStatus.running,
+        createdAt: now.subtract(const Duration(days: 40)),
+      ),
+    );
+    active('elsewhere', const Duration(minutes: 5));
+    await open(tester);
+
+    final rows = listed(tester);
+    expect(rows.indexOf('Elsewhere'), isNonNegative);
+    expect(rows.indexOf('Elsewhere'), lessThan(rows.indexOf('Here 0')));
+  });
+
   testWidgets('a session with no reading ranks below every one that has '
       'some', (tester) async {
     session('silent', title: 'Match silent', createdAgo: Duration.zero);

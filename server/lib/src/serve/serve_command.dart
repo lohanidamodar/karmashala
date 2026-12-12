@@ -129,6 +129,7 @@ import '../sessions/interrupted_turns.dart';
 import '../sessions/session_input.dart';
 import '../sessions/delegation_results.dart';
 import '../sessions/session_active_models.dart';
+import '../sessions/session_activity_recorder.dart';
 import '../sessions/session_attach.dart';
 import '../sessions/session_detach.dart';
 import '../sessions/session_queue.dart';
@@ -2097,6 +2098,14 @@ Future<int> _serve(
   // A CLI in a terminal names its model in its record: read again on each
   // status edge of a session this server runs.
   activeModels.readRecord = sessionRecordReadings.activeModel;
+  // When each session was last active, kept on its row so the lists still
+  // order it by that once it has stopped or been archived.
+  final sessionActivity = SessionActivityRecorder(
+    statusChanges: attention.status.statusChanges,
+    removals: attention.status.removals,
+    record: sessionRows.recordLastActive,
+    announce: data.announceSessions,
+  );
   attention.status.statusChanges.listen((entry) {
     final id = entry.openId;
     if (status.holds(id) && !speaksAcp(id)) {
@@ -2778,6 +2787,7 @@ Future<int> _serve(
   await terminals.dispose();
   await ssh.close();
   storeDesk.close();
+  await sessionActivity.close();
   await attention.close();
   await queueEnds.cancel();
   await capacityAnnounce.cancel();

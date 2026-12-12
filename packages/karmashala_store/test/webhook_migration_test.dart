@@ -20,10 +20,10 @@ void main() {
     return raw;
   }
 
-  test('the head is 96', () {
+  test('the head is 97', () {
     final db = AppDatabase.memory();
     addTearDown(db.close);
-    expect(db.schemaVersion, 96);
+    expect(db.schemaVersion, 97);
   });
 
   test('v81 adds the webhook columns and a call log with no body', () {

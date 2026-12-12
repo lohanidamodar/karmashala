@@ -51,7 +51,7 @@ void main() {
     [?sessionId],
   );
 
-  test('the head is 96', () => expect(db.schemaVersion, 96));
+  test('the head is 97', () => expect(db.schemaVersion, 97));
 
   test('v80 creates activity_log with its indexes and no foreign keys', () {
     final columns = db

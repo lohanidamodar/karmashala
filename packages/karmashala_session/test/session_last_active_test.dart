@@ -47,6 +47,17 @@ void main() {
       );
     });
 
+    test('the time kept on the row stands in once the live status is gone, '
+        'and never hides a newer one', () {
+      expect(
+        newestLastActive(recordedAt: t10),
+        SessionLastActive(at: t10, source: LastActiveSource.agent),
+      );
+      expect(newestLastActive(agentEvidenceAt: t11, recordedAt: t9).at, t11);
+      expect(newestLastActive(agentEvidenceAt: t9, recordedAt: t11).at, t11);
+      expect(newestLastActive(storeModifiedAt: t11, recordedAt: t9).at, t11);
+    });
+
     test('one reading on its own is that reading', () {
       expect(newestLastActive(agentEvidenceAt: t10).at, t10);
       expect(

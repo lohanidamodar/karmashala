@@ -9,7 +9,7 @@ void main() {
   setUp(() => db = AppDatabase.memory());
   tearDown(() => db.close());
 
-  test('the head is 96', () => expect(db.schemaVersion, 96));
+  test('the head is 97', () => expect(db.schemaVersion, 97));
 
   test('v90 creates session_visuals, keyed by session and id', () {
     final columns = db

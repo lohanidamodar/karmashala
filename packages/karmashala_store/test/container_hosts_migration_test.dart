@@ -9,7 +9,7 @@ void main() {
   setUp(() => db = AppDatabase.memory());
   tearDown(() => db.close());
 
-  test('the head is 96', () => expect(db.schemaVersion, 96));
+  test('the head is 97', () => expect(db.schemaVersion, 97));
 
   test('v94 adds nullable container columns to ssh_hosts', () {
     final columns = {

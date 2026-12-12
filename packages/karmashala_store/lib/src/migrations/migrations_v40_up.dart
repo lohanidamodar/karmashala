@@ -1443,3 +1443,33 @@ void _migrateToV96(Database db) {
     db.execute('ALTER TABLE sessions ADD COLUMN asleep_at TEXT;');
   }
 }
+
+/// When the server last saw a session's agent active (`sessions.last_active_at`),
+/// kept on the row so the lists' "most recently active" order outlives the
+/// status watch — a stopped or archived session, and a restart. Additive: an
+/// older server leaves it alone.
+///
+/// And the built-in **Recent** section that orders by it, open, just under
+/// Pinned (owner, 2026-12-12: "I want to be able to find and resume recent
+/// sessions first"). An older app skips a section kind it does not know.
+void _migrateToV97(Database db) {
+  final columns = db
+      .select('PRAGMA table_info(sessions);')
+      .map((row) => row['name'] as String);
+  if (!columns.contains('last_active_at')) {
+    db.execute('ALTER TABLE sessions ADD COLUMN last_active_at TEXT;');
+  }
+  final hasRecent = db
+      .select("SELECT 1 FROM explorer_sections WHERE kind = 'recent';")
+      .isNotEmpty;
+  if (hasRecent) return;
+  db.execute(
+    'UPDATE explorer_sections SET position = position + 1 '
+    "WHERE kind != 'pinned';",
+  );
+  db.execute(
+    'INSERT OR IGNORE INTO explorer_sections '
+    '(id, name, kind, pattern, position, collapsed) '
+    "VALUES ('section-recent', 'Recent', 'recent', NULL, 1, 0);",
+  );
+}
