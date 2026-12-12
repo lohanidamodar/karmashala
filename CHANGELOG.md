@@ -17,6 +17,15 @@ installs claim the same version name.
 
 ---
 
+## 1.34.32 — 2026-12-12 (build 99)
+
+- **Recent sessions come first, stopped and archived ones included.** Every session list ordered by the server's live status, which only covers sessions it is watching now, so one used an hour ago and then stopped or archived sorted by the day it was created. The server now keeps when each session was last active on the session itself (schema v97), and the sessions pane, Quick Open and the dashboard order by it. Sessions get that time the next time they are active; one stopped before this release still sorts by its creation date until then.
+- **A Recent section in the sessions pane.** Open under Pinned: the 8 most recently active sessions, from any project, running or stopped. Fold, move or delete it like any section; "New section" offers it again.
+- **Quick Open lists sessions by recency.** With nothing typed, recency alone orders them; being in the repository on screen now only helps a typed search.
+- **Typing never runs dashboard shortcuts.** The message box was switched off while a message sent, and while an agent was asking something, and gave up the keyboard: the next letters went to the dashboard, where S stops a turn and A and D answer an approval. It now keeps the keys — open while sending (what you type then is your next message), read-only while a question holds it.
+- **The Media panel shows Codex conversations' pictures.** Screenshots a Codex tool or script returned are listed, by the tool that took them.
+- **Remote devices (new, not yet tried on a real Mac).** Use another machine's Android emulators, iOS simulators and iPhones through a Karmashala host paired with it (`karmashala_host pair --grants runs`): list them, take screenshots, install, watch the screen live and touch it, and `flutter run` on them from this machine, with the checkout synced over and the VM service tunnelled back. The server README says how to set up a Mac for a Windows PC. Tested end to end between two servers with fake devices only; expect rough edges on real hardware.
+
 ## 1.34.31 — 2026-12-10 (build 98)
 
 - **Jump between your own messages.** A rail of markers down the chat's right edge, one per message you sent, the one in view marked; hover it for the list by first line and time, and click to land that message at the top of the view. Alt+↑ / Alt+↓ step between them from anywhere in the chat, the message box included. On a phone, a button opens the same list as a sheet.
