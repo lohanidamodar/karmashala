@@ -401,7 +401,8 @@ class _MessageComposerState extends State<MessageComposer>
     final keys = HardwareKeyboard.instance;
     if (event.logicalKey == LogicalKeyboardKey.keyV &&
         (keys.isControlPressed || keys.isMetaPressed)) {
-      if (widget.attaches) _pasteImageIfAny();
+      // A shut box still holds the keys (it is read-only, not disabled).
+      if (widget.attaches && widget.enabled) _pasteImageIfAny();
       return KeyEventResult.ignored;
     }
     final isEnter =
@@ -449,12 +450,9 @@ class _MessageComposerState extends State<MessageComposer>
 
     final messenger = ScaffoldMessenger.of(context);
     final touch = _touch;
-    // The box is disabled while it sends, and a disabled field gives up the
-    // keys — on a phone that closes the keyboard, which reads as the session
-    // ending; on a desktop the next message has to be clicked into, and on
-    // the Agent dashboard the board takes the keys. Whoever had them gets
-    // them back, after the frame that enables it again: a disabled field
-    // takes no focus.
+    // The box keeps the keys while it sends (see the field's `readOnly`). If
+    // something still dropped them to a scope meanwhile — not a click
+    // elsewhere, which moved them on purpose — they come back after.
     final hadKeys = touch || _focusNode.hasFocus;
     setState(() {
       _busy = true;
@@ -483,9 +481,13 @@ class _MessageComposerState extends State<MessageComposer>
         setState(() => _busy = false);
         if (hadKeys) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
+            final now = FocusManager.instance.primaryFocus;
+            final dropped = now == null || now is FocusScopeNode;
             // Quietly: by now the person may have switched to another app,
             // and taking the keys would bring this window over it.
-            if (mounted) KeyboardFocusKeeper.requestFocusQuietly(_focusNode);
+            if (mounted && !_focusNode.hasFocus && dropped) {
+              KeyboardFocusKeeper.requestFocusQuietly(_focusNode);
+            }
           });
         }
         // A server file offered while the message was sending waited in its
@@ -530,10 +532,21 @@ class _MessageComposerState extends State<MessageComposer>
           style: theme.textTheme.bodyMedium,
           textScaler: textScaler,
         );
-        final field = TextField(
+        final textField = TextField(
           controller: _input,
           focusNode: _focusNode,
-          enabled: canType,
+          // **Never disabled: shut is read-only.** A disabled field gives the
+          // keys up, and the next letters typed went to whatever was above it
+          // — on the Agent dashboard, its single-letter keys: S stopped a
+          // turn, A and D answered an approval (owner, 2026-12-12). While a
+          // message sends the box stays open: what is typed meanwhile is the
+          // next message, kept by `textLeftAfterSend`.
+          readOnly: !widget.enabled,
+          style: widget.enabled
+              ? theme.textTheme.bodyMedium
+              : theme.textTheme.bodyMedium?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
           // **Three lines at rest, not one.** The glyphs got 19 of the
           // composer's 113 logical pixels. Fewer only when the pane has
           // no room for three. A phone starts at one: its keyboard
@@ -549,7 +562,6 @@ class _MessageComposerState extends State<MessageComposer>
                   onContentInserted: _onKeyboardContent,
                 )
               : null,
-          style: theme.textTheme.bodyMedium,
           decoration: InputDecoration(
             isDense: true,
             // `filled` is on in the app's theme, and with no border it
@@ -584,6 +596,13 @@ class _MessageComposerState extends State<MessageComposer>
               ],
             ),
           ),
+        );
+        // Shut, it keeps the keys but not the taps: a tap on a held box is
+        // the way to what holds it (the footer's "Answer the prompt above
+        // first"), as it was while the field was disabled.
+        final field = IgnorePointer(
+          ignoring: !widget.enabled,
+          child: textField,
         );
         final body = Column(
           crossAxisAlignment: CrossAxisAlignment.start,

@@ -905,9 +905,9 @@ void main() {
         expectStayedPut(c);
       });
 
-      // The box is disabled while a message goes, and a disabled field gives
-      // the keys up; after the send they have to come back to it, while the
-      // card moves on — at work, then waiting.
+      // The box keeps the keys while a message goes and after it, while the
+      // card moves on — at work, then waiting. A box that gave them up even
+      // for the send handed the next message's letters to the board.
       for (final how in ['Enter', 'the send button']) {
         testBoard('after a send by $how the peek keeps the keys in its box, '
             'as the card moves group', (tester) async {
@@ -939,16 +939,19 @@ void main() {
                   .last,
             );
           }
+          bool boxHasKeys() =>
+              tester.widget<EditableText>(box()).focusNode.hasFocus;
           for (var i = 0; i < 3; i++) {
             await tester.pump(const Duration(milliseconds: 50));
+            // Owner, 2026-12-12: typing the next message while one was
+            // still sending ran the board's letter keys — the box had
+            // given the keys up, and the board took them.
+            expect(boxHasKeys(), isTrue, reason: 'while it sends');
           }
           server.hold = null;
           slow.complete();
           await settle(tester);
           expect(starts().single.prompt, 'and the docs');
-
-          bool boxHasKeys() =>
-              tester.widget<EditableText>(box()).focusNode.hasFocus;
           expect(boxHasKeys(), isTrue, reason: 'right after the send');
 
           server.attention.statusOf('paused', AgentActivityStatus.working);

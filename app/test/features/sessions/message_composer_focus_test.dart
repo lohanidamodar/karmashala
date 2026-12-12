@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -52,6 +53,79 @@ void main() {
       isTrue,
       reason: 'a focus change rebuilt the whole composer, text field included',
     );
+  });
+
+  /// Owner, 2026-12-12: "while typing in the message box sometimes dashboard
+  /// shortcuts are triggered". A box shut under the caret — the agent asked
+  /// something, or a send is on its way — gave the keys up, and the next
+  /// letters went to whatever was above it: on the dashboard, its letter keys.
+  group('the box never gives up the keys under the caret', () {
+    Future<(ValueNotifier<bool>, Completer<void>)> typing(
+      WidgetTester tester,
+    ) async {
+      final enabled = ValueNotifier(true);
+      final slow = Completer<void>();
+      addTearDown(enabled.dispose);
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.dark(),
+          home: Scaffold(
+            body: Column(
+              children: [
+                const Expanded(child: SizedBox()),
+                ValueListenableBuilder<bool>(
+                  valueListenable: enabled,
+                  builder: (context, on, _) => MessageComposer(
+                    hintText: 'Message',
+                    enabled: on,
+                    onSend: (_) => slow.future,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.byType(TextField));
+      await tester.pumpAndSettle();
+      return (enabled, slow);
+    }
+
+    bool hasKeys(WidgetTester tester) =>
+        tester.widget<EditableText>(find.byType(EditableText)).focusNode.hasFocus;
+
+    testWidgets('while a message sends, and what is typed then stays for the '
+        'next one', (tester) async {
+      final (_, slow) = await typing(tester);
+      await tester.enterText(find.byType(TextField), 'first');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(hasKeys(tester), isTrue, reason: 'while it sends');
+
+      await tester.enterText(find.byType(TextField), 'firstsecond');
+      slow.complete();
+      await tester.pumpAndSettle();
+      expect(hasKeys(tester), isTrue);
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        'second',
+      );
+    });
+
+    testWidgets('when the box is shut under the caret', (tester) async {
+      final (enabled, _) = await typing(tester);
+      enabled.value = false;
+      await tester.pumpAndSettle();
+      expect(hasKeys(tester), isTrue);
+      // Shut is still shut: nothing typed goes in, and Enter sends nothing.
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).readOnly,
+        isTrue,
+      );
+    });
   });
 
   testWidgets('the whole drawn remove button takes a tap', (tester) async {
