@@ -1,10 +1,9 @@
 import 'dart:io';
 
-import 'package:path/path.dart' as p;
-
 import '../domain/agent_descriptor.dart';
 import '../adapter/directory_conversation_attribution.dart';
 import '../adapter/directory_resume_plan.dart';
+import './antigravity_store.dart';
 import './antigravity_store_reader.dart';
 
 /// How far before a session was launched a conversation may have been written
@@ -140,10 +139,13 @@ class AntigravitySessionAttributor {
 
   Future<DateTime?> _modifiedAt(String storeHome, String id) async {
     try {
-      final stat = await File(
-        p.join(storeHome, 'conversations', '$id.db'),
-      ).stat();
-      return stat.type == FileSystemEntityType.notFound ? null : stat.modified;
+      final paths = const AntigravityStore().recordCandidates(storeHome, id);
+      for (final path in paths) {
+        final stat = await File(path).stat();
+        if (stat.type == FileSystemEntityType.notFound) continue;
+        return stat.type == FileSystemEntityType.file ? stat.modified : null;
+      }
+      return null;
     } on FileSystemException {
       return null;
     }
