@@ -388,7 +388,10 @@ Object? codexFormValue(CodexFormField field, String words) {
       'No' => false,
       _ => null,
     },
-    'number' => num.tryParse(text),
+    'number' => switch (num.tryParse(text)) {
+      final value? when value.isFinite => value,
+      _ => null,
+    },
     'integer' => int.tryParse(text),
     'enum' => [
       for (final (value, label) in field.choices)

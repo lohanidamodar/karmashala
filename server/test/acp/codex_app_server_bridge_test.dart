@@ -1937,6 +1937,40 @@ void main() {
       await runtime.stop();
     });
 
+    test(
+      'a non-finite number cancels the form and leaves Codex connected',
+      () async {
+        late Future<Object?> answered;
+        final codex = eliciting({
+          'mode': 'form',
+          'message': 'Estimate',
+          'requestedSchema': {
+            'type': 'object',
+            'properties': {
+              'hours': {'type': 'number'},
+            },
+          },
+        }, (a) => answered = a);
+        final runtime = runtimeOver(codex);
+        addTearDown(runtime.stop);
+        await runtime.start();
+        for (final input in ['1e999', 'NaN', '-Infinity', '1.5']) {
+          await runtime.send('Estimate');
+          await pump(40);
+          await runtime.answerQuestion(
+            toolUseId: runtime.openQuestion!.toolUseId,
+            answers: [AgentQuestionAnswer.text(input)],
+          );
+          expect(await answered, {
+            'action': input == '1.5' ? 'accept' : 'cancel',
+            'content': input == '1.5' ? {'hours': 1.5} : null,
+            '_meta': null,
+          });
+          await runtime.awaitTurn();
+        }
+      },
+    );
+
     for (final (what, request) in <(String, JsonMap)>[
       (
         'a form with more in it',
