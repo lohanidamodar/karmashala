@@ -27,6 +27,8 @@ class FakeCodexAppServer {
   /// Threads `thread/resume` finds, by id, as `Thread` objects.
   final Map<String, JsonMap> threads;
 
+  String? resumeFailure;
+
   /// Runs each turn once `turn/start` has been answered.
   Future<void> Function(FakeCodexTurn turn)? onTurn;
 
@@ -238,7 +240,9 @@ class FakeCodexAppServer {
       case 'thread/resume':
         final id = params['threadId'];
         final found = threads[id];
-        if (found == null) {
+        if (resumeFailure case final message?) {
+          request.fail(-32600, message);
+        } else if (found == null) {
           request.fail(-32600, 'no rollout found for thread id $id');
         } else {
           request.respond(_threadResult(found));

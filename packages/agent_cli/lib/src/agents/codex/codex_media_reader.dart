@@ -4,9 +4,7 @@ import '../../sessions/tool_activity.dart';
 import '../adapter/agent_media_reader.dart';
 import '../adapter/transcript_media_block.dart';
 
-/// The pictures in one Codex rollout line: a pasted one in a message, a file a
-/// call named, and a screenshot in a call's output (read against real rollouts,
-/// 2026-12-10).
+/// The pictures in one Codex rollout line, including tool outputs.
 class CodexMediaReader implements AgentMediaReader {
   const CodexMediaReader();
 
@@ -20,31 +18,12 @@ class CodexMediaReader implements AgentMediaReader {
     final blocks = <TranscriptMediaBlock>[];
     switch (payload['type']) {
       case 'message':
-        final content = payload['content'];
-        if (content is! List) return const [];
-        for (final part in content) {
-          if (part is! Map) continue;
-          if (part['type'] != 'input_image' && part['type'] != 'image') {
-            continue;
-          }
-          final url = part['image_url'] ?? part['url'];
-          if (url is! String) continue;
-          final data = _dataUri(url);
-          if (data != null) {
-            blocks.add(
-              TranscriptMediaBlock.inline(
-                data.$1,
-                data.$2,
-                TranscriptMediaOrigin.pasted,
-              ),
-            );
-          } else if (looksLikeImagePath(url)) {
-            blocks.add(TranscriptMediaBlock.path(url));
-          }
-        }
+        return _pictures(payload['content'], TranscriptMediaOrigin.pasted);
       case 'function_call':
       case 'custom_tool_call':
+        final id = payload['call_id'];
         final name = payload['name'];
+        if (id is String && name is String) calls.names[id] = name;
         final arguments = payload['arguments'];
         if (arguments is! String) return const [];
         final Object? decoded;
@@ -57,47 +36,45 @@ class CodexMediaReader implements AgentMediaReader {
           name is String ? name : 'tool',
           decoded,
         ).imagePath;
-        // Opened here, answered by a `*_output` line: its result is named by
-        // this call's tool, and left out when the call named the file.
-        final id = payload['call_id'];
-        if (id is String && name is String) {
-          calls.names[id] = name;
-          if (path != null) calls.pathed.add(id);
-        }
         if (path != null) {
+          if (id is String) calls.pathed.add(id);
           blocks.add(
             TranscriptMediaBlock.path(path, tool: name is String ? name : null),
           );
         }
-      // A tool's answer: a screenshot a script or a browser took is an
-      // `input_image` in its output list, as a data URI.
       case 'function_call_output':
       case 'custom_tool_call_output':
         final id = payload['call_id'];
         final tool = id is String ? calls.names.remove(id) : null;
         if (id is String && calls.pathed.remove(id)) return const [];
-        final output = payload['output'];
-        if (output is! List) return const [];
-        for (final part in output) {
-          if (part is! Map) continue;
-          if (part['type'] != 'input_image' && part['type'] != 'image') {
-            continue;
-          }
-          final url = part['image_url'] ?? part['url'];
-          if (url is! String) continue;
-          if (_dataUri(url) case (final type, final data)) {
-            blocks.add(
-              TranscriptMediaBlock.inline(
-                type,
-                data,
-                TranscriptMediaOrigin.captured,
-                tool: tool,
-              ),
-            );
-          } else if (looksLikeImagePath(url)) {
-            blocks.add(TranscriptMediaBlock.path(url, tool: tool));
-          }
-        }
+        return _pictures(
+          payload['output'],
+          TranscriptMediaOrigin.captured,
+          tool: tool,
+        );
+    }
+    return blocks;
+  }
+
+  static List<TranscriptMediaBlock> _pictures(
+    Object? content,
+    TranscriptMediaOrigin origin, {
+    String? tool,
+  }) {
+    if (content is! List) return const [];
+    final blocks = <TranscriptMediaBlock>[];
+    for (final part in content) {
+      if (part is! Map ||
+          (part['type'] != 'input_image' && part['type'] != 'image')) {
+        continue;
+      }
+      final url = part['image_url'] ?? part['url'];
+      if (url is! String) continue;
+      if (_dataUri(url) case (final type, final data)) {
+        blocks.add(TranscriptMediaBlock.inline(type, data, origin, tool: tool));
+      } else if (looksLikeImagePath(url)) {
+        blocks.add(TranscriptMediaBlock.path(url, tool: tool));
+      }
     }
     return blocks;
   }

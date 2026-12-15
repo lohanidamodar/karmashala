@@ -23,12 +23,17 @@ Future<SessionRecordLookup> lookUpSessionRecord(
   required Future<String?> Function(String agentId, String conversationId)
   locate,
   AgentRegistry? registry,
+  bool forMedia = false,
 }) async {
+  String agentForRecord(String id) => forMedia
+      ? (registry ?? AgentRegistry.builtIn).mediaRecordAgentOf(id)
+      : id;
+
   final importedRow = imported.getById(sessionId);
   if (importedRow != null) {
     return (
       path: importedRow.filePath,
-      agentId: importedRow.cli,
+      agentId: agentForRecord(importedRow.cli),
       absence: null,
     );
   }
@@ -39,8 +44,9 @@ Future<SessionRecordLookup> lookUpSessionRecord(
   );
   final row = sessions.getById(sessionId);
   if (row == null) return none;
-  final agentId = installation(row.agentInstallationId)?.agentId;
-  if (agentId == null) return none;
+  final agent = installation(row.agentInstallationId)?.agentId;
+  if (agent == null) return none;
+  final agentId = agentForRecord(agent);
   if (registry != null) {
     final adapter = registry.adapterFor(agentId);
     if (adapter?.descriptor.store == null || adapter?.store == null) {

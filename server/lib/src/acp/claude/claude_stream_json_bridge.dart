@@ -94,7 +94,8 @@ final class ClaudeStreamJsonBridge implements AcpTransport {
   Completer<String>? _turn;
   var _cancelling = false;
   String? _streamId;
-  final _streamed = <String>{};
+  final _streamedText = <String>{};
+  final _streamedThinking = <String>{};
   JsonMap? _lastUsage;
   JsonMap? _rateLimit;
   final _tools = <String, _Tool>{};
@@ -483,7 +484,8 @@ final class ClaudeStreamJsonBridge implements AcpTransport {
     _turn = null;
     _cancelling = false;
     _streamId = null;
-    _streamed.clear();
+    _streamedText.clear();
+    _streamedThinking.clear();
     _lastUsage = null;
     _reported = null;
     _autoCompactAt = null;
@@ -1139,11 +1141,15 @@ final class ClaudeStreamJsonBridge implements AcpTransport {
         final id = _streamId;
         switch (delta['type']) {
           case 'text_delta':
-            if (id != null) _streamed.add(id);
-            _chunk('agent_message_chunk', delta['text'], id);
+            final text = delta['text'];
+            if (text is! String || text.isEmpty) return;
+            if (id != null) _streamedText.add(id);
+            _chunk('agent_message_chunk', text, id);
           case 'thinking_delta':
-            if (id != null) _streamed.add(id);
-            _chunk('agent_thought_chunk', delta['thinking'], id);
+            final thinking = delta['thinking'];
+            if (thinking is! String || thinking.isEmpty) return;
+            if (id != null) _streamedThinking.add(id);
+            _chunk('agent_thought_chunk', thinking, id);
         }
     }
   }
@@ -1164,17 +1170,16 @@ final class ClaudeStreamJsonBridge implements AcpTransport {
       if (usage != null) _lastUsage = usage;
     }
     if (parent == null) _reportModel(message['model'] as String?);
-    final streamed = id != null && _streamed.contains(id);
     for (final block in jsonObjects(message['content'])) {
       switch (block['type']) {
         case 'text':
           if (parent != null) {
             _subagentSaid(parent, block['text']);
-          } else if (!streamed) {
+          } else if (!_streamedText.contains(id)) {
             _chunk('agent_message_chunk', block['text'], id);
           }
         case 'thinking':
-          if (parent == null && !streamed) {
+          if (parent == null && !_streamedThinking.contains(id)) {
             _chunk('agent_thought_chunk', block['thinking'], id);
           }
         // Never streamed: it has no delta, only encrypted data.
@@ -1194,8 +1199,9 @@ final class ClaudeStreamJsonBridge implements AcpTransport {
     if (id is! String || name is! String) return;
     final input = jsonObject(block['input']) ?? const {};
     if (ClaudeTools.planTools.contains(name)) {
+      if (parent != null) return;
       _planCalls[id] = (name, input);
-      if (name == 'TodoWrite' && parent == null) _todos(input);
+      if (name == 'TodoWrite') _todos(input);
       return;
     }
     final tool = _tools[id] = _Tool(name, input, parent);
@@ -1452,7 +1458,7 @@ final class ClaudeStreamJsonBridge implements AcpTransport {
     // the next update's.
     switch (message['subtype']) {
       case 'task_started':
-        tool.background = message['is_backgrounded'] != false;
+        tool.background = message['is_backgrounded'] == true;
         _update({
           'sessionUpdate': 'tool_call_update',
           'toolCallId': id,

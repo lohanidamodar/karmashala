@@ -371,9 +371,8 @@ class SessionMediaStore {
     return (length ~/ 4) * 3 - padding;
   }
 
-  /// Bumped to 2 for [SessionMediaItem.pasteId]: an older manifest has no ids,
-  /// so a version change forces the one rescan that makes them clickable.
-  static const _manifestVersion = 2;
+  /// Rescan older manifests that skipped images in Codex tool outputs.
+  static const _manifestVersion = 3;
 
   /// How many outstanding tool calls carry between passes; a call and its
   /// result can straddle an append, and unanswered ids age out.

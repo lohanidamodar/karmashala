@@ -1293,6 +1293,23 @@ void main() {
     await codex.die(0);
   });
 
+  for (final message in [
+    'Model not found',
+    'Working directory does not exist',
+    'Method not found: thread/resume',
+  ]) {
+    test('resume preserves the thread when Codex reports "$message"', () async {
+      final codex = FakeCodexAppServer()..resumeFailure = message;
+      final runtime = runtimeOver(codex, resumeSessionId: 'thr-old');
+      addTearDown(runtime.stop);
+      await expectLater(
+        runtime.start(),
+        throwsA(predicate((e) => e.toString().contains(message))),
+      );
+      expect(codex.callsTo('thread/start'), isEmpty);
+    });
+  }
+
   test('a session the old adapter started, which Codex does not hold, goes '
       'on as a fresh thread and says so', () async {
     final codex = FakeCodexAppServer();
@@ -1706,6 +1723,41 @@ void main() {
     await runtime.stop();
   });
 
+  test('repeated question text keeps each answer with its Codex ID', () async {
+    late Future<Object?> answered;
+    final codex = asking([
+      for (final id in ['frontend', 'backend'])
+        {
+          ...question(id, 'Which region?', ['east', 'west']),
+          'header': id,
+        },
+    ], (a) => answered = a);
+    final runtime = runtimeOver(codex);
+    addTearDown(runtime.stop);
+    await runtime.start();
+    await runtime.send('Deploy both');
+    await pump(40);
+    final result = await runtime.answerQuestion(
+      toolUseId: runtime.openQuestion!.toolUseId,
+      answers: const [
+        AgentQuestionAnswer.option(0),
+        AgentQuestionAnswer.option(1),
+      ],
+    );
+    expect(await answered, {
+      'answers': {
+        'frontend': {
+          'answers': ['east'],
+        },
+        'backend': {
+          'answers': ['west'],
+        },
+      },
+    });
+    expect(result.answered, 'east; west');
+    await runtime.awaitTurn();
+  });
+
   test('a non-blocking question says Codex carries on, and closes when '
       'Codex resolves it itself', () async {
     late Future<Object?> answered;
@@ -1944,6 +1996,40 @@ void main() {
       await runtime.awaitTurn();
       await runtime.stop();
     });
+
+    test(
+      'a non-finite number cancels the form and leaves Codex connected',
+      () async {
+        late Future<Object?> answered;
+        final codex = eliciting({
+          'mode': 'form',
+          'message': 'Estimate',
+          'requestedSchema': {
+            'type': 'object',
+            'properties': {
+              'hours': {'type': 'number'},
+            },
+          },
+        }, (a) => answered = a);
+        final runtime = runtimeOver(codex);
+        addTearDown(runtime.stop);
+        await runtime.start();
+        for (final input in ['1e999', 'NaN', '-Infinity', '1.5']) {
+          await runtime.send('Estimate');
+          await pump(40);
+          await runtime.answerQuestion(
+            toolUseId: runtime.openQuestion!.toolUseId,
+            answers: [AgentQuestionAnswer.text(input)],
+          );
+          expect(await answered, {
+            'action': input == '1.5' ? 'accept' : 'cancel',
+            'content': input == '1.5' ? {'hours': 1.5} : null,
+            '_meta': null,
+          });
+          await runtime.awaitTurn();
+        }
+      },
+    );
 
     for (final (what, request) in <(String, JsonMap)>[
       (

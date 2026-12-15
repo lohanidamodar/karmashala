@@ -568,6 +568,9 @@ class _TranscriptParse {
   String? pendingThinking;
   // The model Codex's latest turn_context set; Claude names one per reply.
   String? turnModel;
+  // Only the very next record can answer an Antigravity call, even if
+  // intervening records produce no visible row.
+  ({int? step})? antigravityCall;
   _CodexCalls codex = _CodexCalls();
   ClaudeCodeTaskLedger taskPlan = ClaudeCodeTaskLedger();
   // Claude Code's queue, oldest first: every entry it enqueued, with the row
@@ -589,6 +592,7 @@ class _TranscriptParse {
     ..runs = runs.copy()
     ..pendingCompaction = pendingCompaction
     ..pendingThinking = pendingThinking
+    ..antigravityCall = antigravityCall
     ..turnModel = turnModel;
 
   void add(String line) {
@@ -597,9 +601,13 @@ class _TranscriptParse {
     try {
       decoded = jsonDecode(line);
     } on FormatException {
+      antigravityCall = null;
       return;
     }
-    if (decoded is! Map<String, dynamic>) return;
+    if (decoded is! Map<String, dynamic>) {
+      antigravityCall = null;
+      return;
+    }
     // Before the reasoning and the compaction are spent: a queued message is
     // not the row either was waiting for.
     if (dialect == TranscriptDialect.claudeJsonl &&
@@ -704,7 +712,23 @@ class _TranscriptParse {
     if (dialect == TranscriptDialect.codexRollout) {
       _parseCodexLine(decoded, messages, pending, codex, at, injected);
     } else if (dialect == TranscriptDialect.antigravityJsonl) {
-      _parseAntigravityLine(decoded, messages, at);
+      final previous = antigravityCall;
+      antigravityCall = null;
+      final step = decoded['step_index'];
+      final before = messages.length;
+      _parseAntigravityLine(
+        decoded,
+        messages,
+        at,
+        followsCall:
+            previous != null &&
+            (previous.step == null ||
+                step == null ||
+                step == previous.step! + 1),
+      );
+      if (messages.length > before && messages.last.tool != null) {
+        antigravityCall = (step: step is int ? step : null);
+      }
     } else {
       pendingCompaction = _compactionBoundaryOf(decoded) ?? pendingCompaction;
       final before = messages.length;
@@ -915,8 +939,9 @@ Future<void> _attachSubagents(
 void _parseAntigravityLine(
   Map<String, dynamic> json,
   List<TranscriptMessage> out,
-  DateTime? at,
-) {
+  DateTime? at, {
+  required bool followsCall,
+}) {
   final content = json['content'];
   switch (json['type']) {
     case 'USER_INPUT':
@@ -965,9 +990,8 @@ void _parseAntigravityLine(
       }
     case 'GENERIC':
       if (content is! String || content.trim().isEmpty) return;
-      final last = out.isEmpty ? null : out.last;
-      if (last?.tool != null && last!.tool!.output == null) {
-        _attachAntigravityResult(out, content);
+      if (followsCall) {
+        _attachAntigravityResult(out, content, at);
         return;
       }
       _add(out, 'tool', content, at);
@@ -1032,7 +1056,11 @@ String? _antigravityArg(Object? args, String key) {
 ///
 /// By position, and only ever the last row — see [_parseAntigravityLine] for
 /// the counts that make that the file's own rule rather than a guess.
-void _attachAntigravityResult(List<TranscriptMessage> out, String output) {
+void _attachAntigravityResult(
+  List<TranscriptMessage> out,
+  String output,
+  DateTime? at,
+) {
   final index = out.length - 1;
   final row = out[index];
   final (bounded, truncated) = boundedToolOutput(output.trimRight());
@@ -1043,6 +1071,7 @@ void _attachAntigravityResult(List<TranscriptMessage> out, String output) {
       output: bounded.isEmpty ? null : bounded,
       outputTruncated: truncated,
       isError: false,
+      endedAt: at,
     ),
     at: row.at,
     // Carried through: 2,261 of the 2,310 calls here are answered by the very

@@ -109,7 +109,8 @@ class DirectoryAttribution {
       final paneOutput = _paneOutput(candidate.session, conversations);
       // The store records the directory, not the process: two candidates in
       // one directory are a coin toss — unless the pane stated its own id.
-      if (candidate.sharesDirectory && paneOutput.isEmpty) {
+      if (candidate.sharesDirectory &&
+          descriptor.launch.sessionIdAnnouncement.idIn(paneOutput) == null) {
         _refusals[candidate.session.id] =
             'More than one session with no ${descriptor.displayName} '
             'conversation id is running in ${candidate.directory.path}, and '

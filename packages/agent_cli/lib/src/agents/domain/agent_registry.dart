@@ -127,6 +127,23 @@ class AgentRegistry {
         : id;
   }
 
+  /// A chat form can use its paired form's media reader for a shared store.
+  String mediaRecordAgentOf(String id) {
+    final own = adapterFor(id);
+    final home = own?.descriptor.store;
+    final pairedId = own?.descriptor.chatFormOf;
+    if (own?.media != null || home == null || pairedId == null) return id;
+
+    final paired = adapterFor(pairedId);
+    final pairedHome = paired?.descriptor.store;
+    if (paired?.media != null &&
+        pairedHome?.homeDirectoryName == home.homeDirectoryName &&
+        pairedHome?.homeVariable == home.homeVariable) {
+      return pairedId;
+    }
+    return id;
+  }
+
   /// [installation]'s agent installed as [form] on the same machine, among
   /// [installations]; null when that form is not installed there.
   AgentInstallation? inForm(
