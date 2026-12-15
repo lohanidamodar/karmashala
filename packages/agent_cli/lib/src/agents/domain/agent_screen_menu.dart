@@ -182,6 +182,14 @@ AgentScreenMenu? readScreenMenu(List<String> rows, AgentMenuSupport support) {
   for (var i = rows.length - 1; i >= 0; i--) {
     final menu = _menuAt(rows, i, support);
     if (menu != null) return menu;
+    if (support.numbered) {
+      // Codex uses its highlight glyph for the composer too. An older
+      // numbered list above the active marker belongs to the transcript.
+      final row = rows[i].trim();
+      if (support.markers.any((m) => row == m || row.startsWith('$m '))) {
+        return null;
+      }
+    }
   }
   return null;
 }

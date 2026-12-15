@@ -159,6 +159,46 @@ void main() {
       (await tools.call(tool, arguments, caller)!) as Map<String, Object?>;
 
   group('session_send', () {
+    test('Codex can receive a chat message with an old numbered list above '
+        'its composer', () async {
+      database.execute(
+        "UPDATE agent_installations SET agent_kind = ? WHERE id = 'a1';",
+        [AgentIds.codex],
+      );
+      final agent = await runAgent('codex-tui');
+      agent.emit(
+        utf8.encode(
+          '\x1b[2J\x1b[H'
+          '\u203a 1. Review the tests\r\n'
+          '  2. Send a summary\r\n\r\n'
+          '\u203a Ask Codex to do anything\r\n\r\n'
+          '  GPT-6.1 Terra medium\r\n',
+        ),
+      );
+      await pumpEventQueue();
+      status.tick();
+      expect(status.statusOf('s1')?.report.hasOpenPrompt, isFalse);
+      final input = SessionInput(
+        prompts: prompts,
+        typist: SessionToolSet.typistOver(
+          prompts,
+          poll: const Duration(milliseconds: 2),
+          typedPatience: const Duration(milliseconds: 20),
+          sendPatience: const Duration(milliseconds: 20),
+        ),
+      );
+
+      final result =
+          await input.handle(
+                const SessionSend(sessionId: 's1', text: 'Continue the review'),
+                null,
+              )
+              as SessionSent;
+
+      expect(result.sent, isTrue);
+      expect(typedInto(agent), contains('Continue the review'));
+    });
+
     test('types into the session the host runs, under the sender\'s name, '
         'and records the relay', () async {
       final agent = await runAgent('claude-code-tui');
