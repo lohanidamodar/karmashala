@@ -101,7 +101,12 @@ class NativeSessionRow extends ConsumerWidget {
     // The one definition every session list orders by. Never the time of our
     // last poll: ageing a poll makes a week-old transcript look live.
     final now = ref.read(clockProvider).nowUtc();
-    final lastActive = newestLastActive(agentEvidenceAt: whereabouts.lastSeen);
+    // With the time the server kept on the row, or a stopped session shows its
+    // birthday while it is ordered by its last use.
+    final lastActive = newestLastActive(
+      agentEvidenceAt: whereabouts.lastSeen,
+      recordedAt: session.lastActiveAt,
+    );
     // The corner still dates a session we hold no reading for, from the one
     // fact we own — and the tooltip says which of the two it is looking at.
     final since = lastActive.at ?? session.createdAt;

@@ -275,8 +275,11 @@ void main() {
     expect(rows.indexOf('Elsewhere'), lessThan(rows.indexOf('Here 0')));
   });
 
-  testWidgets('a session with no reading ranks below every one that has '
-      'some', (tester) async {
+  testWidgets('a session with no reading is placed by its creation', (
+    tester,
+  ) async {
+    // Owner, 2026-12-15: a session made today sinking under one idle for two
+    // months is a list that reads as unsorted.
     session('silent', title: 'Match silent', createdAgo: Duration.zero);
     session(
       'ancient',
@@ -290,8 +293,8 @@ void main() {
 
     final rows = listed(tester);
     expect(
-      rows.indexOf('Match ancient'),
-      lessThan(rows.indexOf('Match silent')),
+      rows.indexOf('Match silent'),
+      lessThan(rows.indexOf('Match ancient')),
     );
   });
 

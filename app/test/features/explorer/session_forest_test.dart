@@ -179,16 +179,14 @@ void main() {
       expect([for (final node in nodes) node.session.id], ['busy', 'stale']);
     });
 
-    test('a row we hold no reading for sorts below every row we do', () {
+    test('a row we hold no reading for is placed by its creation', () {
+      // Owner, 2026-12-15: its creation is the age its row shows, so sinking
+      // it under older rows made the list read as unsorted.
       final nodes = forest(
         [at('unknown', minutes: 100), at('ancient', minutes: 0)],
         activeAt: {'ancient': testTime},
       );
-      expect(
-        [for (final node in nodes) node.session.id],
-        ['ancient', 'unknown'],
-        reason: 'unknown is not "idle since the epoch", it is unspoken for',
-      );
+      expect([for (final node in nodes) node.session.id], ['unknown', 'ancient']);
     });
 
     test('with no readings at all the order is what it always was', () {

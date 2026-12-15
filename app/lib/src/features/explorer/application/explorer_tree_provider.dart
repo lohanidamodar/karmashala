@@ -329,10 +329,7 @@ List<ExplorerNode> _sessionNodes(
         >[
           for (final node in forest)
             (
-              order: (
-                lastActive: lastActiveOf(node.session.id),
-                createdAt: node.session.createdAt,
-              ),
+              order: _newestInLineage(node, lastActiveOf),
               pinned: pinnedIds.contains(node.session.id),
               live: _hasLivePane(ref, node.session),
               rows: _lineageNodes(
@@ -378,6 +375,26 @@ List<ExplorerNode> _sessionNodes(
           return compareByLastActive(a.order, b.order);
         });
   return [for (final entry in entries) ...entry.rows];
+}
+
+/// A lineage is as recent as its most recent member: a parent quiet for days
+/// whose round ran five minutes ago is recent work, and the round is drawn
+/// under it, not on its own.
+SessionActivityOrder _newestInLineage(
+  SessionNode node,
+  SessionLastActiveLookup lastActiveOf,
+) {
+  SessionActivityOrder? newest;
+  for (final member in node.flattened) {
+    final order = (
+      lastActive: lastActiveOf(member.session.id),
+      createdAt: member.session.createdAt,
+    );
+    if (newest == null || compareByLastActive(order, newest) < 0) {
+      newest = order;
+    }
+  }
+  return newest!;
 }
 
 /// Whether a pane of ours runs [session] now. A session with no pane here

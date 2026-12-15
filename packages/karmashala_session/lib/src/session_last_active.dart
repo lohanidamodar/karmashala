@@ -103,13 +103,14 @@ typedef SessionActivityOrder = ({
   DateTime createdAt,
 });
 
-/// **Most recently active first**, `createdAt` breaking ties. Unknown sorts
-/// last, not oldest: no reading is not "idle since the epoch".
+/// **Most recently active first**, `createdAt` breaking ties. A session with no
+/// reading is placed by its creation — the one time it was surely active, and
+/// the age its row shows. Sinking it under every known row put a session made
+/// yesterday below one idle for a month, in a list that reads as unsorted
+/// (owner, 2026-12-15).
 int compareByLastActive(SessionActivityOrder a, SessionActivityOrder b) {
-  final aAt = a.lastActive.at;
-  final bAt = b.lastActive.at;
-  if (aAt == null && bAt != null) return 1;
-  if (aAt != null && bAt == null) return -1;
-  if (aAt != null && bAt != null && aAt != bAt) return bAt.compareTo(aAt);
+  final aAt = a.lastActive.at ?? a.createdAt;
+  final bAt = b.lastActive.at ?? b.createdAt;
+  if (aAt != bAt) return bAt.compareTo(aAt);
   return b.createdAt.compareTo(a.createdAt);
 }
