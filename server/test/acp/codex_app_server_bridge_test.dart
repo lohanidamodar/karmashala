@@ -1268,6 +1268,23 @@ void main() {
     await codex.die(0);
   });
 
+  for (final message in [
+    'Model not found',
+    'Working directory does not exist',
+    'Method not found: thread/resume',
+  ]) {
+    test('resume preserves the thread when Codex reports "$message"', () async {
+      final codex = FakeCodexAppServer()..resumeFailure = message;
+      final runtime = runtimeOver(codex, resumeSessionId: 'thr-old');
+      addTearDown(runtime.stop);
+      await expectLater(
+        runtime.start(),
+        throwsA(predicate((e) => e.toString().contains(message))),
+      );
+      expect(codex.callsTo('thread/start'), isEmpty);
+    });
+  }
+
   test('a session the old adapter started, which Codex does not hold, goes '
       'on as a fresh thread and says so', () async {
     final codex = FakeCodexAppServer();

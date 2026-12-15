@@ -337,8 +337,9 @@ final class CodexAppServerBridge implements AcpTransport {
         ),
       );
     } on AcpRpcError catch (error) {
+      // A missing model or directory must not replace the saved conversation.
       if (RegExp(
-        'no rollout|not found|does not exist',
+        r'\b(no rollout found for thread|thread (not found|does not exist))\b',
         caseSensitive: false,
       ).hasMatch(error.message)) {
         throw AcpRpcError(
