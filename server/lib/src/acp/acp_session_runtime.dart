@@ -930,7 +930,7 @@ class AcpSessionRuntime implements ScreenSession {
         '${answers.length} answers were given',
       );
     }
-    final said = <String, String>{};
+    final said = <String>[];
     for (final (i, answer) in answers.indexed) {
       final q = asked[i];
       final text = answer.text?.trim();
@@ -944,10 +944,9 @@ class AcpSessionRuntime implements ScreenSession {
             '${q.options.length} options and its own-words row',
           );
         }
-        said[q.question] = joinedChoices([
-          for (final c in chosen) q.options[c].label,
-          text,
-        ]);
+        said.add(
+          joinedChoices([for (final c in chosen) q.options[c].label, text]),
+        );
         continue;
       }
       if (text != null) {
@@ -961,7 +960,7 @@ class AcpSessionRuntime implements ScreenSession {
             '"${q.question}" was answered with nothing',
           );
         }
-        said[q.question] = text;
+        said.add(text);
         continue;
       }
       final chosen = answer.chosen;
@@ -973,9 +972,7 @@ class AcpSessionRuntime implements ScreenSession {
           '${q.options.length} options',
         );
       }
-      said[q.question] = joinedChoices([
-        for (final c in chosen) q.options[c].label,
-      ]);
+      said.add(joinedChoices([for (final c in chosen) q.options[c].label]));
     }
     final send = pending.options.where((o) => o.kind.allows).firstOrNull;
     if (send == null) {
@@ -983,11 +980,16 @@ class AcpSessionRuntime implements ScreenSession {
         '$agentName offered no way to answer "${pending.title}"',
       );
     }
+    // Claude keys answers by question text. Codex can repeat that text.
+    final byText = {for (final (i, q) in asked.indexed) q.question: said[i]};
     pending.completer.complete(
       PermissionOutcome.selected(
         send.optionId,
         meta: {
-          'karmashala': {'answers': said},
+          'karmashala': {
+            'answers': byText,
+            if (byText.length != said.length) 'orderedAnswers': said,
+          },
         },
       ),
     );
@@ -995,7 +997,7 @@ class AcpSessionRuntime implements ScreenSession {
       _publish(AgentActivityStatus.working, evidence: [pending.title]);
     }
     return AcpPermissionAnswer(
-      answered: said.values.join('; '),
+      answered: said.join('; '),
       effect: 'Answered "${pending.title}".',
       granted: true,
       toolTitle: pending.title,

@@ -1698,6 +1698,41 @@ void main() {
     await runtime.stop();
   });
 
+  test('repeated question text keeps each answer with its Codex ID', () async {
+    late Future<Object?> answered;
+    final codex = asking([
+      for (final id in ['frontend', 'backend'])
+        {
+          ...question(id, 'Which region?', ['east', 'west']),
+          'header': id,
+        },
+    ], (a) => answered = a);
+    final runtime = runtimeOver(codex);
+    addTearDown(runtime.stop);
+    await runtime.start();
+    await runtime.send('Deploy both');
+    await pump(40);
+    final result = await runtime.answerQuestion(
+      toolUseId: runtime.openQuestion!.toolUseId,
+      answers: const [
+        AgentQuestionAnswer.option(0),
+        AgentQuestionAnswer.option(1),
+      ],
+    );
+    expect(await answered, {
+      'answers': {
+        'frontend': {
+          'answers': ['east'],
+        },
+        'backend': {
+          'answers': ['west'],
+        },
+      },
+    });
+    expect(result.answered, 'east; west');
+    await runtime.awaitTurn();
+  });
+
   test('a non-blocking question says Codex carries on, and closes when '
       'Codex resolves it itself', () async {
     late Future<Object?> answered;
