@@ -570,6 +570,62 @@ void main() {
       }
     });
 
+    group('Claude composer after a permission prompt', () {
+      const box = ['─────────────────', '❯', '─────────────────'];
+      const footer = '  ⏵⏵ auto mode on · 1 shell · ↓ to manage';
+
+      setUp(() {
+        keeper.track('row-1', agentId: claude.id);
+        hook('Notification', {
+          'notification_type': 'permission_prompt',
+          'message': 'Claude needs your permission to use Bash',
+        });
+        clock.now = clock.now.add(const Duration(seconds: 3));
+      });
+
+      for (final hint in [
+        footer,
+        '  ? for shortcuts',
+        '  ⏵⏵ accept edits on',
+        '  ⏸ plan mode on',
+      ]) {
+        test('the returned input box clears a stale ask with $hint', () {
+          keeper.screen('row-1', [
+            ' Do you want to proceed?',
+            ' ❯ 1. Yes',
+            '   2. No',
+            ' Esc to cancel',
+            ...box,
+            '  ⚠ Transcript saving is off',
+            hint,
+          ]);
+          final report = keeper.statusOf('row-1')!.report;
+          expect(report.hasOpenPrompt, isFalse);
+          expect(report.status, AgentActivityStatus.idle);
+        });
+      }
+
+      test('a quoted mode or a new menu below the box keeps the ask', () {
+        keeper.screen('row-1', [footer]);
+        expect(keeper.statusOf('row-1')!.report.hasOpenPrompt, isTrue);
+        hook('Stop');
+        clock.now = clock.now.add(const Duration(seconds: 3));
+        keeper.screen('row-1', [
+          ...box,
+          footer,
+          ' Do you want to proceed?',
+          ' ❯ 1. Yes',
+          '   2. No',
+          ' Esc to cancel',
+        ]);
+        expect(keeper.statusOf('row-1')!.report.hasOpenPrompt, isTrue);
+        expect(
+          keeper.statusOf('row-1')!.report.source,
+          AgentStatusSource.terminalGrid,
+        );
+      });
+    });
+
     test('an approval the screen no longer draws is closed, though no hook '
         'said so', () {
       keeper.track('row-1', agentId: claude.id);

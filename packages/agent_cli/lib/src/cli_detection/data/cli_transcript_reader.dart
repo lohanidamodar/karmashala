@@ -918,9 +918,7 @@ Future<void> _attachSubagents(
 /// 2,266 `GENERIC` records have no call above them at all, and those become a
 /// row of their own rather than being attached to whatever happened to be last.
 ///
-/// **`SYSTEM`-sourced records render nothing**, the same rule `_parseClaudeLine`
-/// applies to its own `type: system` lines: they are session-level records
-/// rather than turns.
+/// Of the system records, only a run's error is visible.
 ///
 /// **`thinking` is filled, and it rides on the first row the record produces.**
 /// 435 of the same 4,846 lines carry the field, every one a `PLANNER_RESPONSE`
@@ -946,6 +944,8 @@ void _parseAntigravityLine(
   switch (json['type']) {
     case 'USER_INPUT':
       _add(out, 'user', _cleanAntigravityUserInput(content), at);
+    case 'ERROR_MESSAGE':
+      _add(out, 'error', content, at);
     case 'PLANNER_RESPONSE':
       // Held across the rows this record makes and spent on the first of them.
       var thinking = _antigravityThinking(json['thinking']);
@@ -965,9 +965,14 @@ void _parseAntigravityLine(
         // reading as the bare tool name; `toolSummary` is the CLI's own words
         // and is on all 2,310 calls in the store here.
         final plan = agentPlanForToolCall(name, args);
+        final path = name == 'view_file'
+            ? _antigravityArg(args, 'AbsolutePath')
+            : null;
         final activity = ToolActivity(
           name: name,
-          subject: plan?.headline ?? _antigravityArg(args, 'toolSummary'),
+          subject:
+              plan?.headline ?? _antigravityArg(args, 'toolSummary') ?? path,
+          imagePath: path != null && looksLikeImagePath(path) ? path : null,
           plan: plan,
         );
         out.add(

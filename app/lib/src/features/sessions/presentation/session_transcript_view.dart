@@ -173,6 +173,8 @@ class _SessionTranscriptViewState extends ConsumerState<SessionTranscriptView>
         _TranscriptTurnActions,
         _TranscriptFooter,
         _TranscriptPlaces {
+  final _asks = ChatAsks();
+
   /// The most of the conversation's height the recap may take.
   static const _recapShare = 0.3;
 
@@ -321,6 +323,7 @@ class _SessionTranscriptViewState extends ConsumerState<SessionTranscriptView>
       final tell = _holding;
       Future.microtask(() => tell.mark(id, holding: false));
     }
+    _asks.dispose();
     _composer.dispose();
     unawaited(_dropped.close());
     _filesQueued.dispose();
@@ -355,7 +358,7 @@ class _SessionTranscriptViewState extends ConsumerState<SessionTranscriptView>
   @override
   void _showAsk() {
     _toLatest.value++;
-    ref.read(chatAskRevealsProvider.notifier).request(widget.sessionId);
+    _asks.reveal(widget.sessionId);
   }
 
   void _onFilesDropped(List<String> paths) {
@@ -682,7 +685,10 @@ class _SessionTranscriptViewState extends ConsumerState<SessionTranscriptView>
             child: TranscriptInlineImages(
               place: _placeImage,
               onOpen: _openImage,
-              child: ChatTargetMenuScope(menu: _targetMenu, child: body),
+              child: ChatAskScope(
+                notifier: _asks,
+                child: ChatTargetMenuScope(menu: _targetMenu, child: body),
+              ),
             ),
           ),
         ),

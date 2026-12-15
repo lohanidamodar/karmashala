@@ -110,6 +110,14 @@ void main() {
 
   AgentStatusReport report() => status.statusOf('s1')!.report;
 
+  test('refreshing terminal status leaves the ACP observation alone', () async {
+    await open(FakeAcpProcess(FakeAcpAgent()));
+    final before = status.statusOf('s1');
+    expect(before?.report.source, AgentStatusSource.protocol);
+
+    expect(status.refreshTerminalStatus('s1'), same(before));
+  });
+
   test('the runtime\'s word is the session\'s status, published as protocol, '
       'and the daemon holds the session without a screen', () async {
     final process = FakeAcpProcess(

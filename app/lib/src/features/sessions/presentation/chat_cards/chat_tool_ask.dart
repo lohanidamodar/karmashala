@@ -13,49 +13,46 @@ import '../approval_request_card.dart';
 import '../chat_transcript.dart' show ToolRowStandIn;
 import 'plan_approval_card.dart';
 
-/// Sessions whose open ask the chat is drawing under its call right now. The
-/// dock steps aside for them, so one set of answers is on screen.
-final chatInlineAsksProvider = NotifierProvider<ChatInlineAsks, Set<String>>(
-  ChatInlineAsks.new,
-);
+/// Only a card in this transcript can take the place of its dock.
+class ChatAskScope extends InheritedNotifier<ChatAsks> {
+  const ChatAskScope({
+    required super.notifier,
+    required super.child,
+    super.key,
+  });
 
-class ChatInlineAsks extends Notifier<Set<String>> {
-  @override
-  Set<String> build() => const {};
+  static ChatAsks? of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<ChatAskScope>()?.notifier;
 
-  // Both are told a microtask late, when the scope may already be gone.
-  void shown(String sessionId) {
-    if (ref.mounted && !state.contains(sessionId)) {
-      state = {...state, sessionId};
-    }
-  }
-
-  void gone(String sessionId) {
-    if (ref.mounted && state.contains(sessionId)) {
-      state = {...state}..remove(sessionId);
-    }
-  }
+  static bool inline(BuildContext context, String sessionId) =>
+      of(context)?._cards.containsValue(sessionId) ?? false;
 }
 
-/// Sessions whose open ask was asked to be shown ("Answer the prompt above
-/// first" tapped): the card under the call scrolls itself into view, then
-/// takes the request.
-final chatAskRevealsProvider = NotifierProvider<ChatAskReveals, Set<String>>(
-  ChatAskReveals.new,
-);
+class ChatAsks extends ChangeNotifier {
+  final _cards = <Object, String>{};
+  String? _reveal;
+  bool _disposed = false;
 
-class ChatAskReveals extends Notifier<Set<String>> {
-  @override
-  Set<String> build() => const {};
+  // Rows mount and unmount during build. Keep each until its own removal.
+  void _track(Object row, String? sessionId) => scheduleMicrotask(() {
+    if (_disposed || _cards[row] == sessionId) return;
+    if (sessionId == null) {
+      _cards.remove(row);
+    } else {
+      _cards[row] = sessionId;
+    }
+    notifyListeners();
+  });
 
-  void request(String sessionId) {
-    if (!state.contains(sessionId)) state = {...state, sessionId};
+  void reveal(String sessionId) {
+    _reveal = sessionId;
+    notifyListeners();
   }
 
-  void taken(String sessionId) {
-    if (ref.mounted && state.contains(sessionId)) {
-      state = {...state}..remove(sessionId);
-    }
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
   }
 }
 
@@ -90,34 +87,20 @@ class ChatToolAsk extends ConsumerStatefulWidget {
 }
 
 class _ChatToolAskState extends ConsumerState<ChatToolAsk> {
-  late final ChatInlineAsks _asks;
-  bool _shown = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _asks = ref.read(chatInlineAsksProvider.notifier);
-  }
+  ChatAsks? _asks;
+  String? _shown;
 
   @override
   void dispose() {
-    if (_shown) _tell(false);
+    _asks?._track(this, null);
     super.dispose();
-  }
-
-  /// Told after the frame: a provider may not change while the tree builds.
-  void _tell(bool shown) {
-    _shown = shown;
-    final sessionId = widget.sessionId;
-    scheduleMicrotask(
-      () => shown ? _asks.shown(sessionId) : _asks.gone(sessionId),
-    );
   }
 
   /// Scrolls this card wholly into view once laid out, and takes the request.
   void _reveal() => WidgetsBinding.instance.addPostFrameCallback((_) {
     if (!mounted) return;
-    ref.read(chatAskRevealsProvider.notifier).taken(widget.sessionId);
+    if (_asks?._reveal != widget.sessionId) return;
+    _asks?._reveal = null;
     // The far edge first, then the near one: the answers, then its top.
     for (final policy in const [
       ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
@@ -171,13 +154,18 @@ class _ChatToolAskState extends ConsumerState<ChatToolAsk> {
                   ).select((q) => q.value?.toolUseId),
                 ) ==
                 widget.toolUseId;
-    if (asking != _shown) _tell(asking);
+    final asks = asking ? ChatAskScope.of(context) : null;
+    final shown = asking ? widget.sessionId : null;
+    if (_asks != asks || _shown != shown) {
+      _asks?._track(this, null);
+      _asks = asks;
+      _shown = shown;
+      asks?._track(this, shown);
+    }
     // An open question says all its row would, so it stands in for the row.
     _standIn(asking && !approval);
     if (!asking) return const SizedBox.shrink();
-    if (ref.watch(
-      chatAskRevealsProvider.select((s) => s.contains(widget.sessionId)),
-    )) {
+    if (asks?._reveal == widget.sessionId) {
       _reveal();
     }
     // A plan prompt, when the agent's descriptor says this ask is one.

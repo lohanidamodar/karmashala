@@ -38,7 +38,7 @@ import '../application/session_status_providers.dart';
 import 'prompt_cards/checklist_prompt_card.dart';
 import 'prompt_cards/menu_prompt_card.dart';
 import 'prompt_cards/question_prompt_card.dart';
-import 'chat_cards/chat_tool_ask.dart' show ChatToolAsk, chatInlineAsksProvider;
+import 'chat_cards/chat_tool_ask.dart' show ChatAskScope, ChatToolAsk;
 import 'approval_refusal_text.dart';
 import 'chat_transcript.dart' show ChatViewportRoom;
 
@@ -122,11 +122,7 @@ class ApprovalRequestCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    if (docked &&
-        !inline &&
-        ref.watch(
-          chatInlineAsksProvider.select((s) => s.contains(sessionId)),
-        )) {
+    if (docked && !inline && ChatAskScope.inline(context, sessionId)) {
       return const SizedBox.shrink();
     }
     final report = ref
