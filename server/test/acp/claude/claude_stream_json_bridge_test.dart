@@ -743,6 +743,7 @@ void main() {
               'tool_use_id': 'ag',
               'description': 'List files',
               'subagent_type': 'Explore',
+              'is_backgrounded': true,
             });
             c.toolResult('ag', 'Async agent launched successfully.');
             c.toolUse(
@@ -2493,6 +2494,8 @@ void main() {
 
       expect(host.statuses.last.status, AgentActivityStatus.idle);
       expect(host.statuses.last.inFlight, isEmpty);
+      expect(tools().single['status'], 'completed');
+      expect(tools().single['rawOutput'], 'Found it.');
       await rt.stop();
     });
 

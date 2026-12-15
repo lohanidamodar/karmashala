@@ -1452,7 +1452,7 @@ final class ClaudeStreamJsonBridge implements AcpTransport {
     // the next update's.
     switch (message['subtype']) {
       case 'task_started':
-        tool.background = message['is_backgrounded'] != false;
+        tool.background = message['is_backgrounded'] == true;
         _update({
           'sessionUpdate': 'tool_call_update',
           'toolCallId': id,
