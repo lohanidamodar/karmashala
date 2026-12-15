@@ -39,6 +39,23 @@ void main() {
     expect(row.tool?.endedAt, DateTime.utc(2026, 9, 9, 10, 0, 3));
   });
 
+  test('a run error is visible without exposing injected context', () async {
+    final rows = await read([
+      {'source': 'SYSTEM', 'type': 'SYSTEM_MESSAGE', 'content': 'metadata'},
+      {
+        'type': 'ERROR_MESSAGE',
+        'source': 'SYSTEM',
+        'created_at': '2026-09-09T10:00:03Z',
+        'content': '  Invocation limit reached  ',
+      },
+      {'type': 'ERROR_MESSAGE', 'content': '  '},
+      {'type': 'ERROR_MESSAGE', 'content': 42},
+    ]);
+    expect(rows.single.role, 'error');
+    expect(rows.single.text, 'Invocation limit reached');
+    expect(rows.single.at, DateTime.utc(2026, 9, 9, 10, 0, 3));
+  });
+
   test('a hidden step breaks the positional result match', () async {
     final rows = await read([
       call,
