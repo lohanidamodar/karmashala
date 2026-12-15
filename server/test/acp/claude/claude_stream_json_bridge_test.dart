@@ -444,6 +444,38 @@ void main() {
   });
 
   group('a turn', () {
+    for (final thinking in [true, false]) {
+      test('a streamed ${thinking ? 'thought' : 'reply'} keeps the other '
+          'block from the final message', () async {
+        final machine = FakeClaudeMachine(
+          turns: [
+            (c, user) async {
+              c.init();
+              c.streamText('msg1', [
+                thinking ? 'Considering.' : 'Hello.',
+              ], thinking: thinking);
+              c.streamText('msg1', [''], thinking: !thinking);
+              c.assistant('msg1', [
+                {'type': 'thinking', 'thinking': 'Considering.'},
+                {'type': 'text', 'text': 'Hello.'},
+              ]);
+              c.result();
+            },
+          ],
+        );
+        final rt = runtime(machine);
+        await rt.start();
+        await rt.send('Say hello');
+        await rt.awaitTurn();
+        final agent = rows().singleWhere(
+          (r) => r.role == SessionMessageRole.agent,
+        );
+        expect(agent.text, 'Hello.');
+        expect(agent.thinking, 'Considering.');
+        await rt.stop();
+      });
+    }
+
     test('streamed text and thinking become one agent row, the full message '
         'is not written twice, and the result ends the turn with its usage '
         'and cost', () async {
