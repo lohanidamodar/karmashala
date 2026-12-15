@@ -67,6 +67,7 @@ class AgentMenuSupport {
     this.promptGap,
     this.promptHeadings = const [],
     this.ruledInputBox = false,
+    this.inputBoxHints = const [],
   });
 
   /// **The agent draws its own input as a marker row between two rules**
@@ -77,6 +78,21 @@ class AgentMenuSupport {
   /// after it (2026-11-18). A menu drawn under the box — a startup offer —
   /// is still read.
   final bool ruledInputBox;
+
+  /// Idle hints too common to trust without the agent's input box.
+  final List<String> inputBoxHints;
+
+  String? inputBoxHint(List<String> rows) {
+    if (!ruledInputBox || inputBoxHints.isEmpty) return null;
+    final below = _belowInputBox(rows, markers);
+    if (below == null) return null;
+    for (final row in rows.skip(below).take(2)) {
+      for (final hint in inputBoxHints) {
+        if (row.contains(hint)) return hint;
+      }
+    }
+    return null;
+  }
 
   /// The rows that open a prompt, as regular expressions over a row's words
   /// (case-insensitive): read up to one, the prompt ends there — nothing
