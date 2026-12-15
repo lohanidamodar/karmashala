@@ -656,7 +656,7 @@ class SessionToolSet extends ServerToolSet {
         'open_session resumes it.',
       );
     }
-    final report = prompts.status.statusOf(sessionId)?.report;
+    final report = prompts.status.refreshTerminalStatus(sessionId)?.report;
     if (report?.hasOpenQuestion ?? false) {
       throw StateError(
         'That session is asking a multiple-choice question, so this would '

@@ -151,6 +151,16 @@ void main() {
   String typedInto(FakePtyHandle agent) =>
       [for (final write in agent.writes) utf8.decode(write)].join();
 
+  SessionInput chatInput() => SessionInput(
+    prompts: prompts,
+    typist: SessionToolSet.typistOver(
+      prompts,
+      poll: const Duration(milliseconds: 2),
+      typedPatience: const Duration(milliseconds: 20),
+      sendPatience: const Duration(milliseconds: 20),
+    ),
+  );
+
   Future<Map<String, Object?>> call(
     String tool,
     Map<String, Object?> arguments, {
@@ -178,18 +188,8 @@ void main() {
       await pumpEventQueue();
       status.tick();
       expect(status.statusOf('s1')?.report.hasOpenPrompt, isFalse);
-      final input = SessionInput(
-        prompts: prompts,
-        typist: SessionToolSet.typistOver(
-          prompts,
-          poll: const Duration(milliseconds: 2),
-          typedPatience: const Duration(milliseconds: 20),
-          sendPatience: const Duration(milliseconds: 20),
-        ),
-      );
-
       final result =
-          await input.handle(
+          await chatInput().handle(
                 const SessionSend(sessionId: 's1', text: 'Continue the review'),
                 null,
               )
@@ -198,6 +198,73 @@ void main() {
       expect(result.sent, isTrue);
       expect(typedInto(agent), contains('Continue the review'));
     });
+
+    test(
+      'chat sends re-read an approval that closed between status ticks',
+      () async {
+        final agent = await runAgent('claude-code-permission-modal');
+        expect(status.statusOf('s1')?.report.hasOpenPrompt, isTrue);
+        agent.emit(
+          utf8.encode(
+            '\x1b[2J\x1b[H'
+            '\u2500\u2500\u2500\r\n'
+            '\u276f\r\n'
+            '\u2500\u2500\u2500\r\n'
+            '  \u23f8 manual mode on \u00b7 ? for shortcuts\r\n',
+          ),
+        );
+        await pumpEventQueue();
+
+        final result =
+            await chatInput().handle(
+                  const SessionSend(
+                    sessionId: 's1',
+                    text: 'Continue the review',
+                  ),
+                  null,
+                )
+                as SessionSent;
+
+        expect(result.sent, isTrue);
+        expect(typedInto(agent), contains('Continue the review'));
+        expect(status.statusOf('s1')?.report.hasOpenPrompt, isFalse);
+      },
+    );
+
+    test(
+      'chat sends publish an approval that opened between status ticks',
+      () async {
+        final agent = await runAgent('claude-code-tui');
+        expect(status.statusOf('s1')?.report.hasOpenPrompt, isFalse);
+        agent.emit([
+          ...utf8.encode('\x1b[2J\x1b[H'),
+          ...fixture('claude-code-permission-modal'),
+        ]);
+        await pumpEventQueue();
+
+        final published = <AgentStatusReport>[];
+        final subscription = status.changes.listen((change) {
+          if (change.sessionId == 's1') published.add(change.report);
+        });
+        addTearDown(subscription.cancel);
+        await expectLater(
+          chatInput().handle(
+            const SessionSend(sessionId: 's1', text: 'Hi'),
+            null,
+          ),
+          throwsA(
+            isA<DataRefused>().having(
+              (refusal) => refusal.code,
+              'code',
+              DataRefusalCode.conflict,
+            ),
+          ),
+        );
+        expect(agent.writes, isEmpty);
+        expect(status.statusOf('s1')?.report.hasOpenPrompt, isTrue);
+        expect(published.single.waiting, AgentWaitKind.approval);
+      },
+    );
 
     test('types into the session the host runs, under the sender\'s name, '
         'and records the relay', () async {

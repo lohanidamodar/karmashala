@@ -72,6 +72,18 @@ class DaemonAgentStatus {
   /// What the agent in the row [sessionId] is doing, while this host holds it.
   HostedAgentStatus? statusOf(String sessionId) => keeper.statusOf(sessionId);
 
+  /// Reads and publishes the current PTY status before a guarded input write.
+  HostedAgentStatus? refreshTerminalStatus(String sessionId) {
+    final screen = liveScreenOf(sessionId);
+    if (screen != null &&
+        screen is! AcpProcess &&
+        _rowOf(screen.id) == sessionId) {
+      final tail = screen.tailText(keeper.scanLinesFor(sessionId));
+      _announce(keeper.screen(sessionId, tail));
+    }
+    return statusOf(sessionId);
+  }
+
   /// Every status kept, as a watcher that has just arrived is sent them.
   List<Map<String, Object?>> snapshot() => [
     for (final status in keeper.snapshot()) status.toJson(),
