@@ -658,7 +658,9 @@ class AcpSessionRuntime implements ScreenSession {
     final client = _client;
     final agent = _agentSessionId;
     if (client == null || agent == null || !working) return false;
+    final hadAsk = hasOpenPermission;
     _resolvePending(const PermissionOutcome.cancelled());
+    if (hadAsk) _publish(AgentActivityStatus.working, inFlight: _agentInFlight);
     client.cancel(agent);
     final turn = _turn;
     final givenUp = _turnGivenUp;
@@ -889,9 +891,7 @@ class AcpSessionRuntime implements ScreenSession {
       throw const SessionPromptRefusal(kPromptChangedRefusal, stale: true);
     }
     pending.completer.complete(PermissionOutcome.selected(option.optionId));
-    if (!_drop(pending)) {
-      _publish(AgentActivityStatus.working, evidence: [pending.title]);
-    }
+    _drop(pending);
     return AcpPermissionAnswer(
       answered: option.name,
       effect:
@@ -993,9 +993,7 @@ class AcpSessionRuntime implements ScreenSession {
         },
       ),
     );
-    if (!_drop(pending)) {
-      _publish(AgentActivityStatus.working, evidence: [pending.title]);
-    }
+    _drop(pending);
     return AcpPermissionAnswer(
       answered: said.join('; '),
       effect: 'Answered "${pending.title}".',
@@ -1105,6 +1103,8 @@ class AcpSessionRuntime implements ScreenSession {
     if (_turn != null) return;
     _turnSince = started ? (was ? _turnSince : _now()) : null;
     if (!started && was) _writer.turnEnded();
+    // A change in background work does not answer or withdraw a request.
+    if (hasOpenPermission) return;
     _publish(
       started ? AgentActivityStatus.working : AgentActivityStatus.idle,
       detail: _agentTurnDetail,
@@ -1194,14 +1194,7 @@ class AcpSessionRuntime implements ScreenSession {
           .firstOrNull;
       if (pending != null) {
         pending.completer.complete(const PermissionOutcome.cancelled());
-        if (!_drop(pending)) {
-          _publish(
-            _turn != null || _agentWorking
-                ? AgentActivityStatus.working
-                : AgentActivityStatus.idle,
-            evidence: [pending.title],
-          );
-        }
+        _drop(pending);
       }
       return;
     }
@@ -1733,15 +1726,18 @@ class AcpSessionRuntime implements ScreenSession {
     );
   }
 
-  /// Takes [pending] off the line; true when another is still open, and
-  /// then published as the ask should [pending] have been the one shown.
-  bool _drop(_PendingPermission pending) {
+  /// Replace a closed card with the next ask or the current turn status.
+  void _drop(_PendingPermission pending) {
     final shown = identical(_pending, pending);
     _pendings.remove(pending);
+    if (!shown) return;
     final next = _pending;
-    if (next == null) return false;
-    if (shown) _publishAsk(next);
-    return true;
+    if (next != null) return _publishAsk(next);
+    _publish(
+      working ? AgentActivityStatus.working : AgentActivityStatus.idle,
+      evidence: [pending.title],
+      inFlight: _agentInFlight,
+    );
   }
 
   /// What a Karmashala bridge says of why it asks about [call]
@@ -1799,9 +1795,7 @@ class AcpSessionRuntime implements ScreenSession {
         .firstOrNull;
     if (pending == null) return;
     pending.completer.complete(const PermissionOutcome.cancelled());
-    if (!_drop(pending)) {
-      _publish(AgentActivityStatus.working, evidence: [pending.title]);
-    }
+    _drop(pending);
   }
 
   PermissionOption? _optionFor(
