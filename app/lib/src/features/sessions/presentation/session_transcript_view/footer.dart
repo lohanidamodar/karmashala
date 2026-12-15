@@ -275,7 +275,7 @@ mixin _TranscriptFooter on ConsumerState<SessionTranscriptView> {
                     box.maxHeight *
                     (widget.footerLead == null &&
                             !widget.bot &&
-                            ref.watch(chatAskShownProvider(widget.sessionId))
+                            chatAskShown(context, ref, widget.sessionId)
                         ? _composerShareAsked
                         : _composerShare),
               ),
