@@ -76,7 +76,7 @@ class DaemonAgentStatus {
   HostedAgentStatus? refreshTerminalStatus(String sessionId) {
     final screen = liveScreenOf(sessionId);
     if (screen != null &&
-        screen is! AcpProcess &&
+        screen is! AcpSessionRuntime &&
         _rowOf(screen.id) == sessionId) {
       final tail = screen.tailText(keeper.scanLinesFor(sessionId));
       _announce(keeper.screen(sessionId, tail));
