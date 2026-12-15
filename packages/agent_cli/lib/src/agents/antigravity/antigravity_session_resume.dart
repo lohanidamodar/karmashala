@@ -29,7 +29,7 @@ const Duration kAntigravityAttributionSlack = Duration(seconds: 10);
 ///
 /// 1. **What the CLI said.** `agy` prints `agy --conversation=<id>` as it
 ///    exits. A line the agent printed in our own pane is not an inference about
-///    which conversation it was, so it wins outright and needs no guards.
+///    which conversation it was. It wins unless another row holds the id.
 /// 2. **What the store recorded for the directory.**
 ///    `cache/last_conversations.json` maps each directory to the conversation
 ///    last used there. A directory is a much narrower claim than recency alone
@@ -76,6 +76,12 @@ class AntigravitySessionAttributor {
   }) async {
     final announced = descriptor.launch.sessionIdAnnouncement.idIn(paneOutput);
     if (announced != null) {
+      if (conversationIdsHeldByOtherSessions.contains(announced)) {
+        return DirectoryConversationAttribution.none(
+          'The conversation Antigravity announced already belongs to another '
+          'session here.',
+        );
+      }
       return DirectoryConversationAttribution.learned(
         announced,
         DirectoryConversationSource.announcement,

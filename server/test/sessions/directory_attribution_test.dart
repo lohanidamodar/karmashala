@@ -155,6 +155,39 @@ void main() {
       expect(attribution.reasonFor('s1'), contains('More than one session'));
     });
 
+    test('only a real announcement disambiguates two busy panes', () async {
+      writeConversation(conversation, age: const Duration(seconds: 5));
+      writeLastConversations({repoPath: conversation});
+      insert(id: 's1', paneId: 'p1');
+      insert(id: 's2', paneId: 'p2');
+      final tails = {
+        'p1': ['Working...'],
+        'p2': ['? for shortcuts'],
+      };
+      final attribution = subject(tails: tails);
+      expect(await attribution.attribute(), 0);
+      tails['p2'] = ['agy --conversation=$conversation'];
+      expect(await attribution.attribute(), 1);
+      expect(world.row('s1')!.externalSessionId, isNull);
+      expect(world.row('s2')!.externalSessionId, conversation);
+    });
+
+    test('a repeated announcement cannot give two panes one id', () async {
+      insert(id: 's1', paneId: 'p1');
+      insert(id: 's2', paneId: 'p2');
+      final attribution = subject(
+        tails: {
+          'p1': ['agy --conversation=$conversation'],
+          'p2': ['agy --conversation=$conversation'],
+        },
+      );
+      expect(await attribution.attribute(), 1);
+      expect(await attribution.attribute(), 0);
+      expect(world.row('s1')!.externalSessionId, conversation);
+      expect(world.row('s2')!.externalSessionId, isNull);
+      expect(attribution.reasonFor('s2'), contains('another session'));
+    });
+
     test('stores that cannot be located change nothing', () async {
       insert();
       final attribution = DirectoryAttribution(
