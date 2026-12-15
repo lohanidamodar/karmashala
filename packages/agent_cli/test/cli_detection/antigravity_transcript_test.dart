@@ -69,6 +69,55 @@ void main() {
     expect(rows.last.text, 'a.txt');
   });
 
+  test('view_file keeps the decoded image path after the result', () async {
+    const path = r'C:\workspace\draft 1.PNG';
+    final rows = await read([
+      {
+        ...call,
+        'tool_calls': [
+          {
+            'name': 'view_file',
+            'args': {
+              'AbsolutePath': jsonEncode(path),
+              'toolSummary': '"Review the draft"',
+            },
+          },
+        ],
+      },
+      result,
+    ]);
+    expect(rows.single.tool?.imagePath, path);
+    expect(rows.single.tool?.subject, 'Review the draft');
+  });
+
+  test('only a view_file image path supplies a preview', () async {
+    final rows = await read([
+      {
+        ...call,
+        'tool_calls': [
+          {
+            'name': 'view_file',
+            'args': {'AbsolutePath': '/tmp/plain.txt'},
+          },
+          {
+            'name': 'run_command',
+            'args': {'AbsolutePath': '/tmp/picture.png'},
+          },
+          {
+            'name': 'view_file',
+            'args': {'AbsolutePath': '/tmp/picture.webp'},
+          },
+        ],
+      },
+    ]);
+    expect(rows.map((r) => r.tool?.imagePath), [
+      null,
+      null,
+      '/tmp/picture.webp',
+    ]);
+    expect(rows.first.tool?.subject, '/tmp/plain.txt');
+  });
+
   test('a missing step leaves the result on its own', () async {
     final rows = await read([
       call,

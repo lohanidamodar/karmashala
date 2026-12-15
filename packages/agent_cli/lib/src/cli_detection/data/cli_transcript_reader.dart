@@ -965,9 +965,14 @@ void _parseAntigravityLine(
         // reading as the bare tool name; `toolSummary` is the CLI's own words
         // and is on all 2,310 calls in the store here.
         final plan = agentPlanForToolCall(name, args);
+        final path = name == 'view_file'
+            ? _antigravityArg(args, 'AbsolutePath')
+            : null;
         final activity = ToolActivity(
           name: name,
-          subject: plan?.headline ?? _antigravityArg(args, 'toolSummary'),
+          subject:
+              plan?.headline ?? _antigravityArg(args, 'toolSummary') ?? path,
+          imagePath: path != null && looksLikeImagePath(path) ? path : null,
           plan: plan,
         );
         out.add(
