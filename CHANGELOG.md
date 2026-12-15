@@ -17,6 +17,18 @@ installs claim the same version name.
 
 ---
 
+## 1.34.33 — 2026-12-15 (build 100)
+
+- **A project's sessions read most recently used first.** In the Projects panel, each row's age is now the time it is ordered by: a stopped session no longer shows the day it was created while sorted by its last use. A session nothing was observed of is placed by its creation instead of under every other row, and a parent ranks by its most recent sub-session. Quick Open and the Recent section use the same order.
+- **Chat no longer claims an approval the terminal does not show.** Codex, Claude Code and Antigravity menus left higher up the terminal were read as a live prompt and blocked sending; the terminal's state is now read again before a message is sent, so a closed prompt stops blocking at once and a new one reaches Chat.
+- **Real approvals stay in Chat.** A chat agent's pending permission stays visible while it works in the background, a cancelled one clears promptly, and one open Chat view can no longer hide another's approval.
+- **The Media panel shows Codex screenshots in more places.** Pictures returned by Codex custom tools and function output are listed, including in Codex Chat sessions.
+- **Codex Chat keeps its thread** when a resume fails for an unrelated reason, rejects a non-numeric form answer without disconnecting, and keeps separate answers when a question repeats.
+- **Claude Code:** foreground subagent calls complete, subagent tasks stay out of the parent's plan, and replies or thinking are no longer dropped in mixed messages.
+- **Antigravity:** tool results match their calls and record when they finished, run errors are shown, images opened with `view_file` reach the Media panel, a shared folder is no longer claimed by the wrong conversation, and conversation times are read when its database file is missing.
+
+These agent fixes were verified with recorded transcripts, terminal screens and fake agents, not yet in live sessions.
+
 ## 1.34.32 — 2026-12-12 (build 99)
 
 - **Recent sessions come first, stopped and archived ones included.** Every session list ordered by the server's live status, which only covers sessions it is watching now, so one used an hour ago and then stopped or archived sorted by the day it was created. The server now keeps when each session was last active on the session itself (schema v97), and the sessions pane, Quick Open and the dashboard order by it. Sessions get that time the next time they are active; one stopped before this release still sorts by its creation date until then.
