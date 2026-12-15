@@ -1847,15 +1847,20 @@ Future<int> _serve(
   };
   // Sessions' transcripts for any client (`sessions.transcript`): read here,
   // where the agents write them.
+  Future<SessionRecordLookup> recordForSession(
+    String sessionId, {
+    bool forMedia = false,
+  }) => lookUpSessionRecord(
+    sessionId,
+    imported: ImportedSessionDao(database),
+    sessions: sessionRows,
+    installation: checkoutRows.installation,
+    locate: transcripts.recordFor,
+    registry: transcripts.registry,
+    forMedia: forMedia,
+  );
   final sessionTranscripts = SessionTranscripts(
-    lookUp: (sessionId) => lookUpSessionRecord(
-      sessionId,
-      imported: ImportedSessionDao(database),
-      sessions: sessionRows,
-      installation: checkoutRows.installation,
-      locate: transcripts.recordFor,
-      registry: transcripts.registry,
-    ),
+    lookUp: recordForSession,
     // An ACP session's transcript is the rows its runtime wrote (C3).
     messages: SessionMessageTranscriptSource(sessionMessages),
     servesFromMessages: speaksAcp,
@@ -1979,7 +1984,7 @@ Future<int> _serve(
   attention.attention.readQuestion = sessionRecordReadings.openQuestion;
   // Sessions' pictures (Stage 0 step 10), extracted from the same records.
   data.sessionMedia = SessionMedia(
-    lookUp: sessionTranscripts.lookUp,
+    lookUp: (id) => recordForSession(id, forMedia: true),
     registry: transcripts.registry,
     root: p.join(dataDirectory, 'media'),
   );

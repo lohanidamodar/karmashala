@@ -233,10 +233,9 @@ final sessionMediaProvider = StreamProvider.autoDispose
         yield const [];
         return;
       }
-      final store = SessionMediaStore(
-        root,
-        registry: ref.read(agentRegistryProvider),
-      );
+      final registry = ref.read(agentRegistryProvider);
+      final store = SessionMediaStore(root, registry: registry);
+      final recordAgent = registry.mediaRecordAgentOf(source.cli);
 
       var path = source.filePath;
       final externalId = source.externalSessionId;
@@ -251,7 +250,7 @@ final sessionMediaProvider = StreamProvider.autoDispose
             await Future<void>.delayed(kSessionMediaSearchInterval);
           }
           path = await locator.locate(
-            agentId: source.cli,
+            agentId: recordAgent,
             externalSessionId: externalId,
           );
         }
@@ -288,7 +287,7 @@ final sessionMediaProvider = StreamProvider.autoDispose
           lastModified = modified;
           lastSize = size;
           try {
-            scan = await store.refresh(path, source.cli, previous: scan);
+            scan = await store.refresh(path, recordAgent, previous: scan);
             yield scan.newestFirst;
           } catch (_) {
             // A failed pass leaves the last good list on screen.

@@ -28,7 +28,16 @@ void main() {
     temp = await Directory.systemTemp.createTemp('session-media-');
     mediaRoot = Directory(p.join(temp.path, 'media'));
     rollout = File(p.join(temp.path, 'rollout.jsonl'));
+    fixture.db.execute(
+      'INSERT INTO agent_installations '
+      '(id, agent_kind, environment_id, executable_path, created_at) '
+      "VALUES ('codex-chat', ?, 'windows', 'codex', ?)",
+      [AgentIds.codexAcp, launchedAt.toIso8601String()],
+    );
     fixture.insert(sessionRow(installation: 'a2', externalId: 'thread'));
+    fixture.insert(
+      sessionRow(id: 'chat', installation: 'codex-chat', externalId: 'thread'),
+    );
     fixture.data.sessionMedia = SessionMedia(
       lookUp: (id) => lookUpSessionRecord(
         id,
@@ -38,6 +47,7 @@ void main() {
         locate: (agent, thread) async =>
             agent == AgentIds.codex && thread == 'thread' ? rollout.path : null,
         registry: registry,
+        forMedia: true,
       ),
       registry: registry,
       root: mediaRoot.path,
@@ -95,6 +105,22 @@ void main() {
     expect(item.fromAgentEnvironment, isFalse);
     expect(await File(item.path!).readAsBytes(), base64Decode(_png));
     expect((await list('s1', known: listing.stamp)).unchanged, isTrue);
+  });
+
+  test('Codex Chat media resolves the rollout behind the app-server', () async {
+    await writeRollout([
+      {
+        'type': 'message',
+        'role': 'user',
+        'content': [image()],
+      },
+    ]);
+
+    final listing = await list('chat');
+    expect(listing.items, hasLength(1));
+    final item = listing.items.single;
+    expect(item.origin, SessionMediaOrigin.pasted);
+    expect(await File(item.path!).readAsBytes(), base64Decode(_png));
   });
 
   test('a previous empty Codex media manifest is rebuilt', () async {
