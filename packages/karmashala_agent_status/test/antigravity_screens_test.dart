@@ -48,6 +48,39 @@ void main() {
   }
 
   group('a tool permission (antigravity-permission-prompt.raw)', () {
+    test('an old approval above the returned composer cannot block a send', () {
+      final screen = [
+        ...rows('antigravity-permission-prompt'),
+        ...rows('antigravity-interrupted'),
+      ];
+      final report = keeper.screen('row-1', screen)!.report;
+      expect(report.hasOpenPrompt, isFalse);
+      expect(readScreenMenu(screen, agy.menus!), isNull);
+    });
+
+    test('a wrapped draft in the composer is not a menu', () {
+      const screen = [
+        '─────────────────────────',
+        '> Please check the log',
+        '  and explain the error',
+        '─────────────────────────',
+        '? for shortcuts',
+      ];
+      expect(readScreenMenu(screen, agy.menus!), isNull);
+    });
+
+    test('a fresh permission below an old composer remains answerable', () {
+      final screen = [
+        ...rows('antigravity-interrupted'),
+        ...rows('antigravity-permission-prompt'),
+      ];
+      final report = keeper.screen('row-1', screen)!.report;
+      expect(report.hasOpenPrompt, isTrue);
+      final menu = readScreenMenu(screen, agy.menus!)!;
+      expect(menu.options.first, 'Yes, run command');
+      expect(menu.options.last, 'No, cancel');
+    });
+
     test('needs you, as a menu whose yes and no are named', () {
       final screen = rows('antigravity-permission-prompt');
       hook('PreInvocation');

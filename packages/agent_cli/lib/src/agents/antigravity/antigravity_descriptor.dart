@@ -762,6 +762,8 @@ const antigravityDescriptor = AgentDescriptor(
   // answered by option, and declined by its own Esc, which skips it.
   menus: AgentMenuSupport(
     markers: ['>'],
+    // The composer also uses ">" and can leave an old menu above its rules.
+    ruledInputBox: true,
     affirmative: [r'^Yes\b'],
     negative: [r'^No\b'],
     cancelDeclines: ['Question '],
