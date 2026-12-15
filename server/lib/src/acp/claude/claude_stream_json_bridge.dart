@@ -1194,8 +1194,9 @@ final class ClaudeStreamJsonBridge implements AcpTransport {
     if (id is! String || name is! String) return;
     final input = jsonObject(block['input']) ?? const {};
     if (ClaudeTools.planTools.contains(name)) {
+      if (parent != null) return;
       _planCalls[id] = (name, input);
-      if (name == 'TodoWrite' && parent == null) _todos(input);
+      if (name == 'TodoWrite') _todos(input);
       return;
     }
     final tool = _tools[id] = _Tool(name, input, parent);

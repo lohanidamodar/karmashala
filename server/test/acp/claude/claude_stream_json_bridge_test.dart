@@ -728,6 +728,51 @@ void main() {
       await rt.stop();
     });
 
+    test('subagent tasks cannot overwrite the parent plan', () async {
+      final machine = FakeClaudeMachine(
+        turns: [
+          (c, user) async {
+            c.toolUse('create', 'TaskCreate', {'subject': 'Parent'});
+            c.toolResult(
+              'create',
+              'Created',
+              toolUseResult: {
+                'task': {'id': '1', 'subject': 'Parent'},
+              },
+            );
+            c.toolUse('ag', 'Agent', {'description': 'Look', 'prompt': 'x'});
+            c.toolUse('child', 'TaskCreate', {
+              'subject': 'Child',
+            }, parentToolUseId: 'ag');
+            c.toolResult(
+              'child',
+              'Created',
+              parentToolUseId: 'ag',
+              toolUseResult: {
+                'task': {'id': '1', 'subject': 'Child'},
+              },
+            );
+            c.toolUse('update', 'TaskUpdate', {
+              'taskId': '1',
+              'status': 'completed',
+            }, parentToolUseId: 'ag');
+            c.toolResult('update', 'Updated', parentToolUseId: 'ag');
+            c.toolResult('ag', 'Done');
+            c.result();
+          },
+        ],
+      );
+      final rt = runtime(machine);
+      await rt.start();
+      await rt.send('Delegate');
+      await rt.awaitTurn();
+      expect(updates('plan'), hasLength(1));
+      expect(updates('plan').single['entries'], [
+        {'content': 'Parent', 'priority': 'medium', 'status': 'pending'},
+      ]);
+      await rt.stop();
+    });
+
     test("a subagent's work shows on its Task call: its text, its own tool "
         'calls tied to the parent in _meta, and its end', () async {
       final machine = FakeClaudeMachine(
