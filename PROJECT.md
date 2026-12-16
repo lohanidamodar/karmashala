@@ -1703,3 +1703,31 @@ rather than sent twice, so that narrow window is at-most-once.
 
 `open_session` refuses the bot an imported session in words: resuming one opens
 an external terminal on the window's machine.
+
+## 27. MCP Apps
+
+A tool call whose MCP server offers a page (SEP-1865, stable 2026-01-26) gets
+an **Open app** card under its plain result. The page opens in the person's
+browser, never in a web view (owner, 2026-12). `server/lib/src/mcp_apps/` is
+all of it but the card.
+
+- **The page is untrusted.** The host page and the sandbox are two loopback
+  origins; the app runs in an opaque-origin frame under the policy its resource
+  declared, and has only the bridge.
+- **What it asks goes to the person**, at every permission level: a tool call
+  with all its arguments, a message before it is sent. Codex runs
+  `mcpServer/tool/call` unasked and ignores tool visibility, so its bridge
+  checks and asks first. Arguments too long to show are refused.
+- **Only beside the server.** A phone or a remote client keeps the plain
+  result. An app is held in memory: after a restart the tool must run again.
+- **Known gap: WebRTC.** Chromium ignores the policy's `webrtc 'block'`. The
+  sandbox removes the constructors, but a frame nested in the app still has
+  them, so a hostile page can send data out that way. Its data is what its own
+  MCP server gave it, plus what the person approves.
+
+```sh
+# a real browser against a fake session
+dart test --tags=live test/live/mcp_app_page_live_test.dart
+# real Claude and Codex, one short turn each (KARMASHALA_LIVE_ACP=1)
+dart test --tags=live-acp test/live/mcp_app_agents_live_test.dart
+```
