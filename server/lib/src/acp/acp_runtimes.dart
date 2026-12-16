@@ -53,6 +53,7 @@ class AcpSessionStart {
     this.mcpUrl,
     this.mcpBridge,
     this.resumeSessionId,
+    this.mustResume = false,
     this.resumeAt,
     this.onCutTaken,
     this.risk,
@@ -79,6 +80,9 @@ class AcpSessionStart {
   /// Handed over instead of [mcpUrl]; see [AcpSessionRuntime.mcpBridge].
   final McpServerStdio? mcpBridge;
   final String? resumeSessionId;
+
+  /// See [AcpSessionRuntime.mustResume].
+  final bool mustResume;
 
   /// A rewind's cut, for [resumeSessionId]'s load; see
   /// [AcpSessionRuntime.resumeAt].
@@ -229,6 +233,7 @@ class AcpRuntimes {
     startModeId: start.startModeId,
     startModelId: start.startModelId,
     resumeSessionId: start.resumeSessionId,
+    mustResume: start.mustResume,
     resumeAt: start.resumeAt,
     onCutTaken: start.onCutTaken,
     now: _now,

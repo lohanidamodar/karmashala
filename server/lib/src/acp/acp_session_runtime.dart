@@ -37,6 +37,16 @@ import 'acp_terminals.dart';
 import 'acp_transport.dart';
 import 'acp_usage_limit.dart';
 
+/// A start that had to continue a conversation and could not.
+class _CannotResume implements Exception {
+  const _CannotResume(this.why);
+
+  final String why;
+
+  @override
+  String toString() => why;
+}
+
 /// What [AcpSessionRuntime.start] established.
 class AcpStartOutcome {
   const AcpStartOutcome({
@@ -95,6 +105,7 @@ class AcpSessionRuntime implements ScreenSession {
     this.startModeId,
     this.startModelId,
     this.resumeSessionId,
+    this.mustResume = false,
     this.resumeAt,
     this.onCutTaken,
     this.clientVersion = kHostVersion,
@@ -160,6 +171,10 @@ class AcpSessionRuntime implements ScreenSession {
 
   /// The agent's session to `session/load`, when it can.
   final String? resumeSessionId;
+
+  /// Whether a start that cannot load [resumeSessionId] fails rather than
+  /// going on as a fresh conversation.
+  final bool mustResume;
 
   /// A rewind's cut: the entry of the agent's record to keep the loaded
   /// conversation up to ([AcpExtensions.resumeAt]).
@@ -430,6 +445,13 @@ class AcpSessionRuntime implements ScreenSession {
         }
       }
       if (!resumed) {
+        if (mustResume) {
+          throw _CannotResume(
+            forgotten
+                ? 'it holds no record of this conversation'
+                : 'it cannot reload a conversation',
+          );
+        }
         if (forgotten) {
           notices.add(
             '$agentName no longer holds this conversation, so this is a '
