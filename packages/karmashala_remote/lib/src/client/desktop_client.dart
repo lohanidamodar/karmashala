@@ -17,6 +17,7 @@ import '../transport/key_schedule.dart';
 import '../transport/lan_beacon.dart' show DiscoveredHost, LanAdvert;
 import '../transport/lan_transport.dart';
 import '../transport/link_liveness.dart';
+import '../transport/relay_link_log.dart';
 import '../transport/relay_transport.dart';
 import '../transport/remote_transport.dart';
 import '../transport/sealed_channel.dart';
@@ -184,6 +185,11 @@ const List<Duration> kDesktopResumeDelays = [
   Duration(seconds: 5),
 ];
 
+/// How many passes in a row may find the relay still holding the link's dead
+/// socket before the link is given up for a fresh dial: about three seconds,
+/// time for a relay that is only now hearing of the drop to let go.
+const int kDesktopTakenPasses = 3;
+
 /// How long a link asked to prove itself waits for any frame after its ping
 /// before its socket is taken for dropped: a relay round trip on a cellular
 /// network, with slack.
@@ -317,6 +323,13 @@ Future<SealedHostLink> connectDesktopLink({
     },
   );
   keeper.adopt(transport);
+  final watching = transport.states.listen((state) {
+    if (state != TransportState.disconnected || !_taken(transport)) return;
+    if (greeted.isCompleted) return;
+    greeted.completeError(
+      const DesktopConnectException('the relay still holds an old connection'),
+    );
+  });
 
   Future<SealedHostLink> give(Object error) async {
     await keeper.release();
@@ -354,6 +367,8 @@ Future<SealedHostLink> connectDesktopLink({
     return give(error);
   } on TransportException catch (error) {
     return give(DesktopConnectException(error.message));
+  } finally {
+    unawaited(watching.cancel());
   }
   final opened = keeper.link!;
   unawaited(opened.done.then((_) => keeper.release()));

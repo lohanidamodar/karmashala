@@ -259,6 +259,10 @@ abstract class ReconnectingTransport implements RemoteTransport {
   /// Aborts the connection in flight, if any.
   Future<void> abort();
 
+  /// A connection ended or a dial failed, and the next dial is [wait] away.
+  /// For a subclass that says so; never called once the owner has closed.
+  void onRetry(Duration wait) {}
+
   /// Whether a dropped connection should be dialled again. False for a link
   /// the listener accepted: there the peer redials and gets a new link.
   bool get reconnects => true;
@@ -286,6 +290,7 @@ abstract class ReconnectingTransport implements RemoteTransport {
       _setState(TransportState.disconnected);
       if (!reconnects) break;
       final wait = backoff.next();
+      onRetry(wait);
       onLog?.call('reconnecting in ${wait.inMilliseconds}ms');
       await Future<void>.delayed(wait);
     }
