@@ -172,6 +172,10 @@ class RelayTransport extends ReconnectingTransport {
     final ended = Completer<void>();
     final subscription = socket.listen(
       (Object? message) {
+        // Anything that arrives is proof of life. `dart:io` counts only the
+        // pong, and on a slow link that waits behind all the relay is still
+        // sending: without this a long download hangs its own link up.
+        socket.pingInterval = heartbeat;
         if (message is List<int>) {
           onFrame(Uint8List.fromList(message));
         } else if (message == kRelayPong) {
