@@ -1,3 +1,5 @@
+import 'package:karmashala_ui/icons.dart';
+import 'package:karmashala_ui/dialogs.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:karmashala_remote/client.dart';
@@ -256,9 +258,12 @@ class _AddMachineDialogState extends ConsumerState<AddMachineDialog> {
       );
     }
     return AlertDialog(
-      title: const Text('Add a machine'),
-      content: SizedBox(
-        width: 420,
+      title: const DesktopDialogTitle(
+        icon: AppIcons.plus,
+        title: 'Add a machine',
+      ),
+      content: BoundedDialogContent(
+        width: DialogWidth.narrow,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,

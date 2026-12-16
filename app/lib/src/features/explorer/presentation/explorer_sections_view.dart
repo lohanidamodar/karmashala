@@ -189,8 +189,8 @@ class _SectionEditorDialogState extends State<SectionEditorDialog> {
         title: editing ? 'Edit section' : 'New section',
         subtitle: 'A live group over sessions the app already knows about.',
       ),
-      content: SizedBox(
-        width: 420,
+      content: BoundedDialogContent(
+        width: DialogWidth.narrow,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -205,6 +205,7 @@ class _SectionEditorDialogState extends State<SectionEditorDialog> {
             ),
             const SizedBox(height: Insets.md),
             DropdownButtonFormField<SectionRuleKind>(
+              isExpanded: true,
               initialValue: _kind,
               decoration: const InputDecoration(labelText: 'Rule'),
               items: [

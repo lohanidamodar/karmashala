@@ -45,10 +45,14 @@ class DesktopDialogTitle extends StatelessWidget {
             ],
           ),
         ),
-        IconButton(
-          tooltip: 'Close',
-          icon: const Icon(AppIcons.x, size: Chrome.icon),
-          onPressed: () => Navigator.of(context).pop(),
+        // Under `AlertDialog(scrollable: true)` the title scrolls away, and Tab
+        // must bring Close back with it.
+        FocusRevealGroup(
+          child: IconButton(
+            tooltip: 'Close',
+            icon: const Icon(AppIcons.x, size: Chrome.icon),
+            onPressed: () => Navigator.of(context).pop(),
+          ),
         ),
       ],
     );

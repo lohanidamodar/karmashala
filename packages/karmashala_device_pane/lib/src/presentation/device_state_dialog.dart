@@ -1,3 +1,5 @@
+import 'package:karmashala_ui/icons.dart';
+import 'package:karmashala_ui/dialogs.dart';
 import 'package:flutter/material.dart';
 import 'package:karmashala_devices/karmashala_devices.dart';
 import 'package:karmashala_ui/tokens.dart';
@@ -131,135 +133,133 @@ class _DeviceStateDialogState extends State<_DeviceStateDialog> {
     );
 
     return AlertDialog(
-      title: Text('Device settings · ${widget.deviceLabel}'),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 440),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              row(
-                'Font scale',
-                menu<double>(
-                  const [0.85, 1.0, 1.15, 1.3, 1.5, 2.0],
-                  (scale) => '$scale×',
-                  (scale) => _run(() => FontScaleChange(scale)),
-                ),
+      title: DesktopDialogTitle(
+        icon: AppIcons.slidersHorizontal,
+        title: 'Device settings · ${widget.deviceLabel}',
+      ),
+      content: BoundedDialogContent(
+        width: DialogWidth.narrow,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            row(
+              'Font scale',
+              menu<double>(
+                const [0.85, 1.0, 1.15, 1.3, 1.5, 2.0],
+                (scale) => '$scale×',
+                (scale) => _run(() => FontScaleChange(scale)),
               ),
-              row(
-                'Rotation',
-                menu<DeviceRotation>(
-                  DeviceRotation.values,
-                  (rotation) => rotation.name,
-                  (rotation) => _run(() => RotationChange(rotation)),
-                ),
+            ),
+            row(
+              'Rotation',
+              menu<DeviceRotation>(
+                DeviceRotation.values,
+                (rotation) => rotation.name,
+                (rotation) => _run(() => RotationChange(rotation)),
               ),
-              row(
-                'Network',
-                menu<NetworkProfile>(
-                  NetworkProfile.values,
-                  (profile) => profile.name,
-                  (profile) => _run(() => NetworkChange(profile)),
-                ),
+            ),
+            row(
+              'Network',
+              menu<NetworkProfile>(
+                NetworkProfile.values,
+                (profile) => profile.name,
+                (profile) => _run(() => NetworkChange(profile)),
               ),
-              const Divider(),
-              row(
-                'App id',
-                TextField(
-                  controller: _appId,
-                  style: theme.textTheme.bodySmall,
-                  decoration: const InputDecoration(
-                    isDense: true,
-                    hintText: 'com.example.app',
-                    helperText: 'For locale (Android), permissions and data.',
-                  ),
-                  onChanged: (_) => setState(() {}),
+            ),
+            const Divider(),
+            row(
+              'App id',
+              TextField(
+                controller: _appId,
+                style: theme.textTheme.bodySmall,
+                decoration: const InputDecoration(
+                  isDense: true,
+                  hintText: 'com.example.app',
+                  helperText: 'For locale (Android), permissions and data.',
                 ),
+                onChanged: (_) => setState(() {}),
               ),
-              row(
-                'Locale',
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _locale,
-                        style: theme.textTheme.bodySmall,
-                        decoration: const InputDecoration(
-                          isDense: true,
-                          hintText: 'fr-FR',
-                        ),
+            ),
+            row(
+              'Locale',
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _locale,
+                      style: theme.textTheme.bodySmall,
+                      decoration: const InputDecoration(
+                        isDense: true,
+                        hintText: 'fr-FR',
                       ),
                     ),
-                    TextButton(
-                      onPressed: _busy
-                          ? null
-                          : () => _run(
-                              () => LocaleChange(_locale.text, appId: _app),
-                            ),
-                      child: const Text('Set'),
-                    ),
-                  ],
-                ),
+                  ),
+                  TextButton(
+                    onPressed: _busy
+                        ? null
+                        : () => _run(
+                            () => LocaleChange(_locale.text, appId: _app),
+                          ),
+                    child: const Text('Set'),
+                  ),
+                ],
               ),
-              row(
-                'Permission',
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _permission,
-                        style: theme.textTheme.bodySmall,
-                        decoration: const InputDecoration(
-                          isDense: true,
-                          hintText: 'CAMERA, or photos on iOS',
-                        ),
+            ),
+            row(
+              'Permission',
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _permission,
+                      style: theme.textTheme.bodySmall,
+                      decoration: const InputDecoration(
+                        isDense: true,
+                        hintText: 'CAMERA, or photos on iOS',
                       ),
                     ),
-                    TextButton(
-                      onPressed: _busy || _app == null
-                          ? null
-                          : () => _run(
-                              () => PermissionChange(
-                                appId: _app!,
-                                permission: _permission.text,
-                                grant: true,
-                              ),
-                            ),
-                      child: const Text('Grant'),
-                    ),
-                    TextButton(
-                      onPressed: _busy || _app == null
-                          ? null
-                          : () => _run(
-                              () => PermissionChange(
-                                appId: _app!,
-                                permission: _permission.text,
-                                grant: false,
-                              ),
-                            ),
-                      child: const Text('Revoke'),
-                    ),
-                  ],
-                ),
-              ),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton(
-                  onPressed: _busy || _app == null ? null : _clearData,
-                  child: const Text('Clear app data…'),
-                ),
-              ),
-              if (_said != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: Insets.sm),
-                  child: SelectableText(
-                    _said!,
-                    style: theme.textTheme.bodySmall,
                   ),
-                ),
-            ],
-          ),
+                  TextButton(
+                    onPressed: _busy || _app == null
+                        ? null
+                        : () => _run(
+                            () => PermissionChange(
+                              appId: _app!,
+                              permission: _permission.text,
+                              grant: true,
+                            ),
+                          ),
+                    child: const Text('Grant'),
+                  ),
+                  TextButton(
+                    onPressed: _busy || _app == null
+                        ? null
+                        : () => _run(
+                            () => PermissionChange(
+                              appId: _app!,
+                              permission: _permission.text,
+                              grant: false,
+                            ),
+                          ),
+                    child: const Text('Revoke'),
+                  ),
+                ],
+              ),
+            ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: _busy || _app == null ? null : _clearData,
+                child: const Text('Clear app data…'),
+              ),
+            ),
+            if (_said != null)
+              Padding(
+                padding: const EdgeInsets.only(top: Insets.sm),
+                child: SelectableText(_said!, style: theme.textTheme.bodySmall),
+              ),
+          ],
         ),
       ),
       actions: [

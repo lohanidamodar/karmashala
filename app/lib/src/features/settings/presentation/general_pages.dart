@@ -67,6 +67,7 @@ class ThemeTextSection extends ConsumerWidget {
             help: 'All app text. The terminal has its own size.',
             controlMaxWidth: 160,
             control: DropdownButtonFormField<double>(
+              isExpanded: true,
               initialValue: scale,
               items: [
                 for (final option in uiTextScaleOptions)

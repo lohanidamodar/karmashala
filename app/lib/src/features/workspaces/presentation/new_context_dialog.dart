@@ -108,7 +108,7 @@ class _NewContextDialogState extends ConsumerState<NewContextDialog> {
         },
       ),
       content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 420),
+        constraints: const BoxConstraints(maxWidth: DialogWidth.narrow),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,

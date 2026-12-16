@@ -1,3 +1,4 @@
+import 'package:karmashala_ui/icons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -20,7 +21,10 @@ class SimulatorSlimmingDialog extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return AlertDialog(
-      title: const Text('Simulator slimming'),
+      title: const DesktopDialogTitle(
+        icon: AppIcons.slidersHorizontal,
+        title: 'Simulator slimming',
+      ),
       content: const BoundedDialogContent(
         width: DialogWidth.regular,
         child: SimulatorSlimmingSettings(),

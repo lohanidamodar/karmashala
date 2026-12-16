@@ -117,7 +117,10 @@ class _PullRequestContextDialogState
     final theme = Theme.of(context);
     final available = widget.source.available;
     return AlertDialog(
-      title: Text('Attach pull request #${widget.source.snapshot.number}'),
+      title: DesktopDialogTitle(
+        icon: AppIcons.gitBranch,
+        title: 'Attach pull request #${widget.source.snapshot.number}',
+      ),
       content: BoundedDialogContent(
         width: DialogWidth.wide,
         child: Column(
@@ -232,7 +235,10 @@ class SentContextCardsDialog extends ConsumerWidget {
         ref.watch(sentContextCardsProvider(sessionId)).value ??
         const <SentContextCard>[];
     return AlertDialog(
-      title: const Text('Context sent to this session'),
+      title: const DesktopDialogTitle(
+        icon: AppIcons.gitBranch,
+        title: 'Context sent to this session',
+      ),
       content: BoundedDialogContent(
         width: DialogWidth.wide,
         child: cards.isEmpty

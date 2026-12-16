@@ -229,7 +229,10 @@ class _PairPhoneDialogState extends ConsumerState<PairPhoneDialog> {
     final window = _window;
     final route = _route;
     return AlertDialog(
-      title: Text('Pair a phone with ${widget.host.name}'),
+      title: DesktopDialogTitle(
+        icon: AppIcons.deviceMobile,
+        title: 'Pair a phone with ${widget.host.name}',
+      ),
       content: BoundedDialogContent(
         width: DialogWidth.regular,
         child: Column(

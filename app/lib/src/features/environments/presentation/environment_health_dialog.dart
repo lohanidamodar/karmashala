@@ -49,16 +49,13 @@ class _EnvironmentHealthDialogState
   Widget build(BuildContext context) {
     final report = ref.watch(systemHealthProvider);
     return AlertDialog(
-      title: const Row(
-        children: [
-          Icon(AppIcons.checkCircle, size: Chrome.iconTitle),
-          SizedBox(width: Insets.sm),
-          Text('System health'),
-        ],
+      title: const DesktopDialogTitle(
+        icon: AppIcons.checkCircle,
+        title: 'System health',
       ),
       content: SizedBox(
-        width: 620,
-        height: 420,
+        width: DialogWidth.wide,
+        height: DialogHeight.list,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

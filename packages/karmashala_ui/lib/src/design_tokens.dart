@@ -385,6 +385,20 @@ class DialogWidth {
 
   /// A body with a table, a preview or two columns. Was 560 and 620.
   static const wide = 620.0;
+
+  /// Two texts against each other, line by line: code wants the width.
+  static const comparison = 760.0;
+}
+
+/// A dialog body's design height, where its list takes what its other rows
+/// leave and so cannot shrink to fit. The window still caps it.
+class DialogHeight {
+  const DialogHeight._();
+
+  static const list = 420.0;
+
+  /// Beside [DialogWidth.comparison].
+  static const comparison = 480.0;
 }
 
 /// What a finger needs, where [Chrome] says what a pointer needs.

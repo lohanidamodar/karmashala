@@ -1,3 +1,4 @@
+import 'package:karmashala_ui/dialogs.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -108,10 +109,10 @@ class PaneFailureDetailsDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return AlertDialog(
-      title: const Text('Details'),
+      title: const DesktopDialogTitle(icon: AppIcons.info, title: 'Details'),
       scrollable: true,
       content: SizedBox(
-        width: 520,
+        width: DialogWidth.regular,
         child: SelectableText(
           detail,
           style: theme.textTheme.bodySmall?.copyWith(
@@ -224,13 +225,16 @@ class RestoredSessionsDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return AlertDialog(
-      title: const Text('Restored sessions'),
+      title: const DesktopDialogTitle(
+        icon: AppIcons.clockCounterClockwise,
+        title: 'Restored sessions',
+      ),
       contentPadding: const EdgeInsets.symmetric(vertical: Insets.sm),
       // Both `scrollable` and the `FocusTraversalGroup` below, measured one at a
       // time: without both, Tab cannot reach the rows past the fold.
       scrollable: true,
       content: SizedBox(
-        width: 520,
+        width: DialogWidth.regular,
         child: sessions.isEmpty
             ? Padding(
                 padding: const EdgeInsets.all(Insets.lg),

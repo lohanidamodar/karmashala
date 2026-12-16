@@ -176,8 +176,8 @@ class _EditorTabViewState extends ConsumerState<EditorTabView> {
           title: 'This file changed on disk',
           subtitle: message,
         ),
-        content: SizedBox(
-          width: 420,
+        content: BoundedDialogContent(
+          width: DialogWidth.narrow,
           child: Text(
             'Overwriting replaces what is there now with this buffer. '
             'Reloading throws this buffer away.',
@@ -281,8 +281,8 @@ class _EditorTabViewState extends ConsumerState<EditorTabView> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Throw away your edits?'),
-        content: SizedBox(
-          width: 380,
+        content: BoundedDialogContent(
+          width: DialogWidth.narrow,
           child: Text(
             'Reloading replaces this buffer with what is on disk.',
             style: Theme.of(context).textTheme.bodySmall,

@@ -1,3 +1,4 @@
+import 'package:karmashala_ui/dialogs.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -175,8 +176,8 @@ class ForgetHostKeyDialog extends ConsumerWidget {
     return AlertDialog(
       icon: Icon(AppIcons.warning, color: theme.colorScheme.error),
       title: const Text('Forget the pinned host key?'),
-      content: SizedBox(
-        width: 460,
+      content: BoundedDialogContent(
+        width: DialogWidth.regular,
         child: Text(
           'Karmashala will stop recognising $host:$port. The next connection '
           'is treated as a first connection: you will be shown the '

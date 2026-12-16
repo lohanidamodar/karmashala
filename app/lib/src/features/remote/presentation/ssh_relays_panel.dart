@@ -433,7 +433,10 @@ class _UseSshHostAsRelayDialogState
     );
 
     return AlertDialog(
-      title: const Text('Use an SSH host as a relay'),
+      title: const DesktopDialogTitle(
+        icon: AppIcons.globe,
+        title: 'Use an SSH host as a relay',
+      ),
       content: BoundedDialogContent(
         width: DialogWidth.regular,
         child: Column(

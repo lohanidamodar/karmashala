@@ -144,6 +144,7 @@ class _SnippetEditorDialogState extends ConsumerState<SnippetEditorDialog> {
             ),
             const SizedBox(height: Insets.md),
             DropdownButtonFormField<String>(
+              isExpanded: true,
               initialValue: _shellId,
               isDense: true,
               decoration: const InputDecoration(

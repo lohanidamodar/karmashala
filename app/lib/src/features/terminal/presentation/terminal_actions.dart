@@ -2,6 +2,8 @@
 /// `terminal_panel.dart` re-exports it, so its callers did not have to move.
 library;
 
+import 'package:karmashala_ui/icons.dart';
+import 'package:karmashala_ui/dialogs.dart';
 import '../../workspaces/data/workspace_data.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -252,10 +254,13 @@ class TerminalActions {
     final picked = await showDialog<CommandBlock>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Commands'),
+        title: const DesktopDialogTitle(
+          icon: AppIcons.terminal,
+          title: 'Commands',
+        ),
         contentPadding: const EdgeInsets.symmetric(vertical: Insets.sm),
         content: SizedBox(
-          width: 560,
+          width: DialogWidth.wide,
           child: CommandHistorySheet(
             blocks: focusedBlocks(),
             onSelect: (block) => Navigator.of(context).pop(block),

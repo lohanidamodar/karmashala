@@ -222,9 +222,12 @@ class _SshHostDialogState extends ConsumerState<SshHostDialog> {
             'A remote POSIX machine to run agents on. No password or '
             'passphrase is stored.',
       ),
-      content: SizedBox(
-        width: 560,
-        child: SingleChildScrollView(
+      // The title scrolls with the body: at large text it and the buttons
+      // leave a phone no room between them.
+      scrollable: true,
+      content: FocusRevealGroup(
+        child: SizedBox(
+          width: DialogWidth.wide,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
