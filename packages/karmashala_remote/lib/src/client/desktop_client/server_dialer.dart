@@ -30,7 +30,7 @@ class DesktopServerDialer {
     DateTime Function()? now,
   }) : knownRelays = knownRelays ?? KnownRelays.popupBits,
        _lanDialer = lanDialer ?? _dialLan,
-       _relayFactory = relayFactory ?? _dialRelay,
+       _relayFactory = relayFactory ?? _relayDialer(onLog),
        _now = now ?? DateTime.now;
 
   final CompanionStore store;
@@ -70,8 +70,16 @@ class DesktopServerDialer {
   static RemoteTransport _dialLan(String host, int port) =>
       LanTransport.dial(host: host, port: port);
 
-  static RemoteTransport _dialRelay(Uri relay, RendezvousId rendezvous) =>
-      RelayTransport.connect(relay: relay, rendezvous: rendezvous);
+  static RelayTransportFactoryFn _relayDialer(
+    void Function(String message)? onLog,
+  ) {
+    final log = onLog == null ? null : RelayLinkLog(onLog, redials: false);
+    return (relay, rendezvous) => RelayTransport.connect(
+      relay: relay,
+      rendezvous: rendezvous,
+      onLink: log?.note,
+    );
+  }
 
   /// Starts beacon listening, once. Called as soon as a remote machine is in
   /// use, so sightings have gathered by the first dial. Never throws: a

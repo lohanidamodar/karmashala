@@ -17,6 +17,7 @@ import '../transport/key_schedule.dart';
 import '../transport/lan_beacon.dart' show DiscoveredHost, LanAdvert;
 import '../transport/lan_transport.dart';
 import '../transport/link_liveness.dart';
+import '../transport/relay_link_log.dart';
 import '../transport/relay_transport.dart';
 import '../transport/remote_transport.dart';
 import '../transport/sealed_channel.dart';
