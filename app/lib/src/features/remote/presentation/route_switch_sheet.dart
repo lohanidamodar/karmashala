@@ -142,11 +142,24 @@ String linkRouteLabel(LiveLinkRoute? live) {
   return relay.hasPort ? '${relay.host}:${relay.port}' : relay.host;
 }
 
-/// The phone top bar's route chip: the route the machine in use is reached
-/// by now, and one tap to [showRouteSwitch]. Nothing on this computer's own
-/// server, or for a machine reached at its own address.
-class LinkRouteChip extends ConsumerWidget {
-  const LinkRouteChip({super.key});
+/// The route the link is on as an icon: a globe on a relay, Wi-Fi on this
+/// network.
+IconData linkRouteIcon(LiveLinkRoute? live) =>
+    live?.relay == null ? AppIcons.wifiHigh : AppIcons.globe;
+
+/// The route the machine in use is reached by now, for the phone's machine
+/// switcher, which draws it as its icon and offers [showRouteSwitch] in its
+/// sheet. [builder] gets `choosable: false` on this computer's own server, or
+/// for a machine reached at its own address: there is no route to choose.
+class LinkRouteWatch extends ConsumerWidget {
+  const LinkRouteWatch({required this.builder, super.key});
+
+  final Widget Function(
+    BuildContext context,
+    LiveLinkRoute? live, {
+    required bool choosable,
+  })
+  builder;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -155,50 +168,11 @@ class LinkRouteChip extends ConsumerWidget {
     if (machine == null ||
         !routeIsChoosable(machine) ||
         access is! RemoteServerAccess) {
-      return const SizedBox.shrink();
+      return builder(context, null, choosable: false);
     }
-    final theme = Theme.of(context);
     return ValueListenableBuilder<LiveLinkRoute?>(
       valueListenable: access.route,
-      builder: (context, live, _) {
-        final label = linkRouteLabel(live);
-        return Semantics(
-          button: true,
-          label: 'Route: $label. Change how this machine is reached',
-          excludeSemantics: true,
-          child: InkWell(
-            key: const ValueKey('link-route-chip'),
-            borderRadius: BorderRadius.circular(Radii.sm),
-            onTap: () => unawaited(showRouteSwitch(context, ref)),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: Touch.target),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: Insets.sm),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      live?.relay == null ? AppIcons.wifiHigh : AppIcons.globe,
-                      size: Chrome.iconSmall,
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                    const SizedBox(width: Insets.xs),
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 140),
-                      child: Text(
-                        label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelMedium,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        );
-      },
+      builder: (context, live, _) => builder(context, live, choosable: true),
     );
   }
 }
