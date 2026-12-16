@@ -362,7 +362,7 @@ class _FoldedMarkdownState extends State<_FoldedMarkdown> {
               key: const ValueKey('message-fold'),
               onPressed: () => setState(() => _all = !_all),
               style: TextButton.styleFrom(
-                visualDensity: VisualDensity.compact,
+                visualDensity: UiDensity.of(context).controlDensity,
                 textStyle: theme.textTheme.labelSmall,
               ),
               child: Text(

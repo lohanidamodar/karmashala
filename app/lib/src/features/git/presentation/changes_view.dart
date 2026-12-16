@@ -56,7 +56,7 @@ class ChangesView extends ConsumerWidget {
             const _AbortMergeButton(),
             IconButton(
               tooltip: 'Refresh',
-              visualDensity: VisualDensity.compact,
+              visualDensity: UiDensity.of(context).controlDensity,
               icon: const Icon(AppIcons.arrowsClockwise, size: Chrome.icon),
               // The probe as well, or a folder that has just had `git init` run
               // in it would keep answering from the cached verdict.
@@ -181,7 +181,7 @@ class _AbortMergeButton extends ConsumerWidget {
     }
     return IconButton(
       tooltip: 'Abort merge',
-      visualDensity: VisualDensity.compact,
+      visualDensity: UiDensity.of(context).controlDensity,
       icon: const Icon(AppIcons.arrowCounterClockwise, size: Chrome.icon),
       onPressed: () => _press(context, ref, checkout),
     );

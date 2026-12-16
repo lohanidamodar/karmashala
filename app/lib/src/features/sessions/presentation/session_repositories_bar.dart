@@ -216,7 +216,7 @@ class SessionRepositoryRows extends ConsumerWidget {
                   : IconButton(
                       key: ValueKey('session-repository-detach:${repo.id}'),
                       tooltip: 'Detach ${repo.name}',
-                      visualDensity: VisualDensity.compact,
+                      visualDensity: UiDensity.of(context).controlDensity,
                       iconSize: Chrome.iconSmall,
                       onPressed: () =>
                           repositories.detach(context, ref, repo.id),

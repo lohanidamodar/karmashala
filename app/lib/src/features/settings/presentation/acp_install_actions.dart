@@ -65,7 +65,9 @@ class AcpInstallActions extends ConsumerWidget {
             ),
             null => TextButton.icon(
               key: ValueKey('acp-install-${descriptor.id}-${environment.id}'),
-              style: const ButtonStyle(visualDensity: VisualDensity.compact),
+              style: ButtonStyle(
+                visualDensity: UiDensity.of(context).controlDensity,
+              ),
               onPressed: () => ref
                   .read(acpInstallControllerProvider.notifier)
                   .install(

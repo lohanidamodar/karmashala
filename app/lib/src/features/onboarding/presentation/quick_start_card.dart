@@ -125,7 +125,7 @@ class _Header extends ConsumerWidget {
             ),
           ),
           IconButton(
-            visualDensity: VisualDensity.compact,
+            visualDensity: UiDensity.of(context).controlDensity,
             tooltip: folded ? 'Show the quick start' : 'Fold the quick start',
             icon: Icon(
               folded ? AppIcons.caretUp : AppIcons.caretDown,
@@ -413,7 +413,9 @@ class _TipRow extends StatelessWidget {
             ),
           ),
           TextButton(
-            style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+            style: TextButton.styleFrom(
+              visualDensity: UiDensity.of(context).controlDensity,
+            ),
             onPressed: onTap,
             child: Text(action),
           ),

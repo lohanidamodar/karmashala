@@ -173,7 +173,7 @@ class _PullRequestContextDialogState
                 ),
                 IconButton(
                   tooltip: 'Copy',
-                  visualDensity: VisualDensity.compact,
+                  visualDensity: UiDensity.of(context).controlDensity,
                   iconSize: Chrome.iconAction,
                   icon: const Icon(AppIcons.copy),
                   onPressed: () =>

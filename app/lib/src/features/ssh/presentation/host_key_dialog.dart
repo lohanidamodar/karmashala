@@ -156,7 +156,7 @@ class _KeyFacts extends StatelessWidget {
               ),
               IconButton(
                 tooltip: 'Copy fingerprint',
-                visualDensity: VisualDensity.compact,
+                visualDensity: UiDensity.of(context).controlDensity,
                 icon: const Icon(AppIcons.copySimple),
                 onPressed: () =>
                     Clipboard.setData(ClipboardData(text: fingerprint)),

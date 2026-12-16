@@ -170,7 +170,7 @@ class _CommitBoxState extends ConsumerState<CommitBox> {
               if (staged > 0)
                 IconButton(
                   tooltip: 'Commit everything, staged or not',
-                  visualDensity: VisualDensity.compact,
+                  visualDensity: UiDensity.of(context).controlDensity,
                   icon: const Icon(AppIcons.listChecks, size: Chrome.icon),
                   onPressed: state.isBusy ? null : () => _commit(all: true),
                 ),
@@ -279,13 +279,13 @@ class _BranchRow extends ConsumerWidget {
         else ...[
           IconButton(
             tooltip: behind > 0 ? 'Pull $behind' : 'Pull',
-            visualDensity: VisualDensity.compact,
+            visualDensity: UiDensity.of(context).controlDensity,
             icon: const Icon(AppIcons.arrowDown, size: Chrome.iconSmall),
             onPressed: busy ? null : () => copy.pull(),
           ),
           IconButton(
             tooltip: ahead > 0 ? 'Push $ahead' : 'Push',
-            visualDensity: VisualDensity.compact,
+            visualDensity: UiDensity.of(context).controlDensity,
             icon: const Icon(AppIcons.arrowUp, size: Chrome.iconSmall),
             onPressed: busy ? null : copy.push,
           ),
@@ -296,7 +296,7 @@ class _BranchRow extends ConsumerWidget {
           onSelected: act,
           builder: (anchor) => IconButton(
             tooltip: 'Git actions',
-            visualDensity: VisualDensity.compact,
+            visualDensity: UiDensity.of(context).controlDensity,
             icon: const Icon(
               AppIcons.dotsThreeVertical,
               size: Chrome.iconSmall,

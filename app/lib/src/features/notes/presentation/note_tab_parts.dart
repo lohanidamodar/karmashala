@@ -67,7 +67,7 @@ class NoteToolbar extends StatelessWidget {
           IconButton(
             tooltip: 'Delete note',
             iconSize: Chrome.iconAction,
-            visualDensity: VisualDensity.compact,
+            visualDensity: UiDensity.of(context).controlDensity,
             icon: const Icon(AppIcons.trash),
             onPressed: onDelete,
           ),

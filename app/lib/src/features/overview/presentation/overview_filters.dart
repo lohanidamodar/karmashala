@@ -572,7 +572,7 @@ class OverviewActiveFilterChips extends ConsumerWidget {
             ),
             selected: true,
             showCheckmark: false,
-            visualDensity: VisualDensity.compact,
+            visualDensity: UiDensity.of(context).controlDensity,
             onSelected: (_) => _showFilters(context),
             onDeleted: () => clearOverviewFilter(ref, chip.kind),
             deleteButtonTooltipMessage: 'Clear ${chip.label}',
@@ -587,7 +587,7 @@ class OverviewActiveFilterChips extends ConsumerWidget {
             child: ActionChip(
               key: ValueKey('overview-active-filter-fold:$n'),
               label: Text('+$n'),
-              visualDensity: VisualDensity.compact,
+              visualDensity: UiDensity.of(context).controlDensity,
               onPressed: () => _showFilters(context),
             ),
           ),

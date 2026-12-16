@@ -124,7 +124,7 @@ class VisualFrame extends StatefulWidget {
 
   /// How a header action looks, so a block's own matches Source.
   static ButtonStyle actionStyle(BuildContext context) => TextButton.styleFrom(
-    visualDensity: VisualDensity.compact,
+    visualDensity: UiDensity.of(context).controlDensity,
     textStyle: Theme.of(context).textTheme.labelSmall,
   );
 

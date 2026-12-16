@@ -267,7 +267,7 @@ class DesktopErrorBanner extends StatelessWidget {
           if (onDismiss != null)
             IconButton(
               tooltip: 'Dismiss',
-              visualDensity: VisualDensity.compact,
+              visualDensity: UiDensity.of(context).controlDensity,
               iconSize: Chrome.iconAction,
               color: scheme.onErrorContainer,
               icon: const Icon(AppIcons.x),

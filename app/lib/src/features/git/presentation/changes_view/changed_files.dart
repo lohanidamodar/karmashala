@@ -186,7 +186,7 @@ class _SectionHeader extends ConsumerWidget {
           if (!conflicted)
             IconButton(
               tooltip: staged ? 'Unstage all' : 'Stage all',
-              visualDensity: VisualDensity.compact,
+              visualDensity: UiDensity.of(context).controlDensity,
               icon: Icon(
                 staged ? AppIcons.minusCircle : AppIcons.plus,
                 size: Chrome.iconSmall,
@@ -200,7 +200,7 @@ class _SectionHeader extends ConsumerWidget {
           if (!staged && !conflicted)
             IconButton(
               tooltip: 'Discard all changes',
-              visualDensity: VisualDensity.compact,
+              visualDensity: UiDensity.of(context).controlDensity,
               icon: const Icon(
                 AppIcons.arrowCounterClockwise,
                 size: Chrome.iconSmall,

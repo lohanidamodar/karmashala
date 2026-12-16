@@ -166,7 +166,7 @@ class OverviewPinButton extends ConsumerWidget {
     return IconButton(
       key: const ValueKey('overview-peek-pin'),
       tooltip: pinned ? 'Unpin' : 'Pin to the top',
-      visualDensity: VisualDensity.compact,
+      visualDensity: UiDensity.of(context).controlDensity,
       isSelected: pinned,
       onPressed: () => toggleOverviewPin(context, ref, sessionId),
       icon: Icon(pinned ? AppIcons.pushPinFill : AppIcons.pushPin),

@@ -160,7 +160,7 @@ class _CodeBlockState extends State<CodeBlock> {
                     _all ? 'Show less' : 'Show all (${lines.length} lines)',
                   ),
                   style: TextButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
+                    visualDensity: UiDensity.of(context).controlDensity,
                     textStyle: theme.textTheme.labelSmall,
                     foregroundColor: scheme.onSurfaceVariant,
                   ),

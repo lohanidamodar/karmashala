@@ -347,7 +347,7 @@ class _QueuedBubble extends ConsumerWidget {
         message.state == QueuedMessageState.queued &&
         ref.watch(capabilitiesProvider.select((c) => c.sessionQueueManage));
     final compact = TextButton.styleFrom(
-      visualDensity: VisualDensity.compact,
+      visualDensity: UiDensity.of(context).controlDensity,
       padding: const EdgeInsets.symmetric(horizontal: Insets.sm),
     );
     return Padding(

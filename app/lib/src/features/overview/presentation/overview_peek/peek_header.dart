@@ -261,7 +261,7 @@ class _PeekHeaderState extends ConsumerState<_PeekHeader> {
               IconButton(
                 key: const ValueKey('overview-peek-close'),
                 tooltip: 'Back',
-                visualDensity: VisualDensity.compact,
+                visualDensity: UiDensity.of(context).controlDensity,
                 onPressed: widget.onClose,
                 icon: const Icon(AppIcons.arrowLeft),
               ),

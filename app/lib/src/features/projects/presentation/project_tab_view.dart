@@ -241,7 +241,7 @@ class _DetailsSection extends ConsumerWidget {
               trailing: IconButton(
                 tooltip: 'Copy path',
                 iconSize: Chrome.iconSmall,
-                visualDensity: VisualDensity.compact,
+                visualDensity: UiDensity.of(context).controlDensity,
                 icon: const Icon(AppIcons.copySimple),
                 onPressed: () async {
                   await Clipboard.setData(
@@ -669,7 +669,7 @@ class _CheckoutLine extends ConsumerWidget {
           IconButton(
             tooltip: 'New session here',
             iconSize: Chrome.iconSmall,
-            visualDensity: VisualDensity.compact,
+            visualDensity: UiDensity.of(context).controlDensity,
             icon: const Icon(AppIcons.plus),
             onPressed: () => unawaited(_startHere(context, ref)),
           ),

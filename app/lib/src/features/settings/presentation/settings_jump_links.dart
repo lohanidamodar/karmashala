@@ -42,7 +42,7 @@ class SettingsJumpLinks extends ConsumerWidget {
               key: ValueKey('settings-jump-${anchor.name}'),
               label: Text(anchor.title),
               labelStyle: theme.textTheme.labelSmall,
-              visualDensity: VisualDensity.compact,
+              visualDensity: UiDensity.of(context).controlDensity,
               materialTapTargetSize: touch
                   ? MaterialTapTargetSize.padded
                   : MaterialTapTargetSize.shrinkWrap,

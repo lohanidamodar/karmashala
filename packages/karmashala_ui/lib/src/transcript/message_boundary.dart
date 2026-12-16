@@ -80,7 +80,7 @@ class _MessageBoundaryState extends State<MessageBoundary> {
               TextButton(
                 onPressed: () => setState(() => _showRaw = !_showRaw),
                 style: TextButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
+                  visualDensity: UiDensity.of(context).controlDensity,
                   textStyle: theme.textTheme.labelSmall,
                 ),
                 child: Text(_showRaw ? 'Hide raw' : 'Show raw'),
@@ -88,7 +88,7 @@ class _MessageBoundaryState extends State<MessageBoundary> {
               IconButton(
                 tooltip: 'Copy raw',
                 iconSize: Chrome.iconSmall,
-                visualDensity: VisualDensity.compact,
+                visualDensity: UiDensity.of(context).controlDensity,
                 onPressed: () =>
                     Clipboard.setData(ClipboardData(text: widget.raw)),
                 icon: const Icon(AppIcons.copySimple),

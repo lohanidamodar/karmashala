@@ -124,7 +124,7 @@ class _TranscriptFilePreviewState extends ConsumerState<TranscriptFilePreview> {
           IconButton(
             tooltip: 'Close preview',
             iconSize: Chrome.iconSmall,
-            visualDensity: VisualDensity.compact,
+            visualDensity: UiDensity.of(context).controlDensity,
             onPressed: widget.onClose,
             icon: const Icon(AppIcons.x),
           ),
@@ -325,7 +325,7 @@ class _Action extends StatelessWidget {
   Widget build(BuildContext context) => TextButton(
     onPressed: onPressed,
     style: TextButton.styleFrom(
-      visualDensity: VisualDensity.compact,
+      visualDensity: UiDensity.of(context).controlDensity,
       textStyle: Theme.of(context).textTheme.labelSmall,
     ),
     child: Text(label),

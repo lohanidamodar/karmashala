@@ -147,7 +147,7 @@ class _JsonTreeViewState extends State<JsonTreeView> {
                   IconButton(
                     key: const ValueKey('json-expand-all'),
                     tooltip: 'Expand all',
-                    visualDensity: VisualDensity.compact,
+                    visualDensity: UiDensity.of(context).controlDensity,
                     iconSize: Chrome.iconAction,
                     onPressed: () => _all(true),
                     icon: const Icon(AppIcons.plusCircle),
@@ -155,7 +155,7 @@ class _JsonTreeViewState extends State<JsonTreeView> {
                   IconButton(
                     key: const ValueKey('json-collapse-all'),
                     tooltip: 'Collapse all',
-                    visualDensity: VisualDensity.compact,
+                    visualDensity: UiDensity.of(context).controlDensity,
                     iconSize: Chrome.iconAction,
                     onPressed: () => _all(false),
                     icon: const Icon(AppIcons.minusCircle),
@@ -306,7 +306,7 @@ class _JsonTreeViewState extends State<JsonTreeView> {
               onPressed: () =>
                   setState(() => _shown[path] = shown + kJsonTreePage),
               style: TextButton.styleFrom(
-                visualDensity: VisualDensity.compact,
+                visualDensity: UiDensity.of(context).controlDensity,
                 textStyle: theme.textTheme.labelSmall,
               ),
               child: Text('${entries.length - shown} more'),

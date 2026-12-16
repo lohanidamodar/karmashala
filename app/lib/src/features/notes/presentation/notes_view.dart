@@ -59,7 +59,7 @@ class NotesView extends ConsumerWidget {
             IconButton(
               tooltip: 'New note  ·  opens in a tab',
               iconSize: Chrome.icon,
-              visualDensity: VisualDensity.compact,
+              visualDensity: UiDensity.of(context).controlDensity,
               icon: const Icon(AppIcons.plus),
               onPressed: () => _writeNewNote(context, ref),
             ),
@@ -360,7 +360,7 @@ class _CardAction extends StatelessWidget {
   Widget build(BuildContext context) => IconButton(
     tooltip: tooltip,
     iconSize: Chrome.iconAction,
-    visualDensity: VisualDensity.compact,
+    visualDensity: UiDensity.of(context).controlDensity,
     constraints: const BoxConstraints(
       minWidth: Chrome.control,
       minHeight: Chrome.control,

@@ -30,7 +30,7 @@ class CopyableCommand extends StatelessWidget {
             ),
           ),
           IconButton(
-            visualDensity: VisualDensity.compact,
+            visualDensity: UiDensity.of(context).controlDensity,
             tooltip: 'Copy command',
             icon: const Icon(AppIcons.copySimple, size: Chrome.icon),
             onPressed: () => Clipboard.setData(ClipboardData(text: command)),
