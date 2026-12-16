@@ -22,7 +22,9 @@ import 'package:karmashala_checkpoints/checkpoints.dart' show Checkpoint;
 import '../../checkpoints/application/checkpoint_providers.dart';
 import '../application/session_handoff_service.dart';
 import '../application/turn_forks.dart';
+import '../application/file_preview_loader.dart';
 import '../application/side_questions.dart';
+import '../application/transcript_image_reads.dart';
 import '../application/turn_rewinds.dart';
 import '../domain/message_reply.dart';
 import 'side_question_panel.dart';
@@ -75,7 +77,7 @@ import 'package:agent_cli/descriptors.dart'
 import '../application/session_ui_providers.dart';
 import '../../bot/application/bot_providers.dart';
 import '../../media/application/session_media_providers.dart'
-    show sessionImageFetchProvider;
+    show sessionImageFetchProvider, sessionMediaSourceProvider;
 import '../data/server_transcripts.dart';
 import '../../../core/capabilities/capabilities.dart';
 import '../../../core/file_drop/file_drop_router.dart';

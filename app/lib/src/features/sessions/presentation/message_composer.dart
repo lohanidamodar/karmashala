@@ -19,7 +19,9 @@ import 'package:karmashala_session/mentions.dart';
 import '../../../app/widgets/adaptive_modal.dart';
 import '../domain/composer_draft_file.dart';
 import '../domain/composer_mentions.dart';
+import '../domain/image_annotation.dart';
 import '../domain/message_reply.dart';
+import 'image_annotator.dart';
 import 'mention_text_controller.dart';
 import 'reply_quote.dart';
 
@@ -113,8 +115,13 @@ class MessageComposer extends StatefulWidget {
     this.reply,
     this.onCancelReply,
     this.onAskAside,
+    this.readImage,
     super.key,
   });
+
+  /// Reads an attached picture that is on the server by its path, to be
+  /// marked up here; null leaves Annotate off one.
+  final Future<Uint8List> Function(String path)? readImage;
 
   /// Asks the box's words beside the conversation instead of in it; null
   /// offers no such thing.
@@ -506,6 +513,24 @@ class _MessageComposerState extends State<MessageComposer>
     }
   }
 
+  /// Adds a marked picture's [notes] after the box's words, the caret after
+  /// them. Notes already made on the picture [was] now speak of [name].
+  @override
+  void _addPinNotes(String notes, {required String was, required String name}) {
+    final kept = _input.text
+        .replaceAll(pinHeading(was), pinHeading(name))
+        .trimRight();
+    final text = [
+      kept,
+      pinNotes(name, notes),
+    ].where((part) => part.isNotEmpty).join('\n\n');
+    _input.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+    _focusNode.requestFocus();
+  }
+
   /// Puts a snippet's text where the caret is, replacing any selection, and
   /// leaves it unsent: a snippet is a start on a message, not a message.
   void _insertSnippet(String text) {
@@ -618,6 +643,9 @@ class _MessageComposerState extends State<MessageComposer>
                 attachments: _attachments,
                 uploads: _uploads,
                 onRemove: canType ? _removeAttachment : null,
+                canAnnotate: _canAnnotate,
+                onAnnotate: canType ? _annotate : null,
+                onAnnotateUpload: canType ? _annotateUpload : null,
                 onCancel: _cancelUpload,
                 // Queued again, not uploaded: Send uploads it.
                 onRetry: (upload) => setState(
@@ -632,6 +660,8 @@ class _MessageComposerState extends State<MessageComposer>
                 uploading: _uploading,
                 asImages: widget.imagesGoAsImages?.call() ?? false,
                 onRemove: _removeAttachment,
+                canAnnotate: _canAnnotate,
+                onAnnotate: canType ? _annotate : null,
               ),
             if (_sendError case final error?)
               Padding(

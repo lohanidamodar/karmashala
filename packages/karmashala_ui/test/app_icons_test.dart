@@ -18,6 +18,7 @@ void main() {
     'house': (AppIcons.house, 0xe2c2, regular),
     'arrowBendUpLeft': (AppIcons.arrowBendUpLeft, 0xe024, regular),
     'chatsCircle': (AppIcons.chatsCircle, 0xe17e, regular),
+    'scribble': (AppIcons.scribble, 0xe806, regular),
     'record': (AppIcons.record, 0xe3ee, regular),
     'fileVideo': (AppIcons.fileVideo, 0xea22, regular),
     'recordFill': (AppIcons.recordFill, 0xe3ee, fill),

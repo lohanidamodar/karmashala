@@ -579,6 +579,14 @@ abstract final class AppIcons {
     fontPackage: 'picons',
     matchTextDirection: true,
   );
+
+  /// Marking up a picture.
+  static const IconData scribble = IconData(
+    0xe806,
+    fontFamily: 'PhosphorRegular',
+    fontPackage: 'picons',
+    matchTextDirection: true,
+  );
   static const IconData square = IconData(
     0xe45e,
     fontFamily: 'PhosphorRegular',

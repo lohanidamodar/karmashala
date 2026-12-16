@@ -143,6 +143,19 @@ mixin _TranscriptFooter on ConsumerState<SessionTranscriptView> {
     );
   }
 
+  /// An attached picture the server holds, by the path the agent is given.
+  Future<Uint8List> _readAttachedImage(String path) async {
+    final environmentId = ref
+        .read(sessionMediaSourceProvider(widget.sessionId))
+        ?.environmentId;
+    if (environmentId == null) throw StateError(kUnplacedImageNote);
+    final read = await readImageThroughServer(
+      ref.read(filePreviewLoaderProvider),
+      EnvironmentPath(environmentId: environmentId, path: path),
+    );
+    return read.bytes ?? (throw StateError(read.note ?? kUnreadImageNote));
+  }
+
   /// The snippet library, as the composer's menu lists it.
   List<ComposerSnippet> _snippets() => [
     for (final snippet in ref.read(commandSnippetsProvider))
@@ -178,6 +191,7 @@ mixin _TranscriptFooter on ConsumerState<SessionTranscriptView> {
           reply: reply,
           onCancelReply: () => _reply.value = null,
           onAskAside: _asksAside(ref) ? _askBoxAside : null,
+          readImage: _readAttachedImage,
           files: _composerFiles,
           // Watched here, not by the view: a turn starting or ending
           // rebuilds the box's buttons and nothing else.
