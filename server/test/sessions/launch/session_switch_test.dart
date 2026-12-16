@@ -6,7 +6,11 @@ import 'package:agent_cli/descriptors.dart';
 import 'package:agent_cli/discovery.dart' show PathProbe;
 import 'package:agent_cli/process.dart';
 import 'package:agent_cli/read.dart'
-    show CliStoreLocator, TranscriptMessage, kAgentSwitchRole;
+    show
+        CliStoreLocator,
+        ConversationPresence,
+        TranscriptMessage,
+        kAgentSwitchRole;
 import 'package:karmashala_acp/karmashala_acp.dart' show TextContent;
 import 'package:karmashala_acp/testing.dart';
 import 'package:karmashala_automations/store.dart' show CheckoutRows;
@@ -85,6 +89,8 @@ void main() {
   late List<String?> closeReasons;
   late List<AcpSessionStart> acpStarts;
   late FakeAcpAgent acpAgent;
+  late FakeAcpAgent Function() newAcpAgent;
+  late Map<String, ConversationPresence> presence;
   late List<String> switched;
   late Timer reaper;
   List<TranscriptMessage>? conversation;
@@ -102,7 +108,9 @@ void main() {
     switched = [];
     closeReasons = [];
     acpStarts = [];
-    acpAgent = FakeAcpAgent(sessionIdPrefix: 'acp-conv');
+    newAcpAgent = () => FakeAcpAgent(sessionIdPrefix: 'acp-conv');
+    acpAgent = newAcpAgent();
+    presence = {};
     temp = Directory.systemTemp.createTempSync('switch_test');
     database = AppDatabase.memory();
     database.execute('PRAGMA foreign_keys = OFF;');
@@ -171,7 +179,7 @@ void main() {
         ),
         acpRuntimes: (start) {
           acpStarts.add(start);
-          acpAgent = FakeAcpAgent(sessionIdPrefix: 'acp-conv');
+          acpAgent = newAcpAgent();
           return runtimeOver(
             FakeAcpProcess(acpAgent),
             database: database,
@@ -180,6 +188,8 @@ void main() {
             agentId: start.agentId,
             spec: start.spec,
             resumeSessionId: start.resumeSessionId,
+            mustResume: start.mustResume,
+            startModeId: start.startModeId,
           );
         },
         windows: false,
@@ -191,6 +201,8 @@ void main() {
       installationsIn: DataService(database).installationsIn,
       pathProbe: const _Everywhere(),
       directoryPresent: (_) => true,
+      presenceOf: (agentId, conversation) async =>
+          presence['$agentId/$conversation'] ?? ConversationPresence.unknown,
     );
     spans = SessionAgentSpanDao(database);
     continuations = SessionContinuations(
@@ -650,6 +662,327 @@ void main() {
       expect(events, ['hold s1', 'release s1']);
     },
   );
+
+  group('moving a session between its terminal and its chat', () {
+    Matcher refused(String words) => throwsA(
+      isA<StateError>().having((e) => e.message, 'message', contains(words)),
+    );
+
+    /// Row s1 exactly as it was, on its own conversation, nothing recorded.
+    void untouched({String installation = 'a1'}) {
+      final row = rows().getById('s1')!;
+      expect(row.agentInstallationId, installation);
+      expect(row.externalSessionId, 'conv-1');
+      expect(spans.forSession('s1'), isEmpty);
+    }
+
+    void install(String id, String agentId, {List<String> leading = const []}) {
+      database.execute(
+        'INSERT INTO agent_installations (id, agent_kind, environment_id, '
+        'executable_path, created_at, executable_by_user, leading_arguments) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?);',
+        [id, agentId, 'local', '/bin/$id', '$t0', 1, jsonEncode(leading)],
+      );
+    }
+
+    test('a running terminal session goes on in the chat: the same row, title '
+        'and conversation, loaded by its id, with nothing typed', () async {
+      await launches.resume('s1');
+
+      final started = await continuations.switchForm(
+        sessionId: 's1',
+        form: AgentRunForm.chat,
+      );
+
+      expect(started.session.id, 's1');
+      expect(closeReasons, [SessionEndedWithoutCode.switched]);
+      expect(acpStarts.single.resumeSessionId, 'conv-1');
+      expect(acpStarts.single.mustResume, isTrue);
+      expect(acpAgent.loadSessionParams.single['sessionId'], 'conv-1');
+      expect(acpAgent.newSessionParams, isEmpty);
+      expect(acpAgent.prompts, isEmpty);
+      final row = rows().getById('s1')!;
+      expect(row.agentInstallationId, 'acp1');
+      expect(row.externalSessionId, 'conv-1');
+      expect(row.title, 'Cart speed');
+      expect(row.repositoryId, 'r1');
+      expect(row.status, SessionStatus.running);
+      expect(rows().getAll(), hasLength(1));
+      expect(
+        spans
+            .forSession('s1')
+            .map(
+              (s) => (
+                s.agentInstallationId,
+                s.externalSessionId,
+                s.firstMessageOrdinal,
+                s.carriedPacket,
+              ),
+            ),
+        [('a1', 'conv-1', null, null), ('acp1', 'conv-1', 0, null)],
+      );
+      expect(switched, ['s1']);
+    });
+
+    test(
+      'and back again, the terminal resuming that same conversation',
+      () async {
+        await launches.resume('s1');
+        await continuations.switchForm(
+          sessionId: 's1',
+          form: AgentRunForm.chat,
+        );
+
+        await continuations.switchForm(
+          sessionId: 's1',
+          form: AgentRunForm.terminal,
+        );
+
+        expect(registry.findAcp('karmashala_s1'), isNull);
+        final argv = pty.started.last.argv;
+        expect(argv.first, '/bin/claude');
+        expect(argv.join(' '), contains('--resume conv-1'));
+        expect(argv, isNot(contains('--append-system-prompt')));
+        final row = rows().getById('s1')!;
+        expect(row.agentInstallationId, 'a1');
+        expect(row.externalSessionId, 'conv-1');
+        expect(spans.forSession('s1').map((s) => s.externalSessionId).toSet(), {
+          'conv-1',
+        });
+      },
+    );
+
+    test('a stopped session starts in the other form', () async {
+      final started = await continuations.switchForm(
+        sessionId: 's1',
+        form: AgentRunForm.chat,
+      );
+      expect(closeReasons, isEmpty);
+      expect(started.session.agentInstallationId, 'acp1');
+      expect(acpStarts.single.resumeSessionId, 'conv-1');
+    });
+
+    test('Codex moves on its thread', () async {
+      install('cx', AgentIds.codexAcp);
+      database.execute(
+        "UPDATE sessions SET agent_installation_id = 'c1' WHERE id = 's1';",
+      );
+      await continuations.switchForm(sessionId: 's1', form: AgentRunForm.chat);
+      expect(acpStarts.single.agentId, AgentIds.codexAcp);
+      expect(acpStarts.single.resumeSessionId, 'conv-1');
+
+      await continuations.switchForm(
+        sessionId: 's1',
+        form: AgentRunForm.terminal,
+      );
+      expect(pty.started.last.argv, containsAllInOrder(['resume', 'conv-1']));
+    });
+
+    test('Antigravity moves only where the CLI runs its own chat', () async {
+      install('ag', AgentIds.antigravity);
+      install('agx', AgentIds.antigravityAcp);
+      database.execute(
+        "UPDATE sessions SET agent_installation_id = 'ag' WHERE id = 's1';",
+      );
+      await expectLater(
+        continuations.switchForm(sessionId: 's1', form: AgentRunForm.chat),
+        refused('own conversations'),
+      );
+      untouched(installation: 'ag');
+
+      database.execute(
+        'UPDATE agent_installations SET leading_arguments = ? WHERE id = ?;',
+        [
+          jsonEncode(['acp']),
+          'agx',
+        ],
+      );
+      await continuations.switchForm(sessionId: 's1', form: AgentRunForm.chat);
+      expect(acpStarts.single.resumeSessionId, 'conv-1');
+    });
+
+    test('a chat that holds no record of the conversation leaves the row on '
+        'it, the terminal running again, and says so', () async {
+      await launches.resume('s1');
+      newAcpAgent = () => FakeAcpAgent(holdsNoConversations: true);
+
+      await expectLater(
+        continuations.switchForm(sessionId: 's1', form: AgentRunForm.chat),
+        refused('still on its conversation'),
+      );
+
+      expect(acpAgent.newSessionParams, isEmpty);
+      untouched();
+      expect(launches.runsHere('s1'), isTrue);
+      expect(pty.started.last.argv.join(' '), contains('--resume conv-1'));
+      expect(rows().getById('s1')!.status, SessionStatus.running);
+    });
+
+    test(
+      'a stopped session whose move failed stays stopped, as it was',
+      () async {
+        newAcpAgent = () => FakeAcpAgent(supportsLoadSession: false);
+        await expectLater(
+          continuations.switchForm(sessionId: 's1', form: AgentRunForm.chat),
+          refused('still on its conversation'),
+        );
+        untouched();
+        expect(pty.started, isEmpty);
+        expect(rows().getById('s1')!.status, SessionStatus.completed);
+      },
+    );
+
+    test('a conversation the agent has no record of is refused before '
+        'anything stops, and the row is not repaired onto another', () async {
+      await launches.resume('s1');
+      presence['${AgentIds.claudeCode}/conv-1'] = ConversationPresence.absent;
+      presence['${AgentIds.claudeCode}/s1'] = ConversationPresence.present;
+      await expectLater(
+        continuations.switchForm(sessionId: 's1', form: AgentRunForm.chat),
+        refused('no record'),
+      );
+      expect(closeReasons, isEmpty);
+      untouched();
+    });
+
+    test('is refused mid-turn, and nothing stops', () async {
+      await launches.resume('s1');
+      running = true;
+      await expectLater(
+        continuations.switchForm(sessionId: 's1', form: AgentRunForm.chat),
+        refused('turn'),
+      );
+      expect(closeReasons, isEmpty);
+      untouched();
+    });
+
+    test(
+      'is refused, in words, where there is no other form to go to',
+      () async {
+        await expectLater(
+          continuations.switchForm(
+            sessionId: 's1',
+            form: AgentRunForm.terminal,
+          ),
+          refused('already'),
+        );
+        database.execute("DELETE FROM agent_installations WHERE id = 'acp1';");
+        await expectLater(
+          continuations.switchForm(sessionId: 's1', form: AgentRunForm.chat),
+          refused('not installed'),
+        );
+        install('gr', AgentIds.grok);
+        database.execute(
+          "UPDATE sessions SET agent_installation_id = 'gr' WHERE id = 's1';",
+        );
+        await expectLater(
+          continuations.switchForm(
+            sessionId: 's1',
+            form: AgentRunForm.terminal,
+          ),
+          refused('only'),
+        );
+        expect(spans.forSession('s1'), isEmpty);
+      },
+    );
+
+    test('is refused with no conversation yet, and while another session '
+        'runs the same one', () async {
+      rows().insert(
+        Session(
+          id: 's2',
+          repositoryId: 'r1',
+          agentInstallationId: 'a2',
+          title: 'The other one',
+          useWorktree: false,
+          status: SessionStatus.completed,
+          createdAt: t0,
+          externalSessionId: 'conv-1',
+        ),
+      );
+      await launches.resume('s2');
+      await expectLater(
+        continuations.switchForm(sessionId: 's1', form: AgentRunForm.chat),
+        refused('The other one'),
+      );
+      untouched();
+      await launches.end('s2');
+
+      database.execute(
+        "UPDATE sessions SET external_session_id = NULL WHERE id = 's1';",
+      );
+      await expectLater(
+        continuations.switchForm(sessionId: 's1', form: AgentRunForm.chat),
+        refused('no conversation yet'),
+      );
+    });
+
+    test('starts this row, not another one sharing its conversation', () async {
+      rows().insert(
+        Session(
+          id: 's0',
+          repositoryId: 'r1',
+          agentInstallationId: 'acp1',
+          title: 'An older row',
+          useWorktree: false,
+          status: SessionStatus.completed,
+          createdAt: t0.subtract(const Duration(days: 1)),
+          externalSessionId: 'conv-1',
+        ),
+      );
+      final started = await continuations.switchForm(
+        sessionId: 's1',
+        form: AgentRunForm.chat,
+      );
+      expect(started.session.id, 's1');
+      expect(acpStarts.single.sessionId, 's1');
+    });
+
+    test('keeps the mode the person chose, in the other form\'s same mode, '
+        'and an unchosen one unchosen', () async {
+      rows().updatePermissionMode('s1', 'mode=plan');
+      await continuations.switchForm(sessionId: 's1', form: AgentRunForm.chat);
+      expect(acpStarts.single.startModeId, 'plan');
+      expect(rows().getById('s1')!.permissionMode, 'mode=plan');
+
+      rows().updatePermissionMode('s1', null);
+      await continuations.switchForm(
+        sessionId: 's1',
+        form: AgentRunForm.terminal,
+      );
+      expect(rows().getById('s1')!.permissionMode, isNull);
+    });
+
+    test(
+      'keeps the model, which both forms of one program name alike',
+      () async {
+        rows().updateModel('s1', 'claude-opus-5-5');
+        await continuations.switchForm(
+          sessionId: 's1',
+          form: AgentRunForm.chat,
+        );
+        expect(acpStarts.single.startModelId, 'claude-opus-5-5');
+        expect(rows().getById('s1')!.modelId, 'claude-opus-5-5');
+      },
+    );
+
+    test('leaves an armed resume armed: it is the same agent', () async {
+      await launches.resume('s1');
+      final cancelled = <String>[];
+      final events = <String>[];
+      await reading(
+        const [],
+        cancelResume: (id, _) {
+          cancelled.add(id);
+          return true;
+        },
+        holdQueue: (id) => events.add('hold $id'),
+        releaseQueue: (id) => events.add('release $id'),
+      ).switchForm(sessionId: 's1', form: AgentRunForm.chat);
+      expect(cancelled, isEmpty);
+      expect(events, ['hold s1', 'release s1']);
+    });
+  });
 
   test('a handoff or fork of a switched session carries every agent\'s '
       'turns, and the CLI\'s own fork is not offered', () async {

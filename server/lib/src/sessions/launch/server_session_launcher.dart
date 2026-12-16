@@ -220,6 +220,10 @@ class ServerSessionLauncher {
   /// [SessionStarted.wait], a new session's row is written `created`, and it
   /// starts by itself when a slot frees. [priority] says whose launch it is;
   /// [startAnyway] is a person's confirmed override of the limits.
+  ///
+  /// [keepRowId] continues exactly that row on exactly the conversation [spec]
+  /// names: no other row sharing it is answered, the row is never pointed at
+  /// another, and a conversation that cannot be resumed fails the start.
   Future<SessionStarted> start(
     SessionStartSpec spec, {
     String? freshConversationId,
@@ -227,6 +231,7 @@ class ServerSessionLauncher {
     bool startAnyway = false,
     LaunchReservation? reservation,
     String? waitingRowId,
+    String? keepRowId,
   }) async {
     if (spec.restartSessionId != null &&
         (spec.resumeConversationId != null ||
@@ -272,7 +277,14 @@ class ServerSessionLauncher {
 
     // Already running here, with no second process wanted: that *is* it.
     final held = _heldRowFor(spec, repository);
-    if (held != null) return _adopted(held);
+    if (held != null) {
+      if (keepRowId != null && held.id != keepRowId) {
+        throw StateError(
+          '"${held.title}" is already running this conversation.',
+        );
+      }
+      return _adopted(held);
+    }
 
     _refuseIfForbidden(agentId, spec.resumeConversationId);
 
@@ -296,15 +308,13 @@ class ServerSessionLauncher {
     installation = await _usable(installation);
 
     var resumeId = spec.resumeConversationId;
-    Session? reused =
-        _reusableForResume(spec, repository, installation) ??
-        _reusableForRestart(spec, repository, installation);
-    final resolved = await _conversationToResume(
-      spec,
-      installation,
-      repository,
-      reused,
-    );
+    Session? reused = keepRowId != null
+        ? sessions.getById(keepRowId)
+        : _reusableForResume(spec, repository, installation) ??
+              _reusableForRestart(spec, repository, installation);
+    final resolved = keepRowId != null
+        ? null
+        : await _conversationToResume(spec, installation, repository, reused);
     if (resolved != null) {
       resumeId = resolved.conversationId;
       reused = resolved.row ?? reused;
@@ -406,6 +416,7 @@ class ServerSessionLauncher {
           payload: {
             'spec': spec.toJson(),
             'freshConversationId': ?freshConversationId,
+            'keepRowId': ?keepRowId,
           },
         ),
         startAnyway: startAnyway,
@@ -445,6 +456,7 @@ class ServerSessionLauncher {
           fresh: restarting,
           freshConversationId: restarting ? freshConversationId : null,
           resumeConversationId: restarting ? null : resumeId,
+          mustResume: keepRowId != null,
           forkConversationId: spec.forkConversationId,
           parentSessionId: spec.parentSessionId,
           parentLink: spec.parentLink,
@@ -488,7 +500,8 @@ class ServerSessionLauncher {
   /// One already running here is answered as it is. [restart] ends it first.
   /// A resume of a row another resume is still starting waits for that one,
   /// so two callers never start two processes (a boot's automatic continue
-  /// and a client reopening the same row).
+  /// and a client reopening the same row). [keepConversation] fails rather
+  /// than leave the row or its conversation ([start]'s `keepRowId`).
   Future<SessionStarted> resume(
     String sessionId, {
     bool restart = false,
@@ -498,10 +511,14 @@ class ServerSessionLauncher {
     int columns = 120,
     int rows = 40,
     LaunchPriority priority = LaunchPriority.interactive,
+    bool keepConversation = false,
+    bool startAnyway = false,
   }) {
     Future<SessionStarted> now() => _resume(
       sessionId,
       priority: priority,
+      keepConversation: keepConversation,
+      startAnyway: startAnyway,
       restart: restart,
       prompt: prompt,
       systemPrompt: systemPrompt,
@@ -533,6 +550,8 @@ class ServerSessionLauncher {
     required int columns,
     required int rows,
     required LaunchPriority priority,
+    required bool keepConversation,
+    required bool startAnyway,
     String? systemPrompt,
     String? freshConversationId,
   }) async {
@@ -563,6 +582,9 @@ class ServerSessionLauncher {
     }
     final conversation = row.externalSessionId;
     final hasConversation = conversation != null && conversation.isNotEmpty;
+    if (keepConversation && !hasConversation) {
+      throw StateError('This session has no conversation yet.');
+    }
     return start(
       SessionStartSpec(
         repositoryId: row.repositoryId,
@@ -580,6 +602,8 @@ class ServerSessionLauncher {
       ),
       freshConversationId: freshConversationId,
       priority: priority,
+      startAnyway: startAnyway,
+      keepRowId: keepConversation ? row.id : null,
     );
   }
 
@@ -671,6 +695,7 @@ class ServerSessionLauncher {
         priority: ticket.claim.priority,
         reservation: reservation,
         waitingRowId: waitingNew ? row.id : null,
+        keepRowId: ticket.claim.payload['keepRowId'] as String?,
       );
     } on Object catch (error) {
       log?.call('Waited launch ${row.id} did not start: $error');

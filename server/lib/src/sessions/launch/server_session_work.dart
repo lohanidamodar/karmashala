@@ -82,6 +82,10 @@ class ServerSessionWork implements SessionWork {
           instruction: r.instruction,
           permissionMode: r.permissionMode,
         ),
+        final SessionSwitchForm r => await continuations.switchForm(
+          sessionId: r.sessionId,
+          form: r.form,
+        ),
         final SessionFork r => await continuations.fork(
           sessionId: r.sessionId,
           instruction: r.instruction,

@@ -80,6 +80,7 @@ import 'package:agent_cli/descriptors.dart'
         AgentStatusReport,
         AgentStatusSource,
         AgentRegistry,
+        AgentRunForm,
         AgentWaitKind;
 import 'package:agent_cli/discovery.dart';
 import 'package:karmashala_notifications/attention.dart';

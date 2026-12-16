@@ -2,7 +2,12 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:agent_cli/descriptors.dart'
-    show AgentModelCatalog, AgentQuestionSet, AgentRewindPoints, PermissionRisk;
+    show
+        AgentModelCatalog,
+        AgentQuestionSet,
+        AgentRewindPoints,
+        AgentRunForm,
+        PermissionRisk;
 import 'package:agent_cli/discovery.dart';
 import 'package:agent_cli/process.dart';
 import 'package:karmashala_agent_status/karmashala_agent_status.dart'
@@ -459,6 +464,11 @@ final class _Arguments {
     }
     throw DataRefused.invalid('$kind: "$key" must be a list of strings');
   }
+
+  /// An agent's form by its name; another word is refused, never guessed.
+  AgentRunForm runForm(String key) =>
+      AgentRunForm.values.asNameMap()[values[key]] ??
+      (throw DataRefused.invalid('$kind: "$key" must be terminal or chat'));
 
   int integer(String key) {
     final value = values[key];
