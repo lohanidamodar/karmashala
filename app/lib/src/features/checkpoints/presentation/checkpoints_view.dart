@@ -76,7 +76,7 @@ class _CheckpointsViewState extends ConsumerState<CheckpointsView> {
     if (!asked.hasValue && !asked.hasError) {
       return const Center(
         child: InlineSpinner(
-          size: InlineSpinnerSize.medium,
+          size: InlineSpinnerSize.large,
           semanticsLabel: 'Reading checkpoints',
         ),
       );

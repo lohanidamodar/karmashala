@@ -264,7 +264,12 @@ class _Spread extends StatelessWidget {
             padding: const EdgeInsets.symmetric(vertical: Insets.hair),
             child: Row(
               children: [
-                SizedBox(width: 12, child: Text('$stars', style: style)),
+                SizedBox(
+                  width: MediaQuery.textScalerOf(
+                    context,
+                  ).scale(LabelColumn.digit),
+                  child: Text('$stars', style: style),
+                ),
                 const SizedBox(width: Insets.xs),
                 Expanded(
                   child: ClipRRect(
@@ -279,7 +284,9 @@ class _Spread extends StatelessWidget {
                 ),
                 const SizedBox(width: Insets.sm),
                 SizedBox(
-                  width: 28,
+                  width: MediaQuery.textScalerOf(
+                    context,
+                  ).scale(LabelColumn.count),
                   child: Text(
                     '$count',
                     textAlign: TextAlign.end,

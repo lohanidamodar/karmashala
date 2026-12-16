@@ -209,14 +209,17 @@ class _Surface extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Padding(padding: const EdgeInsets.only(top: 2), child: leading),
+          Padding(
+            padding: const EdgeInsets.only(top: Insets.xxs),
+            child: leading,
+          ),
           const SizedBox(width: Insets.sm),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(title, style: theme.textTheme.labelLarge),
-                const SizedBox(height: 2),
+                const SizedBox(height: Insets.xxs),
                 // Selectable: the point of the sentence is a path to paste.
                 SelectableText(
                   detail,

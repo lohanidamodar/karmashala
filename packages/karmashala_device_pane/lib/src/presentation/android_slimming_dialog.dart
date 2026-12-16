@@ -274,7 +274,7 @@ class _CategoryTile extends StatelessWidget {
           Text(category.description, style: theme.textTheme.bodySmall),
           for (final loss in losses)
             Padding(
-              padding: const EdgeInsets.only(top: 2),
+              padding: const EdgeInsets.only(top: Insets.xxs),
               child: Text(
                 loss,
                 style: theme.textTheme.bodySmall?.copyWith(

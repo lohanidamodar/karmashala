@@ -1,3 +1,4 @@
+import 'package:karmashala_ui/panes.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -48,7 +49,10 @@ class PipelineRunDetail extends ConsumerWidget {
     final run = ref.watch(pipelinesProvider.select((s) => s.runs[runId]));
     final theme = Theme.of(context);
     if (run == null) {
-      return const Center(child: Text('This run is no longer listed.'));
+      return const PanePlaceholder(
+        message: 'This run is no longer listed.',
+        icon: AppIcons.treeStructure,
+      );
     }
     return ListView(
       key: ValueKey('pipeline-detail:$runId'),

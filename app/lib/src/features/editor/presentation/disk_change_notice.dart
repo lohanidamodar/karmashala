@@ -126,14 +126,14 @@ Future<void> showDiskCompareDialog(
           itemBuilder: (context, index) =>
               DiffLineTile(line: diff.lines[index]),
         ),
-        FileEditDiffStatus.empty => const Center(
-          child: Text('The text on disk is the same as yours.'),
+        FileEditDiffStatus.empty => const PanePlaceholder(
+          message: 'The text on disk is the same as yours.',
         ),
-        FileEditDiffStatus.binary => const Center(
-          child: Text('The file on disk is no longer text.'),
+        FileEditDiffStatus.binary => const PanePlaceholder(
+          message: 'The file on disk is no longer text.',
         ),
-        FileEditDiffStatus.tooLarge => const Center(
-          child: Text('Too large to compare here.'),
+        FileEditDiffStatus.tooLarge => const PanePlaceholder(
+          message: 'Too large to compare here.',
         ),
       };
       return AlertDialog(

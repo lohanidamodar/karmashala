@@ -1,3 +1,4 @@
+import 'package:karmashala_ui/panes.dart';
 import '../application/session_active_model_providers.dart';
 import '../../workspaces/data/workspace_data.dart';
 import 'dart:async';
@@ -716,7 +717,10 @@ class _SessionTranscriptViewState extends ConsumerState<SessionTranscriptView>
     return transcript.when(
       loading: () =>
           const Center(child: InlineSpinner(size: InlineSpinnerSize.large)),
-      error: (e, _) => Center(child: Text('$e')),
+      error: (e, _) => PanePlaceholder(
+        message: 'Could not read this session: $e',
+        icon: AppIcons.warningCircle,
+      ),
       data: (messages) {
         final detail = _detailWithArtifacts(messages, artifacts, visuals);
         final unplaced = _placement.unplaced;

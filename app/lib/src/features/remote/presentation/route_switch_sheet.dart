@@ -171,7 +171,7 @@ class LinkRouteChip extends ConsumerWidget {
             borderRadius: BorderRadius.circular(Radii.sm),
             onTap: () => unawaited(showRouteSwitch(context, ref)),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 48),
+              constraints: const BoxConstraints(minHeight: Touch.target),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: Insets.sm),
                 child: Row(

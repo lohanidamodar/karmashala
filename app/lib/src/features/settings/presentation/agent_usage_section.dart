@@ -250,7 +250,7 @@ class _UsageCardState extends ConsumerState<_UsageCard> {
               children: [
                 Icon(
                   AppIcons.userCircle,
-                  size: 13,
+                  size: Chrome.iconSmall,
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
                 const SizedBox(width: Insets.xs),

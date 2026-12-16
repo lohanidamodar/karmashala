@@ -107,12 +107,8 @@ class _ArtifactRow extends ConsumerWidget {
       key: ValueKey('artifact-row-${artifact.id}'),
       dense: true,
       selected: selected,
-      leading: Icon(artifactKindIcon(artifact.kind), size: 18),
-      title: Text(
-        artifact.title,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      ),
+      leading: Icon(artifactKindIcon(artifact.kind), size: Chrome.iconTitle),
+      title: Text(artifact.title, maxLines: 1, overflow: TextOverflow.ellipsis),
       subtitle: Text(
         '${artifactKindLabel(artifact.kind)} · revision ${artifact.revision}'
         '${stale == null ? '' : ' · source ${_staleWord(stale.reason)}'}',

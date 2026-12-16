@@ -46,7 +46,7 @@ class SessionMediaPanel extends ConsumerWidget {
       // pictures should be is worse than a sentence saying what happened.
       error: (error, _) => PanePlaceholder(
         message: 'Could not read this session: $error',
-        icon: AppIcons.image,
+        icon: AppIcons.warningCircle,
       ),
     );
   }

@@ -141,7 +141,7 @@ class _DockButtonRow extends StatelessWidget {
         Expanded(
           child: Wrap(
             spacing: Insets.sm,
-            runSpacing: 6,
+            runSpacing: Insets.xsm,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: buttons,
           ),

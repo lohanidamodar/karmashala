@@ -205,7 +205,9 @@ class _ToolchainRow extends StatelessWidget {
           ),
           const SizedBox(width: Insets.xs),
           SizedBox(
-            width: 110,
+            width: MediaQuery.textScalerOf(
+              context,
+            ).clamp(maxScaleFactor: 1.3).scale(LabelColumn.wide),
             child: Text(toolchain.label, style: theme.textTheme.bodySmall),
           ),
           Expanded(
