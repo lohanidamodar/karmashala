@@ -114,8 +114,16 @@ class RelayTransport extends ReconnectingTransport {
   int? get lastCloseCode => _lastCloseCode;
   int? _lastCloseCode;
 
+  /// Whether the last attempt found the rendezvous already holding two
+  /// sockets. For an end that dials its peer that is usually its own last
+  /// socket, dead without the relay having noticed: asking here again is
+  /// refused until it does, which can take minutes.
+  bool get rendezvousBusy => _rendezvousBusy;
+  bool _rendezvousBusy = false;
+
   @override
   Future<void> connectOnce() async {
+    _rendezvousBusy = false;
     // `.timeout()` cancels nothing: a socket that opens after it fired would
     // hold the rendezvous generation for a transport that has moved on.
     final pending = WebSocket.connect(endpoint.toString());
@@ -129,6 +137,9 @@ class RelayTransport extends ReconnectingTransport {
           onError: (Object _) {},
         ),
       );
+      rethrow;
+    } on WebSocketException catch (error) {
+      _rendezvousBusy = error.httpStatusCode == RelayStatus.rendezvousBusy;
       rethrow;
     }
     socket.pingInterval = heartbeat;
@@ -202,6 +213,7 @@ class RelayTransport extends ReconnectingTransport {
     await subscription.cancel();
     _socket = null;
     _lastCloseCode = socket.closeCode;
+    _rendezvousBusy = socket.closeCode == kCloseBusy;
     onLog?.call('relay closed the connection (${socket.closeCode})');
   }
 

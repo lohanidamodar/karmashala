@@ -61,6 +61,10 @@ class _DesktopLinkKeeper {
   /// whether anything arrived after its ping.
   var _heard = 0;
 
+  /// Whether a relay refused this pass of the heal loop because the
+  /// rendezvous still holds two sockets.
+  var _rendezvousTaken = false;
+
   /// Cuts the heal loop's wait between passes short.
   Completer<void>? _healWake;
 
@@ -279,8 +283,10 @@ class _DesktopLinkKeeper {
     DesktopLinkResume resume,
   ) async {
     var pass = 0;
+    var takenPasses = 0;
     bool waiting() => !current.isClosed && current.suspended && !_released;
     while (waiting()) {
+      _rendezvousTaken = false;
       List<DesktopResumeRoute> routes;
       try {
         routes = await resume.routes(generation);
@@ -327,6 +333,19 @@ class _DesktopLinkKeeper {
         }
       }
       if (!waiting()) return;
+      takenPasses = _rendezvousTaken ? takenPasses + 1 : 0;
+      if (takenPasses >= kDesktopTakenPasses) {
+        // The relay still holds the socket this link lost, so nothing sealed
+        // for this generation can reach the server there. It waits on the
+        // next one already: a fresh dial lands at once.
+        _heal?.cancel();
+        _tell(
+          'link to ${resume.hostName}: the relay still holds its dead '
+          'connection; retired, redialling',
+        );
+        current.close('the relay still holds the dropped connection');
+        return;
+      }
       final wait =
           kDesktopResumeDelays[pass < kDesktopResumeDelays.length
               ? pass
@@ -433,6 +452,7 @@ class _DesktopLinkKeeper {
       adopting: true,
     );
     route.noted?.call(outcome == null || outcome.refused);
+    if (outcome != null && _taken(transport)) _rendezvousTaken = true;
     return outcome;
   }
 
@@ -847,6 +867,10 @@ class _DesktopLinkKeeper {
     }
   }
 }
+
+/// Whether [transport] was refused by a relay whose rendezvous is full.
+bool _taken(RemoteTransport transport) =>
+    transport is RelayTransport && transport.rendezvousBusy;
 
 /// One `link.resume` over one socket.
 class _ResumeAttempt {

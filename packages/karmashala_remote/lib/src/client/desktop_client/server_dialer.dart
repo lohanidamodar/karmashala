@@ -567,7 +567,9 @@ class DesktopServerDialer {
         }
         notes.add('$label: ${error.message}');
         onLog?.call('$path attempt at $label failed: ${error.message}');
-        if (!socketOpened) break;
+        // A full rendezvous is an answer too: the server is past it, or an
+        // older socket of ours is still in it.
+        if (!socketOpened && !_taken(transport)) break;
       } finally {
         await watching.cancel();
       }
