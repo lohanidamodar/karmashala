@@ -17,6 +17,12 @@ installs claim the same version name.
 
 ---
 
+## 1.34.36 — 2026-12-17 (build 103)
+
+- **The machine switcher is back on the phone's top bar.** Over a relay, the route's name, the usage button, the bot, search and the needs-you count took the whole bar, and the machine's name, the way to switch machines, was squeezed to nothing. The route is now the switcher's own icon (a globe on a relay, Wi-Fi on your network), and the Machines sheet opens with a Route row for changing it.
+
+Checked by widget tests at 360 px, at text sizes 1.0 and 1.6, with a relay, two usage accounts and sessions waiting; not yet seen on a phone.
+
 ## 1.34.35 — 2026-12-16 (build 102)
 
 - **The iOS Simulator live view is back in the macOS release.** Its WebDriverAgent runner is not in the repository, and the CI build did not fetch it, so a simulator row offered only the power button. The release now fetches the pinned runner and refuses to build without it.
