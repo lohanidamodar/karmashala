@@ -264,6 +264,96 @@ void main() {
     expect(scout.inCooldown(_hostOf(hint)), isFalse);
     expect(await echo(link, [7, 8]), [7, 8]);
   });
+
+  /// A phone away from home, reaching the server over a relay on the
+  /// internet. [open] says what each socket meets.
+  Future<(DesktopServerDialer, CompanionStore, List<String>)> overHosted(
+    RemoteTransport Function(RendezvousId rendezvous) open,
+  ) async {
+    await start();
+    final hosted = Uri.parse('wss://relay.example.test');
+    final store = InMemoryCompanionStore();
+    await CompanionPairing(
+      hostId: _hostId,
+      deviceId: _deviceId,
+      deviceKey: await deviceKey(),
+      capabilities: CapabilitySet.of([Capability.desktopClient]),
+      relay: hosted,
+      candidates: [RelayCandidate(url: hosted)],
+      generation: kFirstSessionGeneration,
+      hostName: 'desk',
+    ).save(store);
+    final logs = <String>[];
+    addTearDown(() => printOnFailure('client log:\n${logs.join('\n')}'));
+    final dialer = DesktopServerDialer(
+      store: store,
+      timeout: const Duration(seconds: 5),
+      relayFactory: (_, rendezvous) => open(rendezvous),
+      onLog: logs.add,
+    );
+    addTearDown(dialer.close);
+    return (dialer, store, logs);
+  }
+
+  test('a resume that fails over the hosted relay as the phone thaws does not '
+      'set that relay aside', () async {
+    late RemoteTransport live;
+    var nowhere = false;
+    final (dialer, store, logs) = await overHosted(
+      (rendezvous) => live = relayTransport(
+        nowhere ? Uri.parse('http://127.0.0.1:1') : relayUri,
+        rendezvous,
+      ),
+    );
+    final link = await dialer.dial(
+      (await CompanionPairing.load(store))!,
+      resumeOffered: () => true,
+    );
+    addTearDown(() => link.close());
+
+    nowhere = true;
+    await live.close();
+    await until(() => logs.any((l) => l.startsWith('resuming the link')));
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    final saved = (await CompanionPairing.load(store))!;
+    final hosted = saved.candidates.singleWhere(
+      (c) => c.url.host == 'relay.example.test',
+    );
+    expect(hosted.lastFailureAt, isNull);
+  });
+
+  test('a return to the app does not wait out an attempt that was dialled '
+      'before it', () async {
+    // Takes connections and says nothing: the network the phone just left.
+    final dead = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(dead.close);
+    dead.listen((socket) => socket.listen((_) {}, onError: (Object _) {}));
+    late RemoteTransport live;
+    var gone = false;
+    final (dialer, store, logs) = await overHosted(
+      (rendezvous) => live = relayTransport(
+        gone ? Uri.parse('http://127.0.0.1:${dead.port}') : relayUri,
+        rendezvous,
+      ),
+    );
+    final link = await dialer.dial(
+      (await CompanionPairing.load(store))!,
+      resumeOffered: () => true,
+    );
+    addTearDown(() => link.close());
+
+    final first = live;
+    gone = true;
+    await first.close();
+    await until(() => !identical(live, first));
+
+    gone = false;
+    final returned = Stopwatch()..start();
+    dialer.proveLinks();
+    await until(() => logs.any((l) => l.startsWith('resumed link')));
+    expect(returned.elapsed, lessThan(const Duration(seconds: 3)));
+    expect(await echo(link, [6, 7]), [6, 7]);
+  });
 }
 
 DiscoveredHost _hostOf(String hint) {

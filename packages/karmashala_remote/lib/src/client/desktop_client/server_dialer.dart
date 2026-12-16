@@ -397,8 +397,14 @@ class DesktopServerDialer {
       timeout: timeout,
       open: () async =>
           _relayFactory(url, await rendezvousFor(key, generation)),
+      // Like a LAN address below, a relay on the internet is not set aside
+      // by a resume: the first pass runs as a phone thaws or changes network,
+      // and its failure says nothing about the relay. One on this network is,
+      // so a phone that left home stops waiting for it.
       noted: (answered) {
-        if (!answered) unawaited(_noteRelayFailure(saved, url));
+        if (!answered && isLocalRelay(url)) {
+          unawaited(_noteRelayFailure(saved, url));
+        }
       },
       relayHost: url.host,
       relay: url,

@@ -68,6 +68,9 @@ class _DesktopLinkKeeper {
   /// Cuts the heal loop's wait between passes short.
   Completer<void>? _healWake;
 
+  /// A wake that came while a pass was running: the next follows at once.
+  var _healAgain = false;
+
   /// Frames before the link exists: the switch's envelopes.
   final void Function(Envelope envelope, SealedFrame opened) onEnvelope;
 
@@ -287,6 +290,7 @@ class _DesktopLinkKeeper {
     bool waiting() => !current.isClosed && current.suspended && !_released;
     while (waiting()) {
       _rendezvousTaken = false;
+      _healAgain = false;
       List<DesktopResumeRoute> routes;
       try {
         routes = await resume.routes(generation);
@@ -346,6 +350,10 @@ class _DesktopLinkKeeper {
         current.close('the relay still holds the dropped connection');
         return;
       }
+      if (_healAgain) {
+        pass = 0;
+        continue;
+      }
       final wait =
           kDesktopResumeDelays[pass < kDesktopResumeDelays.length
               ? pass
@@ -379,7 +387,14 @@ class _DesktopLinkKeeper {
       return;
     }
     if (current.suspended) {
+      _healAgain = true;
       _wakeHeal();
+      // A dial still waiting for its socket set out over the network as it
+      // was: it is not waited for.
+      final attempt = _attempt;
+      if (attempt != null && !attempt.isConnected) {
+        attempt.fail('the app came back, or the network changed');
+      }
       _endUnlessResumed(current, resume);
       return;
     }
