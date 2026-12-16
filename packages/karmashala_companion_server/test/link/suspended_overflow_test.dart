@@ -225,6 +225,48 @@ void main() {
     expect(dao.getById(_deviceId.value)!.generation, greaterThan(generation));
   });
 
+  test('over a relay too: the rendezvous stays answered after the overflow, '
+      'so the client coming back is refused at once', () async {
+    await start();
+    final store = InMemoryCompanionStore();
+    await CompanionPairing(
+      hostId: _hostId,
+      deviceId: _deviceId,
+      deviceKey: await deviceKey(),
+      capabilities: CapabilitySet.of([Capability.desktopClient]),
+      relay: relayUri,
+      generation: kFirstSessionGeneration,
+      hostName: 'desk',
+    ).save(store);
+    final net = ClientNet();
+    final logs = <String>[];
+    addTearDown(() => printOnFailure('client log:\n${logs.join('\n')}'));
+    final dialer = DesktopServerDialer(
+      store: store,
+      timeout: const Duration(seconds: 1),
+      relayFactory: (relay, rendezvous) => net.live = relayTransport(
+        net.up ? relay : Uri.parse('http://127.0.0.1:1'),
+        rendezvous,
+      ),
+      onLog: logs.add,
+    );
+    addTearDown(dialer.close);
+    final link = await dialer.dial(
+      (await CompanionPairing.load(store))!,
+      resumeOffered: () => true,
+    );
+
+    await overflowWhileAway(net);
+    net.up = true;
+    await link.done.timeout(const Duration(seconds: 10));
+    expect(link.closeReason, contains(kLinkEndedWhileSuspended));
+    expect(serverLogs, contains(contains('refused a link.resume')));
+
+    final again = await dialer.dial((await CompanionPairing.load(store))!);
+    addTearDown(() => again.close());
+    expect(await echo(again, [1, 2, 3]), [1, 2, 3]);
+  });
+
   test('the tombstone expires with the grace: a resume after it finds '
       'nobody, as before', () async {
     final host = await start(

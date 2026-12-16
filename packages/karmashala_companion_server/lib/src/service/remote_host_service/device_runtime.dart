@@ -675,6 +675,9 @@ class _DeviceRuntime {
     if (heldOpen) _bury(active, reason);
     final transport = active.transport;
     await _retireGeneration(active.generation);
+    // Buried, and met over a relay: that listener is where the tombstone
+    // answers the client, so it waits there until the tombstone expires.
+    if (heldOpen && _isRelayListener(transport)) return;
     try {
       await transport.close();
     } on Object {
