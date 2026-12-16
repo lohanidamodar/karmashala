@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:agent_cli/descriptors.dart' show AgentRunForm;
 import 'package:agent_cli/process.dart' show EnvironmentPath;
 import 'package:karmashala_data_protocol/karmashala_data_protocol.dart';
 import 'package:karmashala_launch/karmashala_launch.dart' show AgentPaneLaunch;
@@ -120,6 +121,8 @@ void main() {
         permissionMode: 'mode=plan',
       ),
       const SessionSwitchAgent(sessionId: 's1', targetInstallationId: 'i2'),
+      const SessionSwitchForm(sessionId: 's1', form: AgentRunForm.chat),
+      const SessionSwitchForm(sessionId: 's1', form: AgentRunForm.terminal),
       const ClientActive(focusedPaneId: 'p1'),
       const ClientActive(),
     ];

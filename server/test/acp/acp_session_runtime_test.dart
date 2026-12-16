@@ -1119,6 +1119,39 @@ void main() {
     },
   );
 
+  for (final (why, agent) in [
+    (
+      'holds no such conversation',
+      () => FakeAcpAgent(holdsNoConversations: true),
+    ),
+    ('cannot load one', () => FakeAcpAgent(supportsLoadSession: false)),
+  ]) {
+    test('a start that must resume fails, opening nothing, when the agent '
+        '$why', () async {
+      final process = FakeAcpProcess(agent());
+      final runtime = runtimeOver(
+        process,
+        database: database,
+        workingDirectory: temp.path,
+        host: host,
+        resumeSessionId: 'earlier-session',
+        mustResume: true,
+      );
+      await expectLater(
+        runtime.start(),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('conversation'),
+          ),
+        ),
+      );
+      expect(process.agent.newSessionParams, isEmpty);
+      expect(runtime.lifecycle.hasEnded, isTrue);
+    });
+  }
+
   test('an agent demanding authentication is authenticated with the one '
       'method it advertises, and session/new retried', () async {
     final process = FakeAcpProcess(

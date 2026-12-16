@@ -50,10 +50,7 @@ void main() {
     );
     expect(lone.foldedIdOf(AgentIds.codexAcp), AgentIds.codexAcp);
     expect(lone.formsOf(AgentIds.codexAcp).hasBoth, isFalse);
-    expect(
-      lone.folded.map((f) => f.agentId),
-      contains(AgentIds.codexAcp),
-    );
+    expect(lone.folded.map((f) => f.agentId), contains(AgentIds.codexAcp));
   });
 
   test('a chat form is named as its agent, marked chat, wherever its own '
@@ -128,6 +125,71 @@ void main() {
       );
       final grok = install('g', AgentIds.grok, 'local');
       expect(registry.inForm(grok, [grok], AgentRunForm.terminal), isNull);
+    });
+  });
+
+  group('a conversation kept by one form', () {
+    AgentInstallation install(
+      String agentId, {
+      String env = 'local',
+      List<String> leading = const [],
+    }) => AgentInstallation(
+      id: '$agentId-$env',
+      agentId: agentId,
+      executable: EnvironmentPath(environmentId: env, path: '/bin/$agentId'),
+      createdAt: DateTime.utc(2026),
+      leadingArguments: leading,
+    );
+
+    test('is the other form\'s too where both read one store', () {
+      for (final (terminal, chat) in [
+        (AgentIds.claudeCode, AgentIds.claudeAcp),
+        (AgentIds.codex, AgentIds.codexAcp),
+      ]) {
+        expect(
+          registry.shareConversations(install(terminal), install(chat)),
+          isTrue,
+          reason: chat,
+        );
+        expect(
+          registry.shareConversations(install(chat), install(terminal)),
+          isTrue,
+          reason: terminal,
+        );
+      }
+    });
+
+    test('is shared by Antigravity\'s chat only when the CLI itself runs it: '
+        'the standalone server keeps a store of its own', () {
+      final terminal = install(AgentIds.antigravity);
+      expect(
+        registry.shareConversations(
+          terminal,
+          install(AgentIds.antigravityAcp, leading: const ['acp']),
+        ),
+        isTrue,
+      );
+      expect(
+        registry.shareConversations(terminal, install(AgentIds.antigravityAcp)),
+        isFalse,
+      );
+    });
+
+    test('is never another agent\'s, nor another machine\'s', () {
+      expect(
+        registry.shareConversations(
+          install(AgentIds.claudeCode),
+          install(AgentIds.codexAcp),
+        ),
+        isFalse,
+      );
+      expect(
+        registry.shareConversations(
+          install(AgentIds.claudeCode),
+          install(AgentIds.claudeAcp, env: 'wsl'),
+        ),
+        isFalse,
+      );
     });
   });
 

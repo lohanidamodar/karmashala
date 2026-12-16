@@ -4,7 +4,11 @@ import 'package:agent_cli/descriptors.dart';
 import 'package:agent_cli/discovery.dart';
 import 'package:agent_cli/process.dart';
 import 'package:agent_cli/read.dart'
-    show TranscriptMessage, kAgentSwitchRole, readCliTranscript;
+    show
+        ConversationPresence,
+        TranscriptMessage,
+        kAgentSwitchRole,
+        readCliTranscript;
 import 'package:karmashala_host_protocol/protocol.dart'
     show SessionEndedWithoutCode;
 import 'package:karmashala_agent_status/karmashala_agent_status.dart';
@@ -947,6 +951,229 @@ class SessionContinuations {
     return started.withNotice(
       'The resume scheduled for $leaving was cancelled: it would have '
       'typed $leaving\'s message into ${context.agentName}.',
+    );
+  }
+
+  /// **Moves [sessionId] to its agent's other [form] on the same
+  /// conversation**: the same row, the running process ended (`switched`),
+  /// and the terminal or chat installed beside it resuming the conversation
+  /// by its id. Every refusal is made before anything stops, and a move that
+  /// fails leaves the row on its conversation, its former form running again
+  /// if it was running.
+  Future<SessionStarted> switchForm({
+    required String sessionId,
+    required AgentRunForm form,
+  }) async {
+    final ledger =
+        spans ??
+        (throw StateError('This server cannot switch a session\'s form.'));
+    final session =
+        sessions.getById(sessionId) ??
+        (throw const LaunchTargetMissing('This session no longer exists.'));
+    final target = await _formTarget(session, form);
+    if (turnRunning?.call(sessionId) ?? false) {
+      throw StateError(
+        'A turn is running in this session. Move it once the turn settles, '
+        'or stop it first.',
+      );
+    }
+    holdQueue?.call(sessionId);
+    try {
+      return await _moveHeld(session, target, ledger: ledger, form: form);
+    } finally {
+      releaseQueue?.call(sessionId);
+    }
+  }
+
+  /// The installation [session] would move to for [form], refused in words
+  /// where its conversation could not go on there.
+  Future<AgentInstallation> _formTarget(
+    Session session,
+    AgentRunForm form,
+  ) async {
+    if (session.isArchived) {
+      throw StateError('This session is archived; restore it to move it.');
+    }
+    if (session.surface == SessionSurface.external) {
+      throw StateError(
+        'This session runs in a terminal window Karmashala does not own, so '
+        'its agent cannot be stopped to move it.',
+      );
+    }
+    if (session.isBot) {
+      throw StateError('The bot runs only as a chat.');
+    }
+    final source = rows.installation(session.agentInstallationId);
+    if (source == null) {
+      throw const LaunchTargetMissing(
+        'This session\'s agent is not installed any more.',
+      );
+    }
+    final name = registry.foldedNameOf(source.agentId);
+    if (!registry.formsOf(source.agentId).hasBoth) {
+      throw StateError(
+        '$name runs only as a ${registry.formOf(source.agentId).name}.',
+      );
+    }
+    if (registry.formOf(source.agentId) == form) {
+      throw StateError('This session already runs as a ${form.name}.');
+    }
+    final environment = rows.environment(source.environmentId);
+    final target = registry.inForm(
+      source,
+      launches.installationsIn(source.environmentId),
+      form,
+    );
+    if (target == null) {
+      throw StateError(
+        'The ${form.name} form of $name is not installed on '
+        '${environment?.name ?? 'this session\'s machine'}.',
+      );
+    }
+    if (form == AgentRunForm.chat && environment?.kind == EnvironmentKind.ssh) {
+      throw StateError('${environment!.name} cannot run $name as a chat yet.');
+    }
+    if (!registry.shareConversations(source, target)) {
+      throw StateError(
+        'The chat form of $name installed here keeps its own conversations, '
+        'apart from the terminal\'s, so this one cannot go on there.',
+      );
+    }
+    final conversation = session.externalSessionId;
+    if (conversation == null || conversation.isEmpty) {
+      throw StateError(
+        'This session has no conversation yet. Send it a message first.',
+      );
+    }
+    // Only an agent's chat load applies a rewind's cut.
+    if (form == AgentRunForm.terminal &&
+        launches.launcher.rewindCuts?.cutOf(session.id) != null) {
+      throw StateError(
+        'This conversation was rewound and nothing was sent since, so the '
+        'terminal would load the turns taken back. Send a message first.',
+      );
+    }
+    for (final other in sessions.getAllByExternalSessionId(conversation)) {
+      if (other.id == session.id || !launches.runsHere(other.id)) continue;
+      throw StateError('"${other.title}" is running this conversation now.');
+    }
+    // The two forms read one store, which the terminal agent's adapter knows.
+    final terminal = registry.foldedIdOf(source.agentId);
+    if (await launches.presenceOf?.call(terminal, conversation) ==
+        ConversationPresence.absent) {
+      throw StateError(
+        '$name has no record of this conversation, so it cannot be moved. '
+        'One nothing was said in yet has none.',
+      );
+    }
+    return target;
+  }
+
+  Future<SessionStarted> _moveHeld(
+    Session session,
+    AgentInstallation target, {
+    required SessionAgentSpanDao ledger,
+    required AgentRunForm form,
+  }) async {
+    final sessionId = session.id;
+    final sourceAgentId = rows
+        .installation(session.agentInstallationId)!
+        .agentId;
+    final name = registry.foldedNameOf(target.agentId);
+    final mode = _modeInOtherForm(session, target.agentId);
+    // One program names its models one way; another's names are not its.
+    final keepsModel =
+        registry.modelCatalogueIdOf(sourceAgentId) ==
+        registry.modelCatalogueIdOf(target.agentId);
+    final wasRunning = launches.runsHere(sessionId);
+    log?.call(
+      'Moving $sessionId from $sourceAgentId to ${target.agentId} on '
+      '${session.externalSessionId} '
+      'running=$wasRunning mode=${mode?.canonical ?? 'default'}',
+    );
+    await launches.end(
+      sessionId,
+      quietly: true,
+      reason: SessionEndedWithoutCode.switched,
+    );
+    final firstSwitch = !ledger.hasSpans(sessionId);
+    final span = ledger.recordSwitch(
+      session: session,
+      toInstallationId: target.id,
+      toExternalSessionId: session.externalSessionId,
+      at: _now(),
+      firstMessageOrdinal: _speaksAcp(target.agentId)
+          ? nextMessageOrdinal?.call(sessionId) ?? 0
+          : null,
+      leavingFirstMessageOrdinal: _speaksAcp(sourceAgentId) ? 0 : null,
+    );
+    sessions.updatePermissionMode(sessionId, mode?.canonical);
+    if (!keepsModel) sessions.updateModel(sessionId, null);
+    final SessionStarted started;
+    try {
+      // A running session keeps the slot it had.
+      started = await launches.resume(
+        sessionId,
+        keepConversation: true,
+        startAnyway: wasRunning,
+      );
+    } on Object catch (error) {
+      ledger.undoSwitch(session, fromSeq: firstSwitch ? 0 : span.seq);
+      sessions
+        ..updatePermissionMode(sessionId, session.permissionMode)
+        ..updateModel(sessionId, session.modelId);
+      if (!wasRunning) sessions.updateStatus(sessionId, session.status);
+      onSwitched?.call(sessionId, ledger.forSession(sessionId));
+      final why = error is StateError ? error.message : '$error';
+      final former = registry.formOf(sourceAgentId).name;
+      var after = 'It is still on its conversation, stopped as it was.';
+      if (wasRunning) {
+        try {
+          await launches.resume(
+            sessionId,
+            keepConversation: true,
+            startAnyway: true,
+          );
+          after = 'It is still on its conversation, in the $former again.';
+        } on Object catch (again) {
+          log?.call(
+            'Move of $sessionId failed, and its $former did not start again: $again',
+          );
+          after =
+              'It is still on its conversation, but the $former did not start '
+              'again either. Resume it to go on.';
+        }
+      }
+      throw StateError('$name did not start as a ${form.name} ($why). $after');
+    }
+    onSwitched?.call(sessionId, ledger.forSession(sessionId));
+    return started;
+  }
+
+  /// The mode [session] keeps under its agent's other form: the same one where
+  /// both name it and mean the same by it, else the nearest no more
+  /// permissive. Null while it follows the default.
+  PermissionSelection? _modeInOtherForm(Session session, String targetAgentId) {
+    final target = registry.byId(targetAgentId);
+    final source = launches.effectivePermissionOf(session.id);
+    final sourceAgentId = rows
+        .installation(session.agentInstallationId)
+        ?.agentId;
+    if (source == null || !source.chosen || sourceAgentId == null) return null;
+    final from = registry.byId(sourceAgentId)?.launch.permission;
+    final to = target?.launch.permission;
+    final same =
+        from != null &&
+        to != null &&
+        to.normalise(source.selection).canonical ==
+            source.selection.canonical &&
+        to.riskOf(source.selection) == from.riskOf(source.selection);
+    return _resolvePermission(
+      sessionId: session.id,
+      descriptor: target,
+      targetAgentId: targetAgentId,
+      targetName: registry.displayNameFor(targetAgentId),
+      chosen: same ? source.selection : null,
     );
   }
 

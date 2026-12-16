@@ -66,6 +66,7 @@ class HostedLaunch {
     this.id,
     this.modelId,
     this.resumeConversationId,
+    this.mustResume = false,
     this.forkConversationId,
     this.existingWorktree,
     this.workingDirectory,
@@ -135,6 +136,10 @@ class HostedLaunch {
   /// The conversation to continue, over [resuming]'s own — a row repaired
   /// back onto the conversation it started on. A new row may name one too.
   final String? resumeConversationId;
+
+  /// Whether a launch that cannot continue its conversation fails rather than
+  /// starting a fresh one in the row.
+  final bool mustResume;
 
   /// The conversation a fork is seeded from (the CLI mints its own id).
   final String? forkConversationId;
@@ -731,6 +736,7 @@ class HostedAgentLauncher implements AutomationSessionLauncher {
         environment: environment,
         kind: kind,
         resumeId: resumeId,
+        mustResume: launch.mustResume,
         risk: descriptor?.launch.permission.riskOf(permission),
         // An ACP agent's axis is its mode: the value picked is the mode.
         startModeId: permission.values.length == 1
@@ -837,6 +843,7 @@ class HostedAgentLauncher implements AutomationSessionLauncher {
     required ExecutionEnvironment? environment,
     required EnvironmentKind kind,
     required String? resumeId,
+    required bool mustResume,
     required PermissionRisk? risk,
     required String? startModeId,
     required String? prompt,
@@ -894,6 +901,7 @@ class HostedAgentLauncher implements AutomationSessionLauncher {
             null => null,
           },
           resumeSessionId: resumeId,
+          mustResume: mustResume,
           resumeAt: resumeId == null ? null : rewindCuts?.cutOf(id),
           onCutTaken: () => rewindCuts?.taken(id),
           risk: risk,

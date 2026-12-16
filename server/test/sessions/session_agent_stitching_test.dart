@@ -26,6 +26,44 @@ void main() {
       TranscriptMessage(role: role, text: text, at: at(minute));
 
   group('stitchAgentSpans', () {
+    test('one conversation moved from the terminal to the chat and back shows '
+        'each turn once, though its file holds them all', () {
+      final file = [
+        row('user', 'one', 0),
+        row('agent', 'One.', 1),
+        row('user', 'two', 10),
+        row('agent', 'Two.', 11),
+        row('user', 'three', 20),
+        row('agent', 'Three.', 21),
+      ];
+      SessionAgentSpan span(int seq, String agent, int minute, {int? from}) =>
+          SessionAgentSpan(
+            sessionId: 's',
+            seq: seq,
+            agentInstallationId: agent,
+            startedAt: at(minute),
+            externalSessionId: 'conv-1',
+            firstMessageOrdinal: from,
+          );
+      final stitched = stitchAgentSpans([
+        (span: span(0, 'terminal', 0), fromMessages: false, rows: file),
+        (
+          span: span(1, 'chat', 5, from: 0),
+          fromMessages: true,
+          rows: [row('user', 'two', 10), row('agent', 'Two.', 11)],
+        ),
+        (span: span(2, 'terminal', 15), fromMessages: false, rows: file),
+      ]);
+      expect(
+        [
+          for (final m in stitched)
+            if (m.role != kAgentSwitchRole) m.text,
+        ],
+        ['one', 'One.', 'two', 'Two.', 'three', 'Three.'],
+      );
+      expect(stitched.where((m) => m.role == kAgentSwitchRole).length, 2);
+    });
+
     test('spans follow each other, tagged, the packet folded into the '
         'divider', () {
       final claudeFile = [

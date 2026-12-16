@@ -256,6 +256,51 @@ void main() {
     expect(panes(), [first]);
   });
 
+  Future<void> moveTo(AgentRunForm form) => container
+      .read(sessionHandoffServiceProvider)
+      .switchForm(sessionId: 's1', form: form);
+
+  test('moved to the chat: the terminal closes and the chat tab is all '
+      'there is', () async {
+    final old = openAgent(AgentIds.claudeCode);
+
+    await moveTo(AgentRunForm.chat);
+
+    expect(server.sessionWork.formSwitches.single.form, AgentRunForm.chat);
+    expect(panes(), [chatPaneId('s1')]);
+    expect(terminals().instanceFor(old), isNull);
+    expect(container.read(sessionsDataProvider).getById('s1')!.paneId, isNull);
+  });
+
+  test('moved to the terminal: its pane is in front, showing the terminal, '
+      'and the chat tab it came from is gone', () async {
+    db.server.sessionRows.put(
+      db.server.sessionRows.getById('s1')!.copyWith(agentInstallationId: 'acp'),
+    );
+    terminals().openChatTab('s1');
+
+    await moveTo(AgentRunForm.terminal);
+
+    final fresh = panes().single;
+    expect(
+      terminals().instanceFor(fresh)!.agentLaunch!.agentId,
+      AgentIds.claudeCode,
+    );
+    expect(front(), fresh);
+    expect(container.read(terminalVisibleProvider), isTrue);
+    expect(container.read(sessionsDataProvider).getById('s1')!.paneId, fresh);
+  });
+
+  test('a refused move leaves every tab where it was', () async {
+    final old = openAgent(AgentIds.claudeCode);
+    server.sessionWork.formSwitchRefusesWith = 'It could not be resumed.';
+
+    await expectLater(moveTo(AgentRunForm.chat), throwsA(isA<StateError>()));
+
+    expect(panes(), contains(old));
+    expect(panes(), isNot(contains(chatPaneId('s1'))));
+  });
+
   test('a switch made from another client closes the old terminal here and '
       'opens the new agent behind the chat', () async {
     final sub = container.listen(sessionSwitchFollowerProvider, (_, _) {});

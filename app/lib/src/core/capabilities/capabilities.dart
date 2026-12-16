@@ -326,6 +326,10 @@ final class Capabilities {
   /// its transcript names the agent of each turn.
   bool get switchAgent => serverOffers('sessions.switchAgent');
 
+  /// A session can move between its agent's terminal and chat on the same
+  /// conversation, where a phone may start sessions.
+  bool get switchForm => serverOffers('sessions.switchForm') && mayStart;
+
   /// A sub-session can be detached from its parent, and a phone may do it
   /// where it may start sessions.
   bool get detachSessions => serverOffers('sessions.detach') && mayStart;

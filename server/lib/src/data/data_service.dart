@@ -1416,7 +1416,8 @@ const String kDeviceRunsRefusal =
 /// [SessionQueueSendAll], [SessionQueuePause]; `start_session` —
 /// [SessionStart], [SessionResume], [SessionFork], [SessionForkFromCheckpoint],
 /// [SessionRewind],
-/// [SessionHandoff], [SessionSwitchAgent]; `send_attachment` — [FilesUploadBegin]; `add_project` —
+/// [SessionHandoff], [SessionSwitchAgent], [SessionSwitchForm];
+/// `send_attachment` — [FilesUploadBegin]; `add_project` —
 /// [ProjectCreate], [ProjectFoldersCreate], [ImportsAdd]; `view_usage` —
 /// [UsageCurrent], [UsageRefresh], [UsageHistory]. `approve` is the host
 /// protocol's prompt answer, and `read_transcript` is `LinkTrust.transcripts`.
@@ -1482,6 +1483,7 @@ String? phoneRefusal(DataRequest<Object?> request, {CapabilitySet? grants}) {
     SessionRewind() ||
     SessionHandoff() ||
     SessionSwitchAgent() ||
+    SessionSwitchForm() ||
     // Who reports to whom is a session's shape, as its start is.
     SessionDetachRequest() ||
     SessionAttachRequest() ||
