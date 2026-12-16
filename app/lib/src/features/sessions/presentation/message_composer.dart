@@ -20,7 +20,11 @@ import '../../../app/widgets/adaptive_modal.dart';
 import '../../../core/lifecycle/keyboard_focus_keeper.dart';
 import '../domain/composer_draft_file.dart';
 import '../domain/composer_mentions.dart';
+import '../domain/image_annotation.dart';
+import '../domain/message_reply.dart';
+import 'image_annotator.dart';
 import 'mention_text_controller.dart';
+import 'reply_quote.dart';
 
 export '../domain/composer_draft_file.dart';
 export '../domain/composer_mentions.dart';
@@ -109,8 +113,25 @@ class MessageComposer extends StatefulWidget {
     this.working = false,
     this.uncertain = false,
     this.onStop,
+    this.reply,
+    this.onCancelReply,
+    this.onAskAside,
+    this.readImage,
     super.key,
   });
+
+  /// Reads an attached picture that is on the server by its path, to be
+  /// marked up here; null leaves Annotate off one.
+  final Future<Uint8List> Function(String path)? readImage;
+
+  /// Asks the box's words beside the conversation instead of in it; null
+  /// offers no such thing.
+  final VoidCallback? onAskAside;
+
+  /// The message being answered, drawn over the text with a way to drop it.
+  /// The host quotes it in what is sent.
+  final MessageReply? reply;
+  final VoidCallback? onCancelReply;
 
   /// Whether the agent's turn runs. While it does, the round button is Stop
   /// (■) with the box empty, and Stop stands beside Send once something is
@@ -497,6 +518,24 @@ class _MessageComposerState extends State<MessageComposer>
     }
   }
 
+  /// Adds a marked picture's [notes] after the box's words, the caret after
+  /// them. Notes already made on the picture [was] now speak of [name].
+  @override
+  void _addPinNotes(String notes, {required String was, required String name}) {
+    final kept = _input.text
+        .replaceAll(pinHeading(was), pinHeading(name))
+        .trimRight();
+    final text = [
+      kept,
+      pinNotes(name, notes),
+    ].where((part) => part.isNotEmpty).join('\n\n');
+    _input.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+    _focusNode.requestFocus();
+  }
+
   /// Puts a snippet's text where the caret is, replacing any selection, and
   /// leaves it unsent: a snippet is a start on a message, not a message.
   void _insertSnippet(String text) {
@@ -608,11 +647,27 @@ class _MessageComposerState extends State<MessageComposer>
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (widget.reply case final reply?)
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  Insets.md,
+                  Insets.sm,
+                  touch ? Insets.xs : Insets.sm,
+                  0,
+                ),
+                child: ReplyQuote(
+                  reply: reply,
+                  onDismiss: widget.onCancelReply ?? () {},
+                ),
+              ),
             if (touch && (_attachments.isNotEmpty || _uploads.isNotEmpty))
               _TouchAttachmentList(
                 attachments: _attachments,
                 uploads: _uploads,
                 onRemove: canType ? _removeAttachment : null,
+                canAnnotate: _canAnnotate,
+                onAnnotate: canType ? _annotate : null,
+                onAnnotateUpload: canType ? _annotateUpload : null,
                 onCancel: _cancelUpload,
                 // Queued again, not uploaded: Send uploads it.
                 onRetry: (upload) => setState(
@@ -627,6 +682,8 @@ class _MessageComposerState extends State<MessageComposer>
                 uploading: _uploading,
                 asImages: widget.imagesGoAsImages?.call() ?? false,
                 onRemove: _removeAttachment,
+                canAnnotate: _canAnnotate,
+                onAnnotate: canType ? _annotate : null,
               ),
             if (_sendError case final error?)
               Padding(
@@ -690,6 +747,7 @@ class _MessageComposerState extends State<MessageComposer>
                           touch: touch,
                           onPicked: canType ? _insertSnippet : null,
                         ),
+                  aside: _asideButton(touch: touch),
                   send: _sendOrStop(canType: canType, touch: touch),
                 ),
               ),
@@ -773,6 +831,17 @@ class _MessageComposerState extends State<MessageComposer>
     );
   }
 
+  /// Not held back with the box: a side question waits for nothing here.
+  Widget? _asideButton({required bool touch}) => widget.onAskAside == null
+      ? null
+      : _ToolbarIconButton(
+          key: const ValueKey('composer-aside'),
+          tooltip: 'Ask on the side',
+          icon: AppIcons.chatsCircle,
+          touch: touch,
+          onPressed: widget.onAskAside,
+        );
+
   /// The row's tools. On a phone's width, more than one fold into one "+"
   /// that lists them: three 48dp buttons took a third of the row (owner,
   /// 2026-10-09). Each keeps a thumb's tap target.
@@ -784,7 +853,8 @@ class _MessageComposerState extends State<MessageComposer>
     final count =
         (widget.attaches ? 1 : 0) +
         (snippets != null ? 1 : 0) +
-        (mentions ? 1 : 0);
+        (mentions ? 1 : 0) +
+        (widget.onAskAside != null ? 1 : 0);
     if (count > 1 && width < UiDensity.compactWidth) {
       return [
         _ToolbarIconButton(
@@ -818,6 +888,7 @@ class _MessageComposerState extends State<MessageComposer>
           touch: true,
           onPressed: () => unawaited(_openMentionSheet()),
         ),
+      ?_asideButton(touch: true),
     ];
   }
 
@@ -855,6 +926,14 @@ class _MessageComposerState extends State<MessageComposer>
               title: const Text('Mention a file, diff, terminal or session'),
               onTap: () => Navigator.of(context).pop(_Tool.mention),
             ),
+          if (widget.onAskAside != null)
+            ListTile(
+              key: const ValueKey('composer-tool-aside'),
+              minTileHeight: Touch.target,
+              leading: const Icon(AppIcons.chatsCircle, size: Touch.icon),
+              title: const Text('Ask on the side'),
+              onTap: () => Navigator.of(context).pop(_Tool.aside),
+            ),
         ],
       ),
     );
@@ -868,6 +947,8 @@ class _MessageComposerState extends State<MessageComposer>
         if (text != null && mounted) _insertSnippet(text);
       case _Tool.mention:
         await _openMentionSheet();
+      case _Tool.aside:
+        widget.onAskAside?.call();
     }
   }
 
@@ -926,6 +1007,9 @@ class _MessageComposerState extends State<MessageComposer>
   /// low costs a few pixels of scroll, never an overflow.
   double _chromeHeight(double width, TextScaler textScaler, bool touch) {
     final palette =
+        (widget.reply == null
+            ? 0.0
+            : Insets.sm + ReplyQuote.heightFor(touch: touch)) +
         (_paletteOpen
             ? _CommandPalette.heightFor(_commandMatches.length, touch: touch)
             : 0.0) +
@@ -965,7 +1049,7 @@ class _MessageComposerState extends State<MessageComposer>
 }
 
 /// A tool the phone's folded "+" lists.
-enum _Tool { attach, snippet, mention }
+enum _Tool { attach, snippet, mention, aside }
 
 /// What stays in a box that held [now] once [sent] — the box's text when Send
 /// was pressed — has gone: anything added meanwhile, never the sent words.

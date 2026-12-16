@@ -67,7 +67,7 @@ class ChatViewportRoom extends InheritedWidget {
 /// Touch only: which turn's actions a tap has shown. One at a time, so a
 /// tap on another turn moves them there.
 class _TappedTurn extends InheritedWidget {
-  const _TappedTurn({required this.notifier, required super.child, super.key});
+  const _TappedTurn({required this.notifier, required super.child});
 
   final ValueNotifier<Object?> notifier;
 

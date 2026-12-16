@@ -10,6 +10,79 @@ mixin _ComposerAttaching on State<MessageComposer> {
 
   bool get _busy;
   bool get _touch;
+  void _addPinNotes(String notes, {required String was, required String name});
+
+  bool _canAnnotate(_Attachment attachment) =>
+      attachment.image && (_onThisDisk(attachment) || widget.readImage != null);
+
+  bool _onThisDisk(_Attachment attachment) =>
+      attachment.from == _From.temp || attachment.from == _From.local;
+
+  /// Opens the markup editor on attachment [index]; what is saved takes its
+  /// place.
+  Future<void> _annotate(int index) {
+    final attachment = _attachments[index];
+    return _markUp(
+      attachment.name,
+      read: () => _onThisDisk(attachment)
+          ? File(attachment.path).readAsBytes()
+          : widget.readImage!(attachment.path),
+      replace: (saved) {
+        final at = _attachments.indexOf(attachment);
+        if (at < 0) return;
+        _removeAttachment(at);
+        final from = _attachments.indexWhere((other) => other.name == saved);
+        if (from < 0) return;
+        setState(() => _attachments.insert(at, _attachments.removeAt(from)));
+      },
+    );
+  }
+
+  /// [_annotate] for a picture a phone has not sent yet.
+  Future<void> _annotateUpload(_Upload upload) => _markUp(
+    upload.pick.name,
+    read: upload.pick.file.readAsBytes,
+    replace: (_) => _cancelUpload(upload),
+  );
+
+  Future<void> _markUp(
+    String name, {
+    required Future<Uint8List> Function() read,
+    required void Function(String saved) replace,
+  }) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final bytes = await read();
+      if (!mounted) return;
+      final marked = await showImageAnnotator(
+        context,
+        bytes: bytes,
+        name: name,
+        firstPin: pinsAlreadyIn(name) + 1,
+      );
+      if (marked == null || !mounted) return;
+      final saved = annotatedName(
+        stamp: DateTime.now().microsecondsSinceEpoch,
+        pins: marked.pins,
+      );
+      await _addImageBytes(marked.png, name: saved);
+      if (!mounted) return;
+      // An upload that failed said so, and left the original where it was.
+      final landed =
+          _attachments.any((attachment) => attachment.name == saved) ||
+          _uploads.any((upload) => upload.pick.name == saved);
+      if (!landed) return;
+      replace(saved);
+      _addPinNotes(marked.notes, was: name, name: saved);
+    } on Object catch (error, stack) {
+      _log.warning('Could not annotate $name.', error, stack);
+      // A read that failed says so in words that follow the name.
+      final words = error is StateError
+          ? error.message
+          : 'could not be annotated: $error';
+      messenger.showSnackBar(SnackBar(content: Text('$name $words')));
+    }
+  }
 
   /// Ctrl/Cmd+V also attaches a clipboard image when there is one.
   ///
@@ -50,9 +123,12 @@ mixin _ComposerAttaching on State<MessageComposer> {
     return server == null || server.onThisMachine ? null : server;
   }
 
-  Future<void> _addImageBytes(Uint8List bytes, {String ext = 'png'}) async {
-    final stamp = DateTime.now().microsecondsSinceEpoch;
-    final name = 'img_$stamp.$ext';
+  Future<void> _addImageBytes(
+    Uint8List bytes, {
+    String ext = 'png',
+    String? name,
+  }) async {
+    name ??= 'img_${DateTime.now().microsecondsSinceEpoch}.$ext';
     final server = _serverElsewhere();
     // Only a touch chip draws a thumbnail; a pointer pill holds no bytes.
     final preview = mounted && _touch
@@ -79,7 +155,7 @@ mixin _ComposerAttaching on State<MessageComposer> {
         () => _attachments.add(
           _Attachment(
             path: file.path,
-            name: name,
+            name: name!,
             from: _From.temp,
             serverName: '',
             image: true,

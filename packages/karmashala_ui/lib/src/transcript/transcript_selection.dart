@@ -176,9 +176,16 @@ class _TranscriptSelectionGroupState extends State<TranscriptSelectionGroup> {
 /// Rows draw plain [Text] and put chrome in a [SelectionContainer.disabled];
 /// only built rows can be selected.
 class TranscriptSelectionArea extends StatefulWidget {
-  const TranscriptSelectionArea({required this.child, super.key});
+  const TranscriptSelectionArea({
+    required this.child,
+    this.menuItems,
+    super.key,
+  });
 
   final Widget child;
+
+  /// What the selection's menu offers ahead of Copy, asked as it opens.
+  final List<ContextMenuButtonItem> Function()? menuItems;
 
   /// What is selected in the conversation [context] is in, read as Copy would
   /// copy it; null when nothing is.
@@ -206,6 +213,21 @@ class _TranscriptSelectionAreaState extends State<TranscriptSelectionArea> {
 
   @override
   Widget build(BuildContext context) => SelectionArea(
+    contextMenuBuilder: (context, region) =>
+        AdaptiveTextSelectionToolbar.buttonItems(
+          anchors: region.contextMenuAnchors,
+          buttonItems: [
+            for (final item
+                in widget.menuItems?.call() ?? const <ContextMenuButtonItem>[])
+              item.copyWith(
+                onPressed: () {
+                  region.hideToolbar();
+                  item.onPressed?.call();
+                },
+              ),
+            ...region.contextMenuButtonItems,
+          ],
+        ),
     child: SelectionContainer(
       delegate: _whole,
       child: _SelectionOwner(delegate: _whole, child: widget.child),

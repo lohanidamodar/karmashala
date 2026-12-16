@@ -8,6 +8,7 @@ const String kAsleepComposerHint = 'Asleep to free memory. Send to wake it…';
 
 mixin _TranscriptFooter on ConsumerState<SessionTranscriptView> {
   TextEditingController get _composer;
+  ValueNotifier<MessageReply?> get _reply;
   ValueNotifier<Set<String>> get _sentInTranscript;
   ComposerFilesController get _composerFiles;
   StreamController<List<String>> get _dropped;
@@ -15,6 +16,8 @@ mixin _TranscriptFooter on ConsumerState<SessionTranscriptView> {
   ValueNotifier<int> get _composerFocus;
   bool _takesKeysOnOpen();
   void _say(String message);
+  bool _asksAside(WidgetRef ref);
+  void _askBoxAside();
   void _showAsk();
   void _backToComposer(String text);
   List<String> _takeQueuedFiles();
@@ -89,7 +92,12 @@ mixin _TranscriptFooter on ConsumerState<SessionTranscriptView> {
         'this session',
   );
 
-  Future<void> _send(String text) async {
+  /// The box's Send: its words, quoting the message they answer.
+  Future<void> _sendFromBox(String text) => _send(text, reply: _reply.value);
+
+  /// Sends [text]; the box's [reply] goes with it, and stays if it was not
+  /// sent.
+  Future<void> _send(String text, {MessageReply? reply}) async {
     // `/operator` first: typing it is the person letting this session operate
     // Karmashala. It is taken off the message; alone, it is the whole act.
     final afterOperator = widget.bot ? null : textAfterOperatorCommand(text);
@@ -107,6 +115,7 @@ mixin _TranscriptFooter on ConsumerState<SessionTranscriptView> {
       }
       text = '$kOperatorGrantedNote\n\n$afterOperator';
     }
+    if (reply != null) text = reply.render(text);
     if (text != _keyedText) {
       _keyedText = text;
       _sendKey = newSessionInputId();
@@ -121,6 +130,9 @@ mixin _TranscriptFooter on ConsumerState<SessionTranscriptView> {
         : actions.continueSession(widget.sessionId, text, requestId: _sendKey));
     _keyedText = null;
     _sendKey = null;
+    if (reply != null && mounted && identical(_reply.value, reply)) {
+      _reply.value = null;
+    }
   }
 
   /// Stops the running turn the way its CLI's own terminal would: an Esc,
@@ -133,6 +145,19 @@ mixin _TranscriptFooter on ConsumerState<SessionTranscriptView> {
         if (why != null) _say(why);
       }),
     );
+  }
+
+  /// An attached picture the server holds, by the path the agent is given.
+  Future<Uint8List> _readAttachedImage(String path) async {
+    final environmentId = ref
+        .read(sessionMediaSourceProvider(widget.sessionId))
+        ?.environmentId;
+    if (environmentId == null) throw StateError(kUnplacedImageNote);
+    final read = await readImageThroughServer(
+      ref.read(filePreviewLoaderProvider),
+      EnvironmentPath(environmentId: environmentId, path: path),
+    );
+    return read.bytes ?? (throw StateError(read.note ?? kUnreadImageNote));
   }
 
   /// The snippet library, as the composer's menu lists it.
@@ -173,8 +198,12 @@ mixin _TranscriptFooter on ConsumerState<SessionTranscriptView> {
             : !active && !caps.mayStart
             ? kStartNotGranted
             : null;
-        return MessageComposer(
+        Widget box(MessageReply? reply) => MessageComposer(
           controller: _composer,
+          reply: reply,
+          onCancelReply: () => _reply.value = null,
+          onAskAside: _asksAside(ref) ? _askBoxAside : null,
+          readImage: _readAttachedImage,
           files: _composerFiles,
           // Watched here, not by the view: a turn starting or ending
           // rebuilds the box's buttons and nothing else.
@@ -228,7 +257,11 @@ mixin _TranscriptFooter on ConsumerState<SessionTranscriptView> {
                   : asleep
                   ? kAsleepComposerHint
                   : 'Type to continue this session…'),
-          onSend: _send,
+          onSend: _sendFromBox,
+        );
+        return ValueListenableBuilder(
+          valueListenable: _reply,
+          builder: (_, reply, _) => box(reply),
         );
       },
     );

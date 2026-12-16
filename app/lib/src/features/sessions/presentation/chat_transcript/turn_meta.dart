@@ -44,20 +44,23 @@ String messageMoment(DateTime at) =>
     '${at.year}, ${at.hour.toString().padLeft(2, '0')}:'
     '${at.minute.toString().padLeft(2, '0')}';
 
-/// Save-as-note, when notes are on, then Copy, then Copy turn where offered,
-/// then the [turn]'s own actions. On touch a turn's actions, Copy turn and
-/// Save as note go behind one ⋯ beside Copy.
+/// Reply, where the message can be answered, Save-as-note, when notes are on,
+/// then Copy, then Copy turn where offered, then the [turn]'s own actions. On
+/// touch a turn's actions, Copy turn and Save as note go behind one ⋯ beside
+/// Reply and Copy.
 List<Widget> _messageActions(
   VoidCallback? onSaveNote,
   String copyText, {
   String Function()? copyTurn,
   List<_TurnAction> turn = const [],
+  VoidCallback? onReply,
 }) => [
   _MessageActions(
     onSaveNote: onSaveNote,
     copyText: copyText,
     copyTurn: copyTurn,
     turn: turn,
+    onReply: onReply,
   ),
 ];
 
@@ -67,21 +70,28 @@ class _MessageActions extends StatelessWidget {
     required this.copyText,
     required this.copyTurn,
     required this.turn,
+    required this.onReply,
   });
 
   final VoidCallback? onSaveNote;
   final String copyText;
   final String Function()? copyTurn;
   final List<_TurnAction> turn;
+  final VoidCallback? onReply;
 
   @override
   Widget build(BuildContext context) {
     final save = onSaveNote;
     final copyTurn = this.copyTurn;
+    final reply = switch (onReply) {
+      final onReply? => _ReplyButton(onPressed: onReply),
+      null => null,
+    };
     if (turn.isNotEmpty && UiDensity.of(context).isTouch) {
       return Row(
         mainAxisSize: MainAxisSize.min,
         children: [
+          ?reply,
           _CopyButton(text: copyText),
           _TurnMoreButton(
             actions: turn,
@@ -125,9 +135,9 @@ class _MessageActions extends StatelessWidget {
         ],
       );
     }
-    return Row(
-      mainAxisSize: MainAxisSize.min,
+    return Wrap(
       children: [
+        ?reply,
         if (save != null) _SaveNoteButton(onSave: save),
         _CopyButton(text: copyText),
         _ConfirmingIconButton(
@@ -218,13 +228,12 @@ class _TurnMeta extends StatelessWidget {
       child: AnimatedOpacity(
         opacity: shown ? 1 : 0,
         duration: Motion.of(context).fast,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
+        // Wraps: in a narrow pane the last actions would be past its edge.
+        child: Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: Insets.xs,
           children: [
-            if (at != null) ...[
-              _MessageAge(at: at),
-              const SizedBox(width: Insets.xs),
-            ],
+            if (at != null) _MessageAge(at: at),
             ...actions,
           ],
         ),
@@ -372,6 +381,28 @@ class _SaveNoteButton extends StatelessWidget {
     confirmedTooltip: 'Saved to Notes',
     onPressed: () async => onSave(),
   );
+}
+
+/// Answers this one message: its first words go over the composer's box.
+class _ReplyButton extends StatelessWidget {
+  const _ReplyButton({required this.onPressed});
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final density = UiDensity.of(context);
+    return IconButton(
+      key: const ValueKey('chat-reply'),
+      tooltip: 'Reply',
+      visualDensity: density.controlDensity,
+      iconSize: density.iconSize(Chrome.iconSmall),
+      constraints: density.iconConstraints(Insets.xl),
+      padding: EdgeInsets.zero,
+      color: Theme.of(context).colorScheme.onSurfaceVariant,
+      icon: const Icon(AppIcons.arrowBendUpLeft),
+      onPressed: onPressed,
+    );
+  }
 }
 
 /// A low-emphasis copy-to-clipboard button shown on each message.

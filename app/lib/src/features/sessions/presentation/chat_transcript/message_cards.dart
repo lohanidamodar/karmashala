@@ -11,7 +11,14 @@ class _UserMessageCard extends StatelessWidget {
     required this.resolveHostPath,
     this.onCopyTurn,
     this.turn = const [],
+    this.onReply,
+    this.onQuoteTap,
   });
+
+  final VoidCallback? onReply;
+
+  /// Goes to the message this one replies to.
+  final VoidCallback? onQuoteTap;
 
   final ChatMessage message;
   final VoidCallback? onSaveNote;
@@ -48,7 +55,10 @@ class _UserMessageCard extends StatelessWidget {
     // An automation's message says so, in a label, not in its first line.
     final sent = AutomationAttribution.split(message.text);
     // Karmashala's own note to the agent is not the person's words.
-    final (:preamble, :rest) = splitScratchPreamble(sent?.rest ?? message.text);
+    final (:preamble, rest: words) = splitScratchPreamble(
+      sent?.rest ?? message.text,
+    );
+    final (:reply, :rest) = splitReply(words);
     final bubble = LayoutBuilder(
       builder: (context, constraints) => _TurnWithMeta(
         alignEnd: true,
@@ -58,6 +68,7 @@ class _UserMessageCard extends StatelessWidget {
           message.text,
           copyTurn: onCopyTurn,
           turn: turn,
+          onReply: onReply,
         ),
         body: ConstrainedBox(
           // A share of the pane rather than the board's 560px: the column is
@@ -77,6 +88,13 @@ class _UserMessageCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  if (reply != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: Insets.xs),
+                      child: SelectionContainer.disabled(
+                        child: ReplyQuote(reply: reply, onTap: onQuoteTap),
+                      ),
+                    ),
                   // What they pasted, drawn rather than left as "[Image #1]".
                   if (message.images.isNotEmpty)
                     Padding(
@@ -114,7 +132,7 @@ class _UserMessageCard extends StatelessWidget {
       children: [
         if (sent != null) AutomationSentLabel(by: sent.by),
         if (preamble != null) _SessionNote(text: preamble),
-        if (rest.isNotEmpty || message.images.isNotEmpty) bubble,
+        if (words.isNotEmpty || message.images.isNotEmpty) bubble,
         // The agent read it mid-turn, not as the next turn.
         if (message.queued)
           Padding(
@@ -147,6 +165,7 @@ class _QueuedMessageCard extends StatelessWidget {
     final muted = theme.textTheme.labelSmall?.copyWith(
       color: scheme.onSurfaceVariant,
     );
+    final (:reply, :rest) = splitReply(message.text);
     return LayoutBuilder(
       builder: (context, constraints) => Align(
         alignment: Alignment.centerRight,
@@ -181,8 +200,13 @@ class _QueuedMessageCard extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: Insets.xs),
+                  if (reply != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: Insets.xs),
+                      child: ReplyQuote(reply: reply),
+                    ),
                   MarkdownMessage(
-                    message.text,
+                    rest,
                     onPathTap: onPathTap,
                     onLinkTap: onLinkTap,
                     selectable: false,
@@ -264,6 +288,7 @@ class _AgentMessageBlock extends StatelessWidget {
     required this.detail,
     this.onCopyTurn,
     this.turn = const [],
+    this.onReply,
     this.prose,
     this.toolImages = const [],
     this.sentencePerLine = false,
@@ -279,6 +304,7 @@ class _AgentMessageBlock extends StatelessWidget {
   final Widget? detail;
   final String Function()? onCopyTurn;
   final List<_TurnAction> turn;
+  final VoidCallback? onReply;
   final AgentProse? prose;
   final bool sentencePerLine;
 
@@ -336,6 +362,7 @@ class _AgentMessageBlock extends StatelessWidget {
         cleanText,
         copyTurn: onCopyTurn,
         turn: turn,
+        onReply: onReply,
       ),
       body: prose != AgentProse.finalAnswer
           ? body
