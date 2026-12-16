@@ -30,6 +30,7 @@ import '../../sessions/presentation/archive_session_action.dart';
 import '../../sessions/presentation/continue_with_dialog.dart';
 import '../../sessions/presentation/end_session_action.dart';
 import '../../sessions/presentation/export_session_action.dart';
+import '../../sessions/presentation/move_session_form_action.dart';
 import '../../sessions/presentation/restart_session_action.dart';
 import '../../sessions/presentation/session_changed_files_dialog.dart';
 import '../../sessions/presentation/session_recap_card.dart';
@@ -47,7 +48,8 @@ import 'session_rows.dart';
 /// place's own verbs — the sidebar's Pin and sections, the dashboard's Pin,
 /// the peek's folded controls — come first, as one group of [extras], set
 /// apart by a rule. A verb that does not apply is left out, by the same rule
-/// everywhere; Archive waits, saying why, while the session resumes.
+/// everywhere; Archive waits, saying why, while the session resumes, and so
+/// does the move between terminal and chat while it cannot be made.
 ///
 /// Open and continue, then the session's own facts, then More…, then its
 /// lifecycle, destructive last.
@@ -62,6 +64,7 @@ List<PopupMenuEntry<String>> sessionMenuItems(
       .read(sessionHandoffServiceProvider)
       .forkPlanFor(id)
       .isRefused;
+  final move = ref.read(sessionHandoffServiceProvider).formMoveFor(session);
   final resuming = ref.read(sessionsStartingProvider).contains(id);
   final detachable =
       ref.read(capabilitiesProvider).detachSessions &&
@@ -91,6 +94,13 @@ List<PopupMenuEntry<String>> sessionMenuItems(
     if (extras.isNotEmpty) const DesktopMenuDivider(),
     item('open', 'Open in a tab', AppIcons.arrowSquareOut),
     item('continue-with', 'Continue with…', AppIcons.gitBranch),
+    if (move != null)
+      item(
+        'move-form',
+        move.label,
+        iconOfForm(move.form),
+        enabled: move.blocked == null,
+      ),
     if (forks) item('fork', 'Fork', AppIcons.copySimple),
     if (ref.read(capabilitiesProvider).mayStart)
       item('new-sub-session', 'New sub-session…', AppIcons.plusCircle),
@@ -151,6 +161,7 @@ List<PopupMenuEntry<String>> sessionMenuItems(
 const kSessionMenuOrder = [
   'open',
   'continue-with',
+  'move-form',
   'fork',
   'new-sub-session',
   'subagents',
@@ -290,6 +301,8 @@ Future<void> runNativeSessionMenuAction(
   switch (action) {
     case 'open':
       await _openNative(context, ref, session.id);
+    case 'move-form':
+      await moveSessionFormFromUi(context, ref, session);
     case 'fork':
       await _fork(context, ref, session.id);
     case 'new-sub-session':
