@@ -11,6 +11,7 @@ class FakeQuestionScreen {
     this.dropAfterTab = true,
     this.continueWord = 'Next',
     this.tabBar = true,
+    this.ticks = false,
     this.drawQuestion,
     Map<int, String> answeredBefore = const {},
     this.tab = 0,
@@ -27,6 +28,12 @@ class FakeQuestionScreen {
 
   /// Draws `←  ☐ A  ☒ B  ✔ Submit  →` above the question, as 2.1.287 does.
   final bool tabBar;
+
+  /// Draws 2.1.346's bar instead — `Ask  A ✔   B   Submit`, no boxes, the
+  /// tab on screen in reverse video the grid does not keep — and each row of
+  /// the question behind `│ `, as the momo session's pane held it
+  /// (2026-12-16).
+  final bool ticks;
 
   /// How the grid shows a question's words; the words themselves by default.
   final String Function(String question)? drawQuestion;
@@ -62,6 +69,14 @@ class FakeQuestionScreen {
       for (final (i, q) in set.questions.indexed)
         '${chosen.containsKey(i) ? '☒' : '☐'} ${q.header.isEmpty ? 'Q${i + 1}' : q.header}',
     ];
+    if (ticks) {
+      final names = [
+        for (final (i, q) in set.questions.indexed)
+          '${q.header.isEmpty ? 'Q${i + 1}' : q.header}'
+              '${chosen.containsKey(i) ? ' ✔' : ''}',
+      ];
+      return '  Ask  ${names.join('   ')}   Submit';
+    }
     if (!_multi) return ' ${tabs.single}';
     return '←  ${tabs.join('  ')}  ✔ Submit  →';
   }
@@ -93,9 +108,9 @@ class FakeQuestionScreen {
     final n = q.options.length;
     String mark(int r) => r == row ? '❯ ' : '  ';
     return [
-      if (tabBar) _bar,
+      if (tabBar && !(ticks && !_multi)) _bar,
       '',
-      drawQuestion?.call(q.question) ?? q.question,
+      '${ticks ? '  │ ' : ''}${drawQuestion?.call(q.question) ?? q.question}',
       '',
       for (var i = 0; i < n; i++) ...[
         q.multiSelect
@@ -575,6 +590,158 @@ void main() {
         throwsA(isA<SessionPromptRefusal>()),
       );
       expect(screen.keys, isEmpty);
+    });
+  });
+
+  group('2.1.346: no boxes, a ✔ after an answered tab', () {
+    AgentQuestion ask(String header, String question, List<String> labels) =>
+        AgentQuestion(
+          header: header,
+          question: question,
+          ownWords: true,
+          options: [for (final l in labels) AgentQuestionOption(label: l)],
+        );
+    final momo = AgentQuestionSet(
+      toolUseId: 't',
+      questions: [
+        ask(
+          'Day-7 cash',
+          'From day 7 a full day goal pays only Rs 5. The improvements plan '
+              'adds a stamp card that hands out free decorations. Should we '
+              'also test a cash option, 3% of yesterday\'s takings with a Rs '
+              '200 cap, which could move the balance targets?',
+          ['Stamps only (Recommended)', 'Also measure 3% cash'],
+        ),
+        ask(
+          'ne/hi lines',
+          'Customer lines need about 350 new Nepali and Hindi strings. Should '
+              'the draft translations ship before a native speaker checks '
+              'them?',
+          ['Ship drafts (Recommended)', 'Hold to one line'],
+        ),
+        ask(
+          'Studio asks',
+          'Should I send the three art requests (wall and shelf decorations, '
+              'project objects, dog animations and mat) to the Shilpa Studio '
+              'session now?',
+          ['Send now', 'Later'],
+        ),
+        ask(
+          'Start build',
+          'Once main is pushed, should Opus agents start building the '
+              'itch-build milestones IM1a–IM1e in parallel?',
+          ['Start IM1a-e (Recommended)', 'Wait'],
+        ),
+      ],
+    );
+    // The momo session's pane, 2026-12-16, when every answer from Chat was
+    // refused with "never saw any of its questions on screen".
+    const pane = [
+      '  they don\'t change what the check tested.',
+      '',
+      '──────────────────────────────────────────────────────────────────',
+      '  Ask  Day-7 cash   ne/hi lines   Studio asks   Start build   Submit',
+      '',
+      '  │ From day 7 a full day goal pays only Rs 5. The improvements plan '
+          'adds a stamp card that hands out free decorations. Should we also '
+          'test a cash',
+      '  │ option, 3% of yesterday\'s takings with a Rs 200 cap, which could '
+          'move the balance targets?',
+      '  ❯ 1. Stamps only (Recommended)',
+      '       Keep Rs 5 plus the stamp-card decor gifts. No balance target '
+          'moves.',
+      '    2. Also measure 3% cash',
+      '       The test players measure 3% of yesterday\'s take on a copy '
+          'first; you decide after seeing the numbers.',
+      '    3. Type something else',
+      '',
+      '  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel',
+    ];
+
+    test('the pane reads as question 1, none answered', () {
+      final screen = readQuestionScreen(pane, momo);
+
+      expect(screen.shown, 0);
+      expect(screen.answered, [false, false, false, false]);
+    });
+
+    test('a ✔ after a tab reads as answered', () {
+      final rows = [
+        for (final row in pane)
+          row.startsWith('  Ask')
+              ? '  Ask  Day-7 cash ✔   ne/hi lines ✔   Studio asks   '
+                    'Start build   Submit'
+              : row,
+      ];
+
+      expect(readQuestionScreen(rows, momo).answered, [
+        true,
+        true,
+        false,
+        false,
+      ]);
+    });
+
+    test('all four answered from Chat', () async {
+      final screen = FakeQuestionScreen(
+        momo,
+        ticks: true,
+        continueWord: 'Submit',
+      );
+
+      await typistOn(screen).answer('s', momo, const [
+        AgentQuestionAnswer.option(0),
+        AgentQuestionAnswer.option(0),
+        AgentQuestionAnswer.option(0),
+        AgentQuestionAnswer.option(0),
+      ]);
+
+      expect(screen.chosen, {
+        0: 'Stamps only (Recommended)',
+        1: 'Ship drafts (Recommended)',
+        2: 'Send now',
+        3: 'Start IM1a-e (Recommended)',
+      });
+      expect(screen.done, isTrue);
+      expect(screen.misplaced, isEmpty);
+    });
+
+    test('from tab 3, with 1 and 2 already ✔', () async {
+      final screen = FakeQuestionScreen(
+        momo,
+        ticks: true,
+        continueWord: 'Submit',
+        answeredBefore: {0: 'Stamps only (Recommended)', 1: 'Hold to one line'},
+        tab: 2,
+      );
+
+      final left = await typistOn(screen).answer('s', momo, const [
+        AgentQuestionAnswer.option(0),
+        AgentQuestionAnswer.option(0),
+        AgentQuestionAnswer.option(1),
+        AgentQuestionAnswer.text('After the check'),
+      ]);
+
+      expect(left, [0, 1]);
+      expect(screen.chosen[2], 'Later');
+      expect(screen.chosen[3], 'After the check');
+      expect(screen.done, isTrue);
+      expect(screen.misplaced, isEmpty);
+    });
+
+    test('one question, no bar', () async {
+      final set = AgentQuestionSet(
+        toolUseId: 't',
+        questions: [momo.questions[3]],
+      );
+      final screen = FakeQuestionScreen(set, ticks: true);
+
+      await typistOn(
+        screen,
+      ).answer('s', set, const [AgentQuestionAnswer.option(1)]);
+
+      expect(screen.chosen, {0: 'Wait'});
+      expect(screen.done, isTrue);
     });
   });
 
