@@ -17,6 +17,15 @@ installs claim the same version name.
 
 ---
 
+## 1.34.35 — 2026-12-16 (build 102)
+
+- **The iOS Simulator live view is back in the macOS release.** Its WebDriverAgent runner is not in the repository, and the CI build did not fetch it, so a simulator row offered only the power button. The release now fetches the pinned runner and refuses to build without it.
+- **Check for updates from the command palette.** It runs the check at once and says what it found: up to date, why the check failed, or the newer release with Update on the message. Settings › About's entry of the same name only went to the button.
+- **Phones keep their link to a server over the hosted relay.** A busy server no longer drops a suspended phone's link within seconds; a slow download no longer hangs up its own link; a phone that changed network redials at once instead of waiting out the relay's dead socket; coming back to the app resumes at once; a link that ended while suspended still answers a returning phone; and a phone's last frames before a drop no longer end the held link. Both ends now log what happens to each relay connection.
+- **Chat can answer Claude Code's questions again.** Claude Code 2.1.346 changed its question tab bar, and every answer from Chat was refused with "never saw any of its questions on screen".
+
+The live view fix is proven only once this release's macOS build passes its new check; the palette command was tested with a faked update controller, not in the running app.
+
 ## 1.34.34 — 2026-12-16 (build 101)
 
 - **Sessions no longer turn into duplicates when Codex runs outside Karmashala.** Codex Desktop and a CLI in a plain terminal fire the same hooks Karmashala installs. A conversation Karmashala did not know, from a folder none of its panes was in, could be handed to an idle Codex pane: the session then resumed a conversation it never had, and its own came back as a second, imported session with the same title. Such a hook now moves nothing. Sessions already affected keep their wrong conversation; resume the imported copy and archive the broken one.
