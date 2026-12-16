@@ -21,9 +21,9 @@ part 'remote_host_service/device_runtime.dart';
 const int kHostRelayListenWindow = 3;
 
 /// How many desktop links one server keeps suspended for a `link.resume` at
-/// once. Each holds its retain window (at most `kHostLinkRetainBytes`) and its
-/// client's write tokens for up to the grace; past the cap a drop is today's
-/// teardown.
+/// once. Each holds its retain window and what it withholds (at most
+/// `kHostLinkRetainBytes` each) and its client's write tokens for up to the
+/// grace; past the cap a drop is today's teardown.
 const int kMaxSuspendedHostLinks = 8;
 
 /// Builds the relay listener for one rendezvous — a seam tests point at an
