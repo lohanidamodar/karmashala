@@ -173,6 +173,9 @@ class FakeDataServer {
   final activity = <ActivityEntry>[];
   final preferences = <String, String>{};
 
+  /// The page each call's MCP App is served at, by call id.
+  final mcpApps = <String, Uri>{};
+
   /// The folders pinned to every file browser.
   List<QuickAccessPin> quickAccessPins = [];
 
@@ -1088,6 +1091,11 @@ class FakeDataServer {
       ),
       final BotRequest<Object?> r => bot._handle(r, origin),
       final ArtifactsRequest<Object?> r => _handleArtifacts(r),
+      McpAppOpen(:final callId) =>
+        mcpApps[callId] ??
+            (throw const DataRefused.unavailable(
+              'This app is no longer held. Ask the agent to run the tool again.',
+            )),
       final PipelinesRequest<Object?> r => pipelineRows._handle(r, changes),
       final SessionInputRequest<Object?> r => sessionWork._input(r),
       SessionSetMode() ||

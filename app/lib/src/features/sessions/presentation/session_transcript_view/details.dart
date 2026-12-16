@@ -85,7 +85,9 @@ mixin _TranscriptDetails on ConsumerState<SessionTranscriptView> {
                 toolName: message.tool?.name,
               );
         final Widget? lead;
-        if (reference == null) {
+        if (message.tool?.app case final app?) {
+          lead = McpAppCard(sessionId: widget.sessionId, app: app);
+        } else if (reference == null) {
           final calls = _delegations[ordinal];
           lead = calls == null
               ? null
