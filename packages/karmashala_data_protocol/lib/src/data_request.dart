@@ -138,6 +138,7 @@ part 'requests/session_media_requests.dart';
 part 'requests/session_subagents_requests.dart';
 part 'requests/intents_requests.dart';
 part 'requests/quick_access_requests.dart';
+part 'requests/mcp_apps_requests.dart';
 part 'requests/acp_agent_requests.dart';
 part 'requests/activity_requests.dart';
 part 'requests/artifacts_requests.dart';
@@ -371,6 +372,7 @@ DataRequest<Object?> _domainRequestFromJson(String kind, _Arguments args) =>
     _webhooksRequestFromJson(kind, args) ??
     _pipelinesRequestFromJson(kind, args) ??
     _botRequestFromJson(kind, args) ??
+    _mcpAppsRequestFromJson(kind, args) ??
     (throw DataRefused.invalid('no data request is called "$kind"'));
 
 /// The answer to a request that changes something and reports nothing more.

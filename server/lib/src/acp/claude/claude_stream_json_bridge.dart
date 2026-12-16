@@ -16,6 +16,8 @@ import 'package:agent_cli/descriptors.dart' show claudeAcpDescriptor;
 import 'package:agent_cli/read.dart' show kRedactedThinking;
 
 import '../../domain/uuid.dart';
+import '../../mcp_apps/mcp_app_call.dart';
+import '../../mcp_apps/mcp_app_tool.dart';
 import '../acp_extensions.dart';
 import '../acp_transport.dart';
 import 'claude_process.dart';
@@ -271,6 +273,8 @@ final class ClaudeStreamJsonBridge implements AcpTransport {
         AcpMethods.sessionPrompt => await _prompt(params),
         AcpMethods.sessionSetMode => await _setMode(params),
         AcpMethods.sessionSetConfigOption => await _setConfigOption(params),
+        AcpExtensions.readAppResource => await _readAppResource(params),
+        AcpExtensions.callAppTool => await _callAppTool(params),
         _ => throw AcpRpcError(
           JsonRpcErrorCodes.methodNotFound,
           'Method not found: ${request.method}',
@@ -348,6 +352,7 @@ final class ClaudeStreamJsonBridge implements AcpTransport {
   void _absorb(JsonMap? init) {
     final answer = init ?? const <String, Object?>{};
     _lastInit = answer;
+    _mcpTools = null;
     _models = jsonObjects(answer['models']);
     _commands = jsonObjects(answer['commands']);
     final mode = answer['current_permission_mode'];
@@ -1199,6 +1204,7 @@ final class ClaudeStreamJsonBridge implements AcpTransport {
       return;
     }
     final tool = _tools[id] = _Tool(name, input, parent);
+    if (name.startsWith('mcp__')) tool.mcp = _mcpTool(name);
     // A subagent's call is a step on its Agent call, where the chat draws it.
     if (parent != null) {
       final title = ClaudeTools.title(name, input);
@@ -1265,8 +1271,124 @@ final class ClaudeStreamJsonBridge implements AcpTransport {
         ],
         'rawOutput': text,
       });
+      if (!isError) {
+        unawaited(
+          _offerApp(id, tool, block['content'], message['tool_use_result']),
+        );
+      }
     }
   }
+
+  // MCP Apps.
+
+  /// Every MCP tool by its full name, as `mcp_status` listed them last.
+  Future<Map<String, McpAppTool>>? _mcpTools;
+
+  Future<Map<String, McpAppTool>> _listMcpTools() async {
+    try {
+      final status = await _claude?.control('mcp_status');
+      return {
+        for (final server in jsonObjects(status?['mcpServers']))
+          for (final tool in jsonObjects(server['tools']))
+            if ((server['name'], tool['name']) case (
+              final String server,
+              final String name,
+            ))
+              mcpToolName(server, name): McpAppTool(
+                server: server,
+                name: name,
+                meta: tool['_meta'],
+              ),
+      };
+    } on ClaudeControlError {
+      // An older Claude: its tools offer no apps here.
+      return const {};
+    }
+  }
+
+  Future<McpAppTool?> _mcpTool(String name) async {
+    final known = (await (_mcpTools ??= _listMcpTools()))[name];
+    // One missing may have connected since.
+    return known ?? (await (_mcpTools = _listMcpTools()))[name];
+  }
+
+  bool get _asksForApps => switch (_lastInit?['capabilities']) {
+    final List<Object?> can => can.contains('mcp_call_check_permissions_v1'),
+    _ => false,
+  };
+
+  /// Tells the client that finished call [id] offers an app, when it does.
+  Future<void> _offerApp(
+    String id,
+    _Tool tool,
+    Object? content,
+    Object? result,
+  ) async {
+    final mcp = await tool.mcp;
+    final uri = mcp?.uri;
+    if (mcp == null || uri == null) return;
+    final whole = jsonObject(result) ?? const {};
+    final said = whole['content'] ?? content;
+    _update({
+      'sessionUpdate': AcpExtensions.mcpApp,
+      ...McpAppCall(
+        toolCallId: id,
+        server: mcp.server,
+        tool: mcp.name,
+        uri: uri,
+        arguments: tool.input,
+        result: {
+          'content': said is List
+              ? said
+              : [
+                  {'type': 'text', 'text': '${said ?? ''}'},
+                ],
+          'structuredContent': ?whole['structuredContent'],
+          '_meta': ?whole['_meta'],
+        },
+        callsTools: _asksForApps,
+      ).toUpdate(),
+    });
+  }
+
+  ClaudeProcess get _running =>
+      _claude ??
+      (throw const AcpRpcError(
+        JsonRpcErrorCodes.internalError,
+        'Claude Code is not running',
+      ));
+
+  Future<JsonMap> _readAppResource(JsonMap params) async =>
+      await _running.control('mcp_read_resource', {
+        'serverName': params['server'],
+        'uri': params['uri'],
+      }) ??
+      const {};
+
+  Future<JsonMap> _callAppTool(JsonMap params) async {
+    if (!_asksForApps) {
+      throw const AcpRpcError(
+        kMcpAppRefused,
+        'This Claude Code cannot ask before an app\'s tool call, so it was '
+        'not run',
+      );
+    }
+    final name = mcpToolName('${params['server']}', '${params['tool']}');
+    final tool = (await (_mcpTools = _listMcpTools()))[name];
+    requireAppMayCall(tool, '${params['tool']}');
+    return await _running.control('mcp_call', {
+          'tool': name,
+          'arguments': jsonObject(params['arguments']) ?? const {},
+          'check_permissions': true,
+          // What the page does is not put in the conversation.
+          'result_not_for_model': true,
+          'soft_error_result': true,
+        }) ??
+        const {};
+  }
+
+  /// Claude's id for the ask of an `mcp_call`, which only a page makes.
+  static bool _asksForPage(String id) => id.startsWith('toolu_mcp_call_');
 
   void _todos(JsonMap input) => _plan([
     for (final todo in jsonObjects(input['todos']))
@@ -1722,7 +1844,9 @@ final class ClaudeStreamJsonBridge implements AcpTransport {
     try {
       answer = await _acp.call(AcpMethods.sessionRequestPermission, {
         'sessionId': _sessionId,
-        'toolCall': _askedCall(request, id, tool),
+        'toolCall': _asksForPage(id)
+            ? mcpAppAsk(id: id, name: name, arguments: input)
+            : _askedCall(request, id, tool),
         'options': options,
       }, withdrawn: withdrawn);
     } on Object {
@@ -1733,6 +1857,13 @@ final class ClaudeStreamJsonBridge implements AcpTransport {
         ? outcome['optionId']
         : null;
     if (chosen == null) {
+      // A page's call is no turn's to interrupt.
+      if (_asksForPage(id)) {
+        return const {
+          'behavior': 'deny',
+          'message': 'The person was not able to answer.',
+        };
+      }
       return const {
         'behavior': 'deny',
         'message': 'The person cancelled the turn.',
@@ -1989,4 +2120,7 @@ final class _Tool {
 
   /// Its subagent's task as told so far: a progress report may omit fields.
   JsonMap task = const {};
+
+  /// The MCP tool it calls, once Claude has listed it.
+  Future<McpAppTool?>? mcp;
 }

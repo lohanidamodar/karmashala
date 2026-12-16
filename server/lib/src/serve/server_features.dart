@@ -3,6 +3,7 @@ import 'package:karmashala_data_protocol/karmashala_data_protocol.dart'
         AgentsToolAccessSet,
         AgentsTrustRegisteredProjectsSet,
         BotOpen,
+        McpAppOpen,
         SessionsOperateByDefaultSet;
 
 /// What this server announces in `welcome.features`, the one place a client
@@ -149,4 +150,7 @@ const Set<String> kServerFeatures = <String>{
   // conversation, its agent, Clear conversation and its approvals. A session
   // it started reaches a client with no parent and `viaBot` (PROJECT.md §26).
   BotOpen.feature,
+  // `mcpApps.open`: the MCP App a finished chat call offers (a transcript
+  // tool's `app`), served on loopback for this machine's browser.
+  McpAppOpen.feature,
 };

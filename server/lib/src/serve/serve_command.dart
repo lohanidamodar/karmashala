@@ -185,6 +185,7 @@ import '../mcp/tools/build_tool_set.dart';
 import '../mcp/tools/device_tool_set.dart';
 import '../mcp/tools/flutter_tool_set.dart';
 import '../mcp/daemon_mcp.dart';
+import '../mcp_apps/server_mcp_apps.dart';
 import '../mcp/mcp_tool_relay.dart';
 import '../mcp/tools/instructions_tool_set.dart';
 import '../mcp/tools/server_tool_context.dart';
@@ -1645,6 +1646,18 @@ Future<int> _serve(
     inputHeld: inputHeld,
     log: (message) => errSink.writeln('karmashala_host: $message'),
   );
+  // The apps MCP servers offer with a tool's result, in this machine's browser.
+  final mcpApps = ServerMcpApps(
+    runtimeOf: status.acpRuntimeOf,
+    send: (sessionId, text) => sessionInput.handle(
+      SessionSend(sessionId: sessionId, text: text),
+      null,
+      origin: QueuedMessageOrigin.app,
+    ),
+    nameOf: (sessionId) => sessionRows.getById(sessionId)?.title,
+    log: (message) => errSink.writeln('karmashala_host: $message'),
+  );
+  data.mcpAppsWork = mcpApps;
   // An event rule's "tell the agent" goes the way every send goes, so a chat
   // session hears it too and a running turn queues it.
   automations?.eventRules.send = (sessionId, text) async =>
@@ -2608,6 +2621,7 @@ Future<int> _serve(
   delivery.stop();
   await git.stop();
   artifacts.close();
+  await mcpApps.close();
   await files.close();
   await sessionTranscripts.close();
   await sessionRecordReadings.close();

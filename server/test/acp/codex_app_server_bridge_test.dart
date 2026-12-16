@@ -130,6 +130,12 @@ void main() {
     expect(codex.callsTo('initialize').single['capabilities'], {
       'experimentalApi': true,
       'requestAttestation': false,
+      // MCP servers are told their apps can be shown.
+      'extensions': {
+        'io.modelcontextprotocol/ui': {
+          'mimeTypes': ['text/html;profile=mcp-app'],
+        },
+      },
     });
     expect(codex.notifications, contains('initialized'));
 

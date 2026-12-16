@@ -23,6 +23,8 @@ class FakeClaudeMachine {
     this.autoMode = true,
     this.contextUsage,
     this.recordOnFirstMessage = false,
+    this.mcpServers = const [],
+    this.checksAppCalls = true,
   }) : turns = List.of(turns),
        conversations = {...conversations};
 
@@ -45,6 +47,13 @@ class FakeClaudeMachine {
   /// Whether a conversation is written only once a user message arrives,
   /// so a `--resume` before then finds nothing.
   final bool recordOnFirstMessage;
+
+  /// What `mcp_status` lists, shaped as 2.1.346 answered a live probe;
+  /// empty refuses it and every other `mcp_` request, as an older Claude.
+  final List<Json> mcpServers;
+
+  /// Whether `mcp_call` can ask first (`mcp_call_check_permissions_v1`).
+  final bool checksAppCalls;
 
   /// How many of the next conversation processes die while starting.
   var refuseStarts = 0;
@@ -211,6 +220,10 @@ class FakeClaude {
     switch (request['subtype']) {
       case 'initialize':
         _answer(id, {
+          if (machine.mcpServers.isNotEmpty)
+            'capabilities': [
+              if (machine.checksAppCalls) 'mcp_call_check_permissions_v1',
+            ],
           'commands': [
             {'name': 'review', 'description': 'Review', 'argumentHint': ''},
           ],
@@ -273,6 +286,20 @@ class FakeClaude {
                 : null,
           },
         });
+      case 'mcp_status' when machine.mcpServers.isNotEmpty:
+        _answer(id, {'mcpServers': machine.mcpServers});
+      case 'mcp_read_resource' when machine.mcpServers.isNotEmpty:
+        _answer(id, {
+          'contents': [
+            {
+              'uri': request['uri'],
+              'mimeType': 'text/html;profile=mcp-app',
+              'text': '<p>${request['serverName']}</p>',
+            },
+          ],
+        });
+      case 'mcp_call' when machine.mcpServers.isNotEmpty:
+        unawaited(_callMcp(id, request));
       case 'mcp_set_servers':
         _answer(id, {
           'added': (request['servers'] as Json).keys.toList(),
@@ -296,6 +323,32 @@ class FakeClaude {
       default:
         _fail(id, 'Unsupported control request subtype: ${request['subtype']}');
     }
+  }
+
+  /// The `mcp_call`s that ran, after their ask.
+  final ranMcp = <Json>[];
+
+  /// What an `mcp_call`'s own ask was answered, in order.
+  final mcpAnswers = <Json>[];
+
+  Future<void> _callMcp(String id, Json request) async {
+    final answer = await askPermission(
+      'toolu_mcp_call_$id',
+      '${request['tool']}',
+      request['arguments'] as Json,
+      extra: {'suppress_always_allow_rule': true},
+    );
+    mcpAnswers.add(answer);
+    if (answer['behavior'] != 'allow') {
+      _fail(id, 'The tool did not run: ${answer['message']}');
+      return;
+    }
+    ranMcp.add(request);
+    _answer(id, {
+      'content': [
+        {'type': 'text', 'text': 'counted'},
+      ],
+    });
   }
 
   void _answer(String id, Json? response) => emit({

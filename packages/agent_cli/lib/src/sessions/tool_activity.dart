@@ -35,6 +35,7 @@ class ToolActivity {
     this.questions = const [],
     this.description,
     this.endedAt,
+    this.app,
   });
 
   /// The tool's own name: `Bash`, `Read`, `Edit`, `mcp__…`.
@@ -102,6 +103,9 @@ class ToolActivity {
   /// its row's own time.
   final DateTime? endedAt;
 
+  /// The app this finished call offers; null for nearly every call.
+  final McpAppRef? app;
+
   /// The one-line form: what Copy puts on the clipboard, and what the remote
   /// and companion payloads carry. Deliberately the same shape the CLIs print.
   String get summary {
@@ -144,6 +148,7 @@ class ToolActivity {
       'questions': [for (final q in questions) q.toJson()],
     'description': ?description,
     'endedAt': ?endedAt?.toUtc().toIso8601String(),
+    'app': ?app?.toJson(),
   };
 
   /// Throws [FormatException] when `name` is not a string; any other field
@@ -184,6 +189,7 @@ class ToolActivity {
         final String at => DateTime.tryParse(at)?.toUtc(),
         _ => null,
       },
+      app: McpAppRef.fromJson(json['app']),
     );
   }
 
@@ -205,6 +211,7 @@ class ToolActivity {
     questions: questions,
     description: description,
     endedAt: endedAt,
+    app: app,
   );
 
   /// This call with the answer it eventually got. [edits] replaces the call's
@@ -247,8 +254,43 @@ class ToolActivity {
             ],
       description: description,
       endedAt: endedAt ?? this.endedAt,
+      app: app,
     );
   }
+}
+
+/// An MCP App (SEP-1865) a finished call offers: which call to open it by,
+/// and whose it is. Its page never travels here.
+class McpAppRef {
+  const McpAppRef({
+    required this.callId,
+    required this.server,
+    required this.tool,
+  });
+
+  /// The agent's id for the call.
+  final String callId;
+
+  /// The MCP server, and the tool of it that was called.
+  final String server;
+  final String tool;
+
+  Map<String, Object?> toJson() => {
+    'callId': callId,
+    'server': server,
+    'tool': tool,
+  };
+
+  /// Null for anything but what [toJson] writes.
+  static McpAppRef? fromJson(Object? json) => switch (json) {
+    {
+      'callId': final String callId,
+      'server': final String server,
+      'tool': final String tool,
+    } =>
+      McpAppRef(callId: callId, server: server, tool: tool),
+    _ => null,
+  };
 }
 
 /// One question a call put to the person, and the answer once known.
