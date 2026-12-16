@@ -75,3 +75,56 @@ String updateActionLabel(UpdatePlan plan) => switch (plan.method) {
   UpdateMethod.openApk => 'Download',
   _ => 'Update',
 };
+
+/// Checks for a release now, from the command palette, and says what it found:
+/// the same check as Settings › About's button, without going there.
+///
+/// The container is taken before the wait: a palette's `ref` is gone once the
+/// palette has closed, which is before the release feed answers. A newer
+/// release is announced here too, with Update on the message, because the
+/// strip stays away for a skipped version or after Later.
+Future<void> checkForUpdatesNow(BuildContext context) async {
+  final container = ProviderScope.containerOf(context, listen: false);
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  final controller = container.read(githubUpdateProvider.notifier);
+  void say(String text, {SnackBarAction? action}) => messenger
+    ?..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(text), action: action));
+
+  final kind = container.read(githubUpdateProvider).kind;
+  if (kind == null) {
+    say('Still working out how Karmashala was installed — try again shortly.');
+    return;
+  }
+  if (!kind.usesGitHub) {
+    say('This install is updated by its store, not by Karmashala.');
+    return;
+  }
+  if (container.read(githubUpdateProvider).status is UpdateChecking) {
+    say('Already checking for updates…');
+    return;
+  }
+  say('Checking for updates…');
+  await controller.check(manual: true);
+  final status = container.read(githubUpdateProvider).status;
+  say(
+    switch (status) {
+      UpdateUpToDate() => 'Karmashala is up to date.',
+      UpdateFailed(:final message) => message,
+      UpdateAvailable(:final release) =>
+        'Karmashala ${release.versionText} is available.',
+      UpdateDownloading(:final release) =>
+        'Karmashala ${release.versionText} is downloading.',
+      final UpdateReady ready => '${readyText(ready)}.',
+      UpdateHandedOff(:final message) => message,
+      // An automatic check was under way, and its answer is still coming.
+      UpdateIdle() || UpdateChecking() => 'Already checking for updates…',
+    },
+    action: status is UpdateAvailable
+        ? SnackBarAction(
+            label: updateActionLabel(status.plan),
+            onPressed: () => unawaited(controller.update()),
+          )
+        : null,
+  );
+}
