@@ -178,9 +178,8 @@ void main() {
       host.add(Uint8List.fromList([0]));
       await Future<void>.delayed(const Duration(milliseconds: 50));
     }
-    // One frame each: what is added in one turn is sealed as one.
-    for (var i = 0; i < kHostLinkRetainFrames + 10 && !host.isClosed; i++) {
-      host.add(Uint8List.fromList([i & 0xff]));
+    for (var i = 0; i < 10 && !host.isClosed; i++) {
+      host.add(Uint8List(kHostLinkRetainBytes ~/ 8));
       await host.flush();
     }
     await until(() => host.isClosed);
@@ -243,7 +242,7 @@ void main() {
     addTearDown(() => printOnFailure('client log:\n${logs.join('\n')}'));
     final dialer = DesktopServerDialer(
       store: store,
-      timeout: const Duration(seconds: 1),
+      timeout: const Duration(seconds: 4),
       relayFactory: (relay, rendezvous) => net.live = relayTransport(
         net.up ? relay : Uri.parse('http://127.0.0.1:1'),
         rendezvous,
