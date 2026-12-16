@@ -1,3 +1,4 @@
+import 'package:karmashala_ui/primitives.dart';
 import 'dart:io' show SocketException;
 
 import 'package:agent_cli/descriptors.dart';
@@ -423,9 +424,10 @@ void main() {
       tester.element(find.byType(AgentsAndAccountsBody)),
     );
     final choice = find.byKey(ValueKey('run-form:$chatFormed'));
-    expect(tester.widget<SegmentedButton<AgentRunForm>>(choice).selected, {
+    expect(
+      tester.widget<CompactSegmented<AgentRunForm>>(choice).selected,
       AgentRunForm.terminal,
-    });
+    );
     await tester.ensureVisible(choice);
     await tester.tap(find.descendant(of: choice, matching: find.text('Chat')));
     await tester.pumpAndSettle();
@@ -454,7 +456,7 @@ void main() {
     );
     final choice = find.byKey(const ValueKey('child-report-mode'));
     await tester.ensureVisible(choice);
-    expect(tester.widget<SegmentedButton<String>>(choice).selected, {'final'});
+    expect(tester.widget<CompactSegmented<String>>(choice).selected, 'final');
     await tester.tap(
       find.descendant(of: choice, matching: find.text('Every turn')),
     );

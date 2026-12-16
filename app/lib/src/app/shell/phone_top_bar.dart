@@ -118,7 +118,7 @@ class PhoneHostSwitcher extends ConsumerWidget {
           borderRadius: BorderRadius.circular(Radii.sm),
           onTap: () => _open(context, ref),
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 48),
+            constraints: const BoxConstraints(minHeight: Touch.target),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: Insets.sm),
               child: Row(
@@ -260,7 +260,10 @@ class _NeedsYouCount extends ConsumerWidget {
             ref.read(phoneTabProvider.notifier).select(PhoneTab.dashboard);
           },
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            constraints: const BoxConstraints(
+              minWidth: Touch.target,
+              minHeight: Touch.target,
+            ),
             child: Center(
               child: Container(
                 padding: const EdgeInsets.symmetric(

@@ -307,7 +307,7 @@ class _TodayChip extends StatelessWidget {
         TextButton(
           key: const ValueKey('overview-today-seen'),
           style: TextButton.styleFrom(
-            visualDensity: VisualDensity.compact,
+            visualDensity: UiDensity.of(context).controlDensity,
             padding: const EdgeInsets.symmetric(horizontal: Insets.xs),
             minimumSize: Size(0, minHeight),
             // A compact strip's row is the chips' face high.

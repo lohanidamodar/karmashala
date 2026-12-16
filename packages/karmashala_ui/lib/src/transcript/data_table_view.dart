@@ -390,7 +390,7 @@ class _CopyAsState extends State<_CopyAs> {
       child: TextButton.icon(
         onPressed: _copy,
         style: TextButton.styleFrom(
-          visualDensity: VisualDensity.compact,
+          visualDensity: UiDensity.of(context).controlDensity,
           textStyle: Theme.of(context).textTheme.labelSmall,
         ),
         icon: Icon(

@@ -1,3 +1,6 @@
+import 'package:karmashala_ui/tokens.dart';
+import 'package:karmashala_ui/icons.dart';
+import 'package:karmashala_ui/dialogs.dart';
 import 'package:flutter/material.dart';
 
 /// Asks for a paired device's new name. A phone names itself at pairing, and
@@ -38,15 +41,21 @@ class _RenameDeviceDialogState extends State<RenameDeviceDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Rename device'),
-      content: TextField(
-        controller: _name,
-        autofocus: true,
-        decoration: const InputDecoration(
-          labelText: 'Name',
-          helperText: 'Only this desktop sees it; the phone is not told.',
+      title: const DesktopDialogTitle(
+        icon: AppIcons.pencilSimple,
+        title: 'Rename device',
+      ),
+      content: BoundedDialogContent(
+        width: DialogWidth.narrow,
+        child: TextField(
+          controller: _name,
+          autofocus: true,
+          decoration: const InputDecoration(
+            labelText: 'Name',
+            helperText: 'Only this desktop sees it; the phone is not told.',
+          ),
+          onSubmitted: (value) => Navigator.of(context).pop(value),
         ),
-        onSubmitted: (value) => Navigator.of(context).pop(value),
       ),
       actions: [
         TextButton(

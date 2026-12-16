@@ -263,7 +263,9 @@ class _RulesEditorState extends State<_RulesEditor> {
             const Flexible(child: Text('Inactive for')),
             const SizedBox(width: Insets.xs),
             SizedBox(
-              width: 56,
+              width: MediaQuery.textScalerOf(
+                context,
+              ).scale(LabelColumn.dayField),
               child: TextField(
                 key: const ValueKey('worktree-cleanup-days'),
                 controller: _days,

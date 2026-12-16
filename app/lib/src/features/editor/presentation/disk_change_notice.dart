@@ -1,3 +1,4 @@
+import 'package:karmashala_ui/dialogs.dart';
 import 'package:agent_cli/read.dart' show FileEditKind, FileEditRecord;
 import 'package:flutter/material.dart';
 import 'package:karmashala_git/git.dart';
@@ -125,21 +126,24 @@ Future<void> showDiskCompareDialog(
           itemBuilder: (context, index) =>
               DiffLineTile(line: diff.lines[index]),
         ),
-        FileEditDiffStatus.empty => const Center(
-          child: Text('The text on disk is the same as yours.'),
+        FileEditDiffStatus.empty => const PanePlaceholder(
+          message: 'The text on disk is the same as yours.',
         ),
-        FileEditDiffStatus.binary => const Center(
-          child: Text('The file on disk is no longer text.'),
+        FileEditDiffStatus.binary => const PanePlaceholder(
+          message: 'The file on disk is no longer text.',
         ),
-        FileEditDiffStatus.tooLarge => const Center(
-          child: Text('Too large to compare here.'),
+        FileEditDiffStatus.tooLarge => const PanePlaceholder(
+          message: 'Too large to compare here.',
         ),
       };
       return AlertDialog(
-        title: Text('$name: on disk (−) and yours (+)'),
+        title: DesktopDialogTitle(
+          icon: AppIcons.gitDiff,
+          title: '$name: on disk (−) and yours (+)',
+        ),
         content: SizedBox(
-          width: 760,
-          height: 480,
+          width: DialogWidth.comparison,
+          height: DialogHeight.comparison,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [

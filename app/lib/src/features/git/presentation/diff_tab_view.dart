@@ -31,7 +31,9 @@ class DiffTabView extends ConsumerWidget {
     return documentIdOf(
       EnvironmentPath(
         environmentId: target.checkout.environmentId,
-        path: context.normalize(context.join(target.checkout.path, target.path)),
+        path: context.normalize(
+          context.join(target.checkout.path, target.path),
+        ),
       ),
     );
   }
@@ -100,7 +102,7 @@ class DiffTabHeader extends ConsumerWidget {
           tooltip: hostFile == null
               ? "This checkout's files are not on this machine"
               : 'Open the file',
-          visualDensity: VisualDensity.compact,
+          visualDensity: UiDensity.of(context).controlDensity,
           iconSize: Chrome.iconAction,
           icon: const Icon(AppIcons.fileCode),
           onPressed: hostFile == null
@@ -109,7 +111,7 @@ class DiffTabHeader extends ConsumerWidget {
         ),
         IconButton(
           tooltip: 'Copy diff',
-          visualDensity: VisualDensity.compact,
+          visualDensity: UiDensity.of(context).controlDensity,
           iconSize: Chrome.iconAction,
           icon: const Icon(AppIcons.copySimple),
           onPressed: diff == null || diff.isEmpty
@@ -125,7 +127,7 @@ class DiffTabHeader extends ConsumerWidget {
         ),
         IconButton(
           tooltip: 'Refresh',
-          visualDensity: VisualDensity.compact,
+          visualDensity: UiDensity.of(context).controlDensity,
           iconSize: Chrome.iconAction,
           icon: const Icon(AppIcons.arrowsClockwise),
           onPressed: () => ref.invalidate(diffForTargetProvider(target)),

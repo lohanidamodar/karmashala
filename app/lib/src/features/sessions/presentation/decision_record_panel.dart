@@ -239,7 +239,10 @@ class _RecordDecisionDialogState extends State<_RecordDecisionDialog> {
     final theme = Theme.of(context);
     final canSave = _summary.text.trim().isNotEmpty;
     return AlertDialog(
-      title: const Text('Record a decision'),
+      title: const DesktopDialogTitle(
+        icon: AppIcons.note,
+        title: 'Record a decision',
+      ),
       content: BoundedDialogContent(
         width: DialogWidth.regular,
         child: Column(
@@ -247,6 +250,7 @@ class _RecordDecisionDialogState extends State<_RecordDecisionDialog> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             DropdownButtonFormField<DecisionKind>(
+              isExpanded: true,
               initialValue: _kind,
               decoration: const InputDecoration(labelText: 'Kind'),
               items: [

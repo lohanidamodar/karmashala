@@ -201,7 +201,7 @@ class _OverviewResumePickerState extends ConsumerState<OverviewResumePicker> {
                 key: const ValueKey('overview-resume-archived'),
                 label: const Text('Include archived'),
                 selected: _includeArchived,
-                visualDensity: VisualDensity.compact,
+                visualDensity: UiDensity.of(context).controlDensity,
                 onSelected: (on) => setState(() => _includeArchived = on),
               ),
             ],
@@ -253,7 +253,7 @@ class _OverviewResumePickerState extends ConsumerState<OverviewResumePicker> {
                 IconButton(
                   key: const ValueKey('overview-resume-back'),
                   tooltip: 'Back to the list',
-                  visualDensity: VisualDensity.compact,
+                  visualDensity: UiDensity.of(context).controlDensity,
                   onPressed: () => setState(() => _chosen = null),
                   icon: const Icon(AppIcons.arrowLeft),
                 ),
@@ -489,7 +489,7 @@ class _PickChip extends StatelessWidget {
       ),
       selected: chosen != null,
       showCheckmark: false,
-      visualDensity: VisualDensity.compact,
+      visualDensity: UiDensity.of(context).controlDensity,
       onSelected: (_) async {
         final sorted = choices.entries.toList()
           ..sort(

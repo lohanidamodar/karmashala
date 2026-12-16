@@ -297,7 +297,9 @@ class _BarRow extends StatelessWidget {
         child: Row(
           children: [
             SizedBox(
-              width: 88,
+              width: MediaQuery.textScalerOf(
+                context,
+              ).scale(LabelColumn.regular),
               child: Text(
                 label,
                 maxLines: 1,

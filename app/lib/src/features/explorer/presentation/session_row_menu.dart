@@ -619,8 +619,8 @@ Future<bool?> _confirmDelete(
               ? 'Choose whether to also remove the CLI history.'
               : 'Karmashala keeps its conversation; nothing else does.',
         ),
-        content: SizedBox(
-          width: 400,
+        content: BoundedDialogContent(
+          width: DialogWidth.narrow,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,

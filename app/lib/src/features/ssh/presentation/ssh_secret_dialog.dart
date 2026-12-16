@@ -1,3 +1,4 @@
+import 'package:karmashala_ui/dialogs.dart';
 import 'package:flutter/material.dart';
 
 import 'package:karmashala_ui/icons.dart';
@@ -28,8 +29,11 @@ class SshSecretDialog extends StatefulWidget {
   }) => showDialog<String>(
     context: context,
     barrierDismissible: false,
-    builder: (_) =>
-        SshSecretDialog(hostName: hostName, address: address, passphrase: passphrase),
+    builder: (_) => SshSecretDialog(
+      hostName: hostName,
+      address: address,
+      passphrase: passphrase,
+    ),
   );
 
   @override
@@ -58,12 +62,12 @@ class _SshSecretDialogState extends State<SshSecretDialog> {
     final isPassphrase = widget.passphrase;
 
     return AlertDialog(
-      icon: Icon(AppIcons.linkSimple, color: theme.colorScheme.tertiary),
-      title: Text(
-        isPassphrase ? 'Private key passphrase' : 'Password required',
+      title: DesktopDialogTitle(
+        icon: AppIcons.lockSimple,
+        title: isPassphrase ? 'Private key passphrase' : 'Password required',
       ),
-      content: SizedBox(
-        width: 460,
+      content: BoundedDialogContent(
+        width: DialogWidth.regular,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,

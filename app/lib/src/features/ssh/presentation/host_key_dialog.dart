@@ -1,3 +1,4 @@
+import 'package:karmashala_ui/dialogs.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -53,60 +54,57 @@ class _HostKeyTrustDialogState extends State<HostKeyTrustDialog> {
     return AlertDialog(
       icon: Icon(AppIcons.warningCircle, color: theme.colorScheme.tertiary),
       title: const Text('Unrecognised host key'),
-      // Scrollable: a clipped fingerprint is a fingerprint nobody checks.
-      content: SizedBox(
-        width: 520,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'The authenticity of ${p.host}:${p.port} cannot be established. '
-                'Karmashala has never connected to it before.',
-                style: theme.textTheme.bodyMedium,
-              ),
-              const SizedBox(height: Insets.lg),
-              _KeyFacts(keyType: p.keyType, fingerprint: p.fingerprint),
-              const SizedBox(height: Insets.lg),
-              Text(
-                publicKeyFile == null
-                    ? 'Compare this fingerprint with the one published for this '
-                          'host before accepting it.'
-                    : 'Compare it with the one the server publishes. On the host '
-                          'itself:',
-                style: theme.textTheme.bodySmall,
-              ),
-              if (publicKeyFile != null) ...[
-                const SizedBox(height: Insets.xs),
-                SelectableText(
-                  'ssh-keygen -lf $publicKeyFile',
-                  style: MonoStyles.body,
-                ),
-              ],
-              const SizedBox(height: Insets.sm),
-              Text(
-                'If the fingerprints differ, someone may be impersonating this '
-                'host. Accepting pins this key: a different one later is refused '
-                'outright.',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: Insets.sm),
-              CheckboxListTile(
-                value: _compared,
-                onChanged: (v) => setState(() => _compared = v ?? false),
-                controlAffinity: ListTileControlAffinity.leading,
-                contentPadding: EdgeInsets.zero,
-                dense: true,
-                title: Text(
-                  'I have compared this fingerprint and it matches',
-                  style: theme.textTheme.bodySmall,
-                ),
+      content: BoundedDialogContent(
+        width: DialogWidth.regular,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'The authenticity of ${p.host}:${p.port} cannot be established. '
+              'Karmashala has never connected to it before.',
+              style: theme.textTheme.bodyMedium,
+            ),
+            const SizedBox(height: Insets.lg),
+            _KeyFacts(keyType: p.keyType, fingerprint: p.fingerprint),
+            const SizedBox(height: Insets.lg),
+            Text(
+              publicKeyFile == null
+                  ? 'Compare this fingerprint with the one published for this '
+                        'host before accepting it.'
+                  : 'Compare it with the one the server publishes. On the host '
+                        'itself:',
+              style: theme.textTheme.bodySmall,
+            ),
+            if (publicKeyFile != null) ...[
+              const SizedBox(height: Insets.xs),
+              SelectableText(
+                'ssh-keygen -lf $publicKeyFile',
+                style: MonoStyles.body,
               ),
             ],
-          ),
+            const SizedBox(height: Insets.sm),
+            Text(
+              'If the fingerprints differ, someone may be impersonating this '
+              'host. Accepting pins this key: a different one later is refused '
+              'outright.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: Insets.sm),
+            CheckboxListTile(
+              value: _compared,
+              onChanged: (v) => setState(() => _compared = v ?? false),
+              controlAffinity: ListTileControlAffinity.leading,
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              title: Text(
+                'I have compared this fingerprint and it matches',
+                style: theme.textTheme.bodySmall,
+              ),
+            ),
+          ],
         ),
       ),
       actions: [
@@ -158,7 +156,7 @@ class _KeyFacts extends StatelessWidget {
               ),
               IconButton(
                 tooltip: 'Copy fingerprint',
-                visualDensity: VisualDensity.compact,
+                visualDensity: UiDensity.of(context).controlDensity,
                 icon: const Icon(AppIcons.copySimple),
                 onPressed: () =>
                     Clipboard.setData(ClipboardData(text: fingerprint)),

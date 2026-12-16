@@ -34,13 +34,18 @@ Future<BulkCloseChoice?> confirmBulkTabClose(
               : '$live of them ${live == 1 ? 'has' : 'have'} a session still '
                     'running.',
         ),
-        content: SizedBox(
-          width: 420,
-          child: Text(
-            'Ending stops those processes now. Keeping them running closes '
-            'only the tabs: the server carries on, and Sessions opens one '
-            'again.',
-            style: theme.textTheme.bodySmall,
+        // The title scrolls with the body: at large text it and the buttons
+        // leave a phone no room between them.
+        scrollable: true,
+        content: FocusRevealGroup(
+          child: SizedBox(
+            width: DialogWidth.narrow,
+            child: Text(
+              'Ending stops those processes now. Keeping them running closes '
+              'only the tabs: the server carries on, and Sessions opens one '
+              'again.',
+              style: theme.textTheme.bodySmall,
+            ),
           ),
         ),
         actionsPadding: const EdgeInsets.fromLTRB(

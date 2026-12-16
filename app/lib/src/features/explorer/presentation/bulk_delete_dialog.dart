@@ -29,8 +29,8 @@ Future<bool?> confirmBulkSessionDelete(
             title: count == 1 ? 'Delete 1 session?' : 'Delete $count sessions?',
             subtitle: 'Choose whether to also remove the CLI history.',
           ),
-          content: SizedBox(
-            width: 420,
+          content: BoundedDialogContent(
+            width: DialogWidth.narrow,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,

@@ -11,21 +11,29 @@ class CompactSegmented<T> extends StatelessWidget {
     required this.selected,
     required this.onChanged,
     this.tight = false,
+    this.expanded = false,
     super.key,
   });
 
   final List<ButtonSegment<T>> segments;
   final T selected;
-  final ValueChanged<T> onChanged;
+
+  /// Null disables it, the chosen segment still marked.
+  final ValueChanged<T>? onChanged;
 
   /// Less padding beside each label, for long names that share a phone's
   /// row with a way back; the targets keep their height.
   final bool tight;
 
+  /// Fills the width it is given, the segments sharing it evenly.
+  final bool expanded;
+
   @override
   Widget build(BuildContext context) {
     final density = UiDensity.of(context);
+    final onChanged = this.onChanged;
     return SegmentedButton<T>(
+      expandedInsets: expanded ? EdgeInsets.zero : null,
       showSelectedIcon: false,
       style: ButtonStyle(
         visualDensity: density.controlDensity,
@@ -38,7 +46,9 @@ class CompactSegmented<T> extends StatelessWidget {
       ),
       segments: segments,
       selected: {selected},
-      onSelectionChanged: (picked) => onChanged(picked.single),
+      onSelectionChanged: onChanged == null
+          ? null
+          : (picked) => onChanged(picked.single),
     );
   }
 }

@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:karmashala_ui/dialogs.dart';
@@ -63,7 +62,8 @@ class ServerStorageSection extends ConsumerWidget {
           const _OldSessionsRow(),
           SettingsRow(
             label: 'Keep the timeline for',
-            help: 'What happened, when: kept apart from the sessions, so '
+            help:
+                'What happened, when: kept apart from the sessions, so '
                 'deleting one leaves its history.',
             control: _choice(
               value: settings.activityLogKeepDays,
@@ -98,7 +98,8 @@ class ServerStorageSection extends ConsumerWidget {
       ),
       SettingsRow(
         label: 'Tool images',
-        help: 'Pictures agents\' tools answered with, kept so a transcript '
+        help:
+            'Pictures agents\' tools answered with, kept so a transcript '
             'can show them.',
         control: Wrap(
           alignment: WrapAlignment.end,
@@ -146,9 +147,8 @@ class ServerStorageSection extends ConsumerWidget {
 
   static String _days(int days) => days == 1 ? '1 day' : '$days days';
 
-  static String _megabytes(int megabytes) => megabytes % 1024 == 0
-      ? '${megabytes ~/ 1024} GB'
-      : '$megabytes MB';
+  static String _megabytes(int megabytes) =>
+      megabytes % 1024 == 0 ? '${megabytes ~/ 1024} GB' : '$megabytes MB';
 
   Future<void> _clear(BuildContext context, WidgetRef ref) async {
     final confirmed = await showConfirmDialog(
@@ -226,7 +226,7 @@ class _OldSessionsRow extends ConsumerWidget {
             runSpacing: Insets.xs,
             children: [
               SizedBox(
-                width: 120,
+                width: MediaQuery.textScalerOf(context).scale(LabelColumn.wide),
                 child: DropdownButtonFormField<int>(
                   initialValue: days,
                   isExpanded: true,

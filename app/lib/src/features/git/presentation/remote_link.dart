@@ -46,7 +46,7 @@ class RemoteLink extends ConsumerWidget {
       message: tooltip ?? target,
       child: InkWell(
         onTap: () => ref.read(openExternalUrlProvider)(target),
-        borderRadius: BorderRadius.circular(4),
+        borderRadius: BorderRadius.circular(Radii.sm),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [

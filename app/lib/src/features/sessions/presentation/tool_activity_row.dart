@@ -332,7 +332,7 @@ class _MoreToggle extends StatelessWidget {
                   : '+$hiddenLines line${hiddenLines == 1 ? '' : 's'}',
             ),
             style: TextButton.styleFrom(
-              visualDensity: VisualDensity.compact,
+              visualDensity: UiDensity.of(context).controlDensity,
               padding: const EdgeInsets.symmetric(horizontal: Insets.sm),
               minimumSize: const Size(0, Chrome.row),
               textStyle: theme.textTheme.labelSmall,

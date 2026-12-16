@@ -139,8 +139,7 @@ extension _NewSessionFields on _NewSessionDialogState {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       if (externalOffered) ...[
-        SegmentedButton<bool>(
-          showSelectedIcon: false,
+        CompactSegmented<bool>(
           segments: const [
             ButtonSegment(
               value: false,
@@ -153,8 +152,8 @@ extension _NewSessionFields on _NewSessionDialogState {
               label: Text('External terminal'),
             ),
           ],
-          selected: {_external},
-          onSelectionChanged: (s) => setState(() => _external = s.first),
+          selected: _external,
+          onChanged: (s) => setState(() => _external = s),
         ),
         if (_external) _terminalPicker(),
       ],

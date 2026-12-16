@@ -385,6 +385,46 @@ class DialogWidth {
 
   /// A body with a table, a preview or two columns. Was 560 and 620.
   static const wide = 620.0;
+
+  /// Two texts against each other, line by line: code wants the width.
+  static const comparison = 760.0;
+}
+
+/// The width of a column of words beside another column, at text scale 1.0.
+/// Pass it through `MediaQuery.textScalerOf(context).scale`, or large text is
+/// cut or wrapped inside a column that did not grow with it.
+class LabelColumn {
+  const LabelColumn._();
+
+  /// One figure, as the stars beside a review bar.
+  static const digit = 12.0;
+
+  /// A step's number in a list.
+  static const ordinal = 22.0;
+
+  /// A short count.
+  static const count = 28.0;
+
+  /// Where a log line came from.
+  static const origin = 54.0;
+
+  /// A field of one or two figures.
+  static const dayField = 56.0;
+
+  static const narrow = 78.0;
+  static const regular = 88.0;
+  static const wide = 120.0;
+}
+
+/// A dialog body's design height, where its list takes what its other rows
+/// leave and so cannot shrink to fit. The window still caps it.
+class DialogHeight {
+  const DialogHeight._();
+
+  static const list = 420.0;
+
+  /// Beside [DialogWidth.comparison].
+  static const comparison = 480.0;
 }
 
 /// What a finger needs, where [Chrome] says what a pointer needs.
@@ -856,6 +896,9 @@ class Chrome {
   /// A detail pane beside a list or a grid — a run's detail, an editor — at
   /// 1x text.
   static const detailPaneWidth = 480.0;
+
+  /// A full-page form, as pairing a machine.
+  static const formPageWidth = 640.0;
 
   /// A settings field that takes a small whole number — a limit — and its
   /// "No limit" hint, at 1x text.

@@ -1,3 +1,4 @@
+import 'package:karmashala_ui/dialogs.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:karmashala_data_protocol/karmashala_data_protocol.dart'
@@ -328,67 +329,67 @@ class _RunConfigurationDialogState
     );
 
     return AlertDialog(
-      title: Text(
-        widget.existing == null
+      title: DesktopDialogTitle(
+        icon: widget.existing == null ? AppIcons.plus : AppIcons.pencilSimple,
+        title: widget.existing == null
             ? 'New run configuration'
             : 'Edit ${widget.existing!.name}',
       ),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 440),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              field(_name, 'Name', hint: 'dev'),
-              field(_target, 'Entrypoint', hint: 'lib/main_dev.dart'),
-              field(_flavor, 'Flavor', hint: 'dev'),
+      content: BoundedDialogContent(
+        width: DialogWidth.narrow,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            field(_name, 'Name', hint: 'dev'),
+            field(_target, 'Entrypoint', hint: 'lib/main_dev.dart'),
+            field(_flavor, 'Flavor', hint: 'dev'),
+            Padding(
+              padding: const EdgeInsets.only(bottom: Insets.sm),
+              child: DropdownButtonFormField<FlutterBuildMode>(
+                isExpanded: true,
+                initialValue: _mode,
+                isDense: true,
+                decoration: const InputDecoration(labelText: 'Build mode'),
+                items: [
+                  for (final mode in FlutterBuildMode.values)
+                    DropdownMenuItem(value: mode, child: Text(mode.name)),
+                ],
+                onChanged: _busy
+                    ? null
+                    : (mode) => setState(() => _mode = mode ?? _mode),
+              ),
+            ),
+            field(
+              _defines,
+              '--dart-define',
+              hint: 'API_URL=https://staging.example.com, one per line',
+              lines: true,
+            ),
+            field(
+              _files,
+              '--dart-define-from-file',
+              hint: 'env/dev.json, one per line',
+              lines: true,
+            ),
+            field(_device, 'Default device', hint: 'emulator-5554, chrome'),
+            field(_directory, 'Sub-project', hint: 'app'),
+            Text(
+              'Defines are kept in Karmashala\'s database in plain text: put '
+              'secrets in a define file instead.',
+              style: theme.textTheme.labelSmall,
+            ),
+            if (_error != null)
               Padding(
-                padding: const EdgeInsets.only(bottom: Insets.sm),
-                child: DropdownButtonFormField<FlutterBuildMode>(
-                  initialValue: _mode,
-                  isDense: true,
-                  decoration: const InputDecoration(labelText: 'Build mode'),
-                  items: [
-                    for (final mode in FlutterBuildMode.values)
-                      DropdownMenuItem(value: mode, child: Text(mode.name)),
-                  ],
-                  onChanged: _busy
-                      ? null
-                      : (mode) => setState(() => _mode = mode ?? _mode),
-                ),
-              ),
-              field(
-                _defines,
-                '--dart-define',
-                hint: 'API_URL=https://staging.example.com, one per line',
-                lines: true,
-              ),
-              field(
-                _files,
-                '--dart-define-from-file',
-                hint: 'env/dev.json, one per line',
-                lines: true,
-              ),
-              field(_device, 'Default device', hint: 'emulator-5554, chrome'),
-              field(_directory, 'Sub-project', hint: 'app'),
-              Text(
-                'Defines are kept in Karmashala\'s database in plain text: put '
-                'secrets in a define file instead.',
-                style: theme.textTheme.labelSmall,
-              ),
-              if (_error != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: Insets.sm),
-                  child: Text(
-                    _error!,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.error,
-                    ),
+                padding: const EdgeInsets.only(top: Insets.sm),
+                child: Text(
+                  _error!,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.error,
                   ),
                 ),
-            ],
-          ),
+              ),
+          ],
         ),
       ),
       actions: [

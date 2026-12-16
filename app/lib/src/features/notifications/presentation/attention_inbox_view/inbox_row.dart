@@ -17,7 +17,7 @@ class _ContinueAction extends StatelessWidget {
           'Continue with… — hand this session to another agent, or fork '
           'it. $kContinueWithPromise',
       iconSize: Chrome.iconAction,
-      visualDensity: VisualDensity.compact,
+      visualDensity: UiDensity.of(context).controlDensity,
       icon: const Icon(AppIcons.arrowBendDownRight),
       onPressed: () => ContinueWithDialog.show(context, sessionId),
     );

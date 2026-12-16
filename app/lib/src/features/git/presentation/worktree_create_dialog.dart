@@ -1,3 +1,5 @@
+import 'package:karmashala_ui/icons.dart';
+import 'package:karmashala_ui/dialogs.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -112,11 +114,9 @@ class _WorktreeCreationDialogState extends State<WorktreeCreationDialog> {
   @override
   Widget build(BuildContext context) => AlertDialog(
     title: const Text('Creating worktree'),
-    content: SizedBox(
-      width: 520,
-      child: SingleChildScrollView(
-        child: WorktreeCreationLiveView(tracker: widget.tracker),
-      ),
+    content: BoundedDialogContent(
+      width: DialogWidth.regular,
+      child: WorktreeCreationLiveView(tracker: widget.tracker),
     ),
     actions: [
       if (_ended)
@@ -165,9 +165,12 @@ class _WorktreeCreateDialogState extends State<_WorktreeCreateDialog> {
     final theme = Theme.of(context);
     final name = _name.text.trim();
     return AlertDialog(
-      title: const Text('New worktree'),
-      content: SizedBox(
-        width: 460,
+      title: const DesktopDialogTitle(
+        icon: AppIcons.gitBranch,
+        title: 'New worktree',
+      ),
+      content: BoundedDialogContent(
+        width: DialogWidth.regular,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,

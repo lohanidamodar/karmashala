@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:karmashala_session/session.dart';
 import 'package:karmashala_ui/dialogs.dart';
 import 'package:karmashala_ui/icons.dart';
-import 'package:karmashala_ui/karmashala_ui.dart' show InlineSpinner;
+import 'package:karmashala_ui/primitives.dart';
 import 'package:karmashala_ui/tokens.dart';
 
 import '../../../core/util/clock_provider.dart';
@@ -552,14 +552,13 @@ class _ResumeOnResetDialogState extends ConsumerState<ResumeOnResetDialog> {
       style: theme.textTheme.labelMedium,
     ),
     const SizedBox(height: Insets.xs),
-    SegmentedButton<ResumeLatePolicy>(
+    CompactSegmented<ResumeLatePolicy>(
       segments: [
         for (final policy in ResumeLatePolicy.values)
           ButtonSegment(value: policy, label: Text(policy.label)),
       ],
-      selected: {_late},
-      showSelectedIcon: false,
-      onSelectionChanged: (value) => setState(() => _late = value.first),
+      selected: _late,
+      onChanged: (value) => setState(() => _late = value),
     ),
     CheckboxListTile(
       value: _notify,

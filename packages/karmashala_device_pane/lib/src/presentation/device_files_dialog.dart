@@ -1,3 +1,4 @@
+import 'package:karmashala_ui/dialogs.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -446,7 +447,10 @@ class _DeviceFilesDialogState extends ConsumerState<DeviceFilesDialog> {
   Widget build(BuildContext context) {
     final browser = _browser;
     return AlertDialog(
-      title: Text('Files on ${widget.device.displayName}'),
+      title: DesktopDialogTitle(
+        icon: AppIcons.folder,
+        title: 'Files on ${widget.device.displayName}',
+      ),
       contentPadding: const EdgeInsets.fromLTRB(
         Insets.md,
         Insets.sm,

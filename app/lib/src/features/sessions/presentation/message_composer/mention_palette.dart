@@ -349,7 +349,7 @@ class _MentionSheetState extends State<_MentionSheet> {
           key: const ValueKey('composer-mention-search'),
           controller: _query,
           autofocus: true,
-          decoration: const InputDecoration(
+          decoration: compactSearchDecoration(
             hintText: 'A file, diff, terminal, session or link',
           ),
         ),

@@ -599,7 +599,7 @@ class _ConsoleLine extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             SizedBox(
-              width: 54,
+              width: MediaQuery.textScalerOf(context).scale(LabelColumn.origin),
               child: Text(
                 origin,
                 style: theme.textTheme.labelSmall?.copyWith(

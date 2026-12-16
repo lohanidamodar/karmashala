@@ -106,7 +106,7 @@ class _WirelessPairingDialogState extends ConsumerState<WirelessPairingDialog> {
       content: ConstrainedBox(
         // Bounded rather than fixed: at a phone-like window width a fixed 340
         // would overflow the dialog's own inset padding.
-        constraints: const BoxConstraints(maxWidth: 340),
+        constraints: const BoxConstraints(maxWidth: DialogWidth.popover),
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,

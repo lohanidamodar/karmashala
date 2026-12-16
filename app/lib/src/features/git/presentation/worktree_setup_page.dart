@@ -271,7 +271,7 @@ class _Line extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: 78,
+            width: MediaQuery.textScalerOf(context).scale(LabelColumn.narrow),
             child: Text(label, style: theme.textTheme.bodySmall),
           ),
           Expanded(

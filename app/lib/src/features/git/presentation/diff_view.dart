@@ -468,14 +468,18 @@ class _ReviewThreadDialogState extends ConsumerState<_ReviewThreadDialog> {
     ];
 
     return AlertDialog(
-      title: Text(
-        widget.lineNumber == null
+      title: DesktopDialogTitle(
+        icon: AppIcons.chatCircleDots,
+        title: widget.lineNumber == null
             ? 'Review · ${widget.path}'
             : 'Review · ${widget.path}:${widget.lineNumber}',
       ),
-      content: SizedBox(
-        width: 560,
-        child: SingleChildScrollView(
+      // The title scrolls with the body: at large text it and the buttons
+      // leave a phone no room between them.
+      scrollable: true,
+      content: FocusRevealGroup(
+        child: SizedBox(
+          width: DialogWidth.wide,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,

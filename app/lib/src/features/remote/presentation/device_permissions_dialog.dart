@@ -1,3 +1,4 @@
+import 'package:karmashala_ui/icons.dart';
 import 'package:flutter/material.dart';
 
 import 'package:karmashala_remote/remote.dart';
@@ -64,7 +65,10 @@ class _DevicePermissionsDialogState extends State<DevicePermissionsDialog> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return AlertDialog(
-      title: const Text('Permissions'),
+      title: const DesktopDialogTitle(
+        icon: AppIcons.shield,
+        title: 'Permissions',
+      ),
       content: BoundedDialogContent(
         width: DialogWidth.narrow,
         child: Column(
