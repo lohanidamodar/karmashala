@@ -852,7 +852,8 @@ class _DeviceRuntime {
 
   /// A frame for [active]'s generation while its switched link is suspended.
   /// Only a `link.resume`, as the first sealed frame on a socket that said
-  /// hello with `resume`, takes it back; any other frame that opens ends it.
+  /// hello with `resume`, takes it back. One more from the socket it was on is
+  /// taken and changes nothing; any other frame that opens ends it.
   Future<void> _onSuspendedFrame(
     _ActiveLink active,
     RemoteTransport transport,
@@ -874,6 +875,17 @@ class _DeviceRuntime {
       // sealed frame, the generation cannot be trusted to go on.
       service.onLog?.call('retiring generation ${active.generation}: $error');
       await _retireGeneration(active.generation);
+      return;
+    }
+    if (!resuming && identical(transport, active.transport)) {
+      // What the client sent before the drop, opened after it was noticed:
+      // taken in order like any frame, and the link stays held.
+      host.receive(opened);
+      // Or the client never heard the drop and still writes to a rendezvous
+      // this end has since rejoined: hanging up is how it learns to resume.
+      if (transport.isConnected && transport is ReconnectingTransport) {
+        unawaited(transport.abort().catchError((Object _) {}));
+      }
       return;
     }
     Envelope? envelope;

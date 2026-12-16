@@ -322,6 +322,35 @@ void main() {
     expect(hosted.lastFailureAt, isNull);
   });
 
+  test('what the phone sent just before its socket dropped is taken, and does '
+      'not end the held link', () async {
+    late RemoteTransport live;
+    final (dialer, store, logs) = await overHosted(
+      (rendezvous) => live = relayTransport(relayUri, rendezvous),
+    );
+    final link = await dialer.dial(
+      (await CompanionPairing.load(store))!,
+      resumeOffered: () => true,
+    );
+    addTearDown(() => link.close());
+    final got = <int>[];
+    link.incoming.listen(got.addAll);
+
+    // More than the server opens before it hears the drop behind them.
+    final sent = <int>[];
+    for (var i = 0; i < 200; i++) {
+      sent.add(i);
+      link.add(Uint8List.fromList([i]));
+      await link.flush();
+    }
+    await live.close();
+
+    await until(() => got.length >= sent.length || link.isClosed);
+    expect(link.isClosed, isFalse, reason: '${link.closeReason}');
+    expect(got, sent);
+    expect(logs, contains(startsWith('resumed link')));
+  });
+
   test('a return to the app does not wait out an attempt that was dialled '
       'before it', () async {
     // Takes connections and says nothing: the network the phone just left.
