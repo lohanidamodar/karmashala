@@ -8,6 +8,7 @@ import 'package:karmashala_session/resume.dart' show describeAge;
 import 'package:karmashala_ui/icons.dart';
 
 import 'package:karmashala_ui/menus.dart';
+import 'package:karmashala_ui/primitives.dart';
 import 'package:karmashala_ui/tokens.dart';
 
 import '../../../app/shell/phone_more_page.dart' show phoneUsagePageOpener;

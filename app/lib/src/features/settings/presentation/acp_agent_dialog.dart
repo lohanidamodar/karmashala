@@ -223,11 +223,7 @@ class _AcpAgentDialogState extends ConsumerState<AcpAgentDialog> {
                 padding: const EdgeInsets.only(bottom: Insets.md),
                 child: Align(
                   alignment: AlignmentDirectional.centerStart,
-                  child: SegmentedButton<AcpAgentOrigin>(
-                    showSelectedIcon: false,
-                    style: const ButtonStyle(
-                      visualDensity: VisualDensity.compact,
-                    ),
+                  child: CompactSegmented<AcpAgentOrigin>(
                     segments: const [
                       ButtonSegment(
                         value: AcpAgentOrigin.registry,
@@ -238,9 +234,9 @@ class _AcpAgentDialogState extends ConsumerState<AcpAgentDialog> {
                         label: Text('Custom'),
                       ),
                     ],
-                    selected: {_origin},
-                    onSelectionChanged: (picked) => setState(() {
-                      _origin = picked.first;
+                    selected: _origin,
+                    onChanged: (picked) => setState(() {
+                      _origin = picked;
                       _refusal = null;
                     }),
                   ),

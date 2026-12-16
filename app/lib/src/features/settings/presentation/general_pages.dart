@@ -1,3 +1,4 @@
+import 'package:karmashala_ui/primitives.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -40,26 +41,26 @@ class ThemeTextSection extends ConsumerWidget {
           SettingsRow(
             label: 'Theme',
             controlMaxWidth: 400,
-            control: SegmentedButton<AppThemeMode>(
+            control: CompactSegmented<AppThemeMode>(
               segments: const [
                 ButtonSegment(
                   value: AppThemeMode.system,
-                  icon: Icon(AppIcons.circleHalf, size: Chrome.icon),
+                  icon: Icon(AppIcons.circleHalf, size: Chrome.iconAction),
                   label: Text('System'),
                 ),
                 ButtonSegment(
                   value: AppThemeMode.light,
-                  icon: Icon(AppIcons.sun, size: Chrome.icon),
+                  icon: Icon(AppIcons.sun, size: Chrome.iconAction),
                   label: Text('Light'),
                 ),
                 ButtonSegment(
                   value: AppThemeMode.dark,
-                  icon: Icon(AppIcons.moon, size: Chrome.icon),
+                  icon: Icon(AppIcons.moon, size: Chrome.iconAction),
                   label: Text('Dark'),
                 ),
               ],
-              selected: {settings.themeMode},
-              onSelectionChanged: (s) => controller.setThemeMode(s.first),
+              selected: settings.themeMode,
+              onChanged: controller.setThemeMode,
             ),
           ),
           SettingsRow(

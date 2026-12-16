@@ -179,13 +179,8 @@ class _FilterMenuFieldState<T> extends State<FilterMenuField<T>> {
                     controller: _filter,
                     clearOnEscape: false,
                     focusNode: _filterFocus,
-                    decoration: InputDecoration(
-                      isDense: true,
+                    decoration: compactSearchDecoration(
                       hintText: widget.filterHint,
-                      prefixIcon: const Icon(
-                        AppIcons.magnifyingGlass,
-                        size: Chrome.iconAction,
-                      ),
                     ),
                     // Enter takes the first match, the one a person typed
                     // towards.

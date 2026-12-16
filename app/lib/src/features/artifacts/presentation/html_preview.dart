@@ -1,3 +1,4 @@
+import 'package:karmashala_ui/primitives.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -169,16 +170,14 @@ class _HtmlPreviewState extends ConsumerState<HtmlPreview> {
         crossAxisAlignment: WrapCrossAlignment.center,
         spacing: Insets.xs,
         children: [
-          SegmentedButton<bool>(
+          CompactSegmented<bool>(
             key: const ValueKey('html-preview-mode'),
-            showSelectedIcon: false,
-            style: const ButtonStyle(visualDensity: VisualDensity.compact),
             segments: const [
               ButtonSegment(value: false, label: Text('Preview')),
               ButtonSegment(value: true, label: Text('Source')),
             ],
-            selected: {_source},
-            onSelectionChanged: (s) => setState(() => _source = s.first),
+            selected: _source,
+            onChanged: (s) => setState(() => _source = s),
           ),
           CopyTextButton(text: widget.html, tooltip: 'Copy HTML'),
           if (widget.fullScreen)

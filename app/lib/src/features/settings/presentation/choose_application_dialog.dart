@@ -60,9 +60,7 @@ class _ChooseApplicationDialogState
             SearchField(
               controller: _query,
               autofocus: true,
-              decoration: const InputDecoration(
-                isDense: true,
-                prefixIcon: Icon(AppIcons.magnifyingGlass, size: Chrome.icon),
+              decoration: compactSearchDecoration(
                 hintText: 'Search installed applications',
               ),
               onChanged: (_) => setState(() {}),

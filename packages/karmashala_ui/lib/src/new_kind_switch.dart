@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'app_icons.dart';
+import 'compact_controls.dart';
 import 'design_tokens.dart';
 
 /// What the "new" dialog makes (UI overhaul spec §5): one dialog, two tabs.
@@ -24,9 +25,7 @@ class NewKindSwitch extends StatelessWidget {
     padding: const EdgeInsets.only(bottom: Insets.md),
     child: Align(
       alignment: AlignmentDirectional.centerStart,
-      child: SegmentedButton<NewKind>(
-        showSelectedIcon: false,
-        style: const ButtonStyle(visualDensity: VisualDensity.compact),
+      child: CompactSegmented<NewKind>(
         segments: const [
           ButtonSegment(
             value: NewKind.session,
@@ -39,9 +38,9 @@ class NewKindSwitch extends StatelessWidget {
             label: Text('Project'),
           ),
         ],
-        selected: {current},
-        onSelectionChanged: (picked) {
-          if (picked.first != current) onChanged(picked.first);
+        selected: current,
+        onChanged: (picked) {
+          if (picked != current) onChanged(picked);
         },
       ),
     ),

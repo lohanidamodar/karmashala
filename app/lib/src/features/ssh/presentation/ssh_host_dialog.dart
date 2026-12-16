@@ -351,7 +351,7 @@ class _AuthFields extends StatelessWidget {
       children: [
         Text('AUTHENTICATION', style: theme.textTheme.labelSmall),
         const SizedBox(height: Insets.sm),
-        SegmentedButton<SshAuthMethod>(
+        CompactSegmented<SshAuthMethod>(
           segments: const [
             ButtonSegment(
               value: SshAuthMethod.privateKey,
@@ -362,8 +362,8 @@ class _AuthFields extends StatelessWidget {
               label: Text('Password'),
             ),
           ],
-          selected: {method},
-          onSelectionChanged: (s) => onMethodChanged(s.first),
+          selected: method,
+          onChanged: onMethodChanged,
         ),
         if (method == SshAuthMethod.privateKey) ...[
           const SizedBox(height: Insets.md),

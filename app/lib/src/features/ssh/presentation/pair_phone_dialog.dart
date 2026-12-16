@@ -422,8 +422,7 @@ class _RouteChoice extends StatelessWidget {
       runSpacing: Insets.xs,
       children: [
         Text('Connect through', style: theme.textTheme.labelMedium),
-        SegmentedButton<HostRoute>(
-          showSelectedIcon: false,
+        CompactSegmented<HostRoute>(
           segments: const [
             ButtonSegment(
               value: HostRoute.direct,
@@ -436,10 +435,8 @@ class _RouteChoice extends StatelessWidget {
               label: Text('Hosted relay'),
             ),
           ],
-          selected: {route},
-          onSelectionChanged: enabled
-              ? (choice) => onChanged(choice.first)
-              : null,
+          selected: route,
+          onChanged: enabled ? onChanged : null,
         ),
       ],
     );

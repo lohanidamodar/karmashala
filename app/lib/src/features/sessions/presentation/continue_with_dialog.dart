@@ -390,9 +390,8 @@ class _ContinueWithDialogState extends ConsumerState<ContinueWithDialog> {
     );
   }
 
-  Widget _modeSwitch() => SegmentedButton<_Mode>(
-    showSelectedIcon: false,
-    expandedInsets: EdgeInsets.zero,
+  Widget _modeSwitch() => CompactSegmented<_Mode>(
+    expanded: true,
     segments: const [
       ButtonSegment(
         value: _Mode.handoff,
@@ -405,8 +404,8 @@ class _ContinueWithDialogState extends ConsumerState<ContinueWithDialog> {
         icon: Icon(AppIcons.gitBranch, size: Chrome.iconAction),
       ),
     ],
-    selected: {_mode},
-    onSelectionChanged: _busy ? null : (s) => _setMode(s.first),
+    selected: _mode,
+    onChanged: _busy ? null : _setMode,
   );
 
   /// Who continues: the agent list on the hand-off tab, the plan on the fork
