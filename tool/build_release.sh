@@ -25,10 +25,24 @@ APP="app/build/macos/Build/Products/Release/karmashala.app"
 OUT="app/build/macos/karmashala-$APPSHORT.dmg"
 
 if [ "${1:-}" != "--skip-build" ]; then
+  # WebDriverAgent, the iOS Simulator live view. It is git-ignored, so a fresh
+  # checkout (every CI run) has none, and the Xcode phase that copies it into
+  # the bundle (`app/macos/Vendor/copy_wda.sh`) only warns when it is missing:
+  # CI's macOS releases shipped with no simulator live view and nothing said
+  # so. Fetching is a no-op when the pinned version is already present.
+  echo "=== WEBDRIVERAGENT ==="
+  app/tool/vendor/fetch_wda.sh
   echo "=== BUILDING $APPVER ==="
   (cd app && flutter build macos --release --dart-define=KARMASHALA_VERSION="$APPVER" --dart-define=KARMASHALA_RELAY_URL=wss://kmrelay.popupbits.com)
 fi
 [ -d "$APP" ] || { echo "no app at $APP" >&2; exit 1; }
+# A release without it is a release without the simulator live view: refuse it
+# here rather than learn it from a user.
+[ -d "$APP/Contents/Resources/wda/WebDriverAgentRunner-Runner.app" ] || {
+  echo "no WebDriverAgent in $APP/Contents/Resources/wda — the simulator live" \
+    "view would be missing. Run app/tool/vendor/fetch_wda.sh and rebuild." >&2
+  exit 1
+}
 
 # The MCP stdio bridge, compiled *into the bundle* next to the app binary,
 # because `LauncherMcp.bridgeExecutable()` looks for it beside
