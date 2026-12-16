@@ -12,6 +12,8 @@ mixin _TranscriptFooter on ConsumerState<SessionTranscriptView> {
   ValueNotifier<int> get _composerFocus;
   bool _takesKeysOnOpen();
   void _say(String message);
+  bool _asksAside(WidgetRef ref);
+  void _askBoxAside();
   void _showAsk();
   void _backToComposer(String text);
   List<String> _takeQueuedFiles();
@@ -175,6 +177,7 @@ mixin _TranscriptFooter on ConsumerState<SessionTranscriptView> {
           controller: _composer,
           reply: reply,
           onCancelReply: () => _reply.value = null,
+          onAskAside: _asksAside(ref) ? _askBoxAside : null,
           files: _composerFiles,
           // Watched here, not by the view: a turn starting or ending
           // rebuilds the box's buttons and nothing else.

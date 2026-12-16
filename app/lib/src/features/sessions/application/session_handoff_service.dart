@@ -356,9 +356,11 @@ class SessionHandoffService {
     bool intoNewWorktree = false,
     PermissionSelection? permissionMode,
     HandoffSourceBrief? sourceBrief,
+    bool openTab = true,
   }) async => _ref
       .read(sessionLauncherProvider)
       .showStarted(
+        openTab: openTab,
         await _server.fork(
           SessionFork(
             sessionId: sessionId,

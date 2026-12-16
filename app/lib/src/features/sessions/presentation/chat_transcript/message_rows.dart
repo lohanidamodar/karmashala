@@ -25,8 +25,12 @@ class _MessageRow extends StatefulWidget {
     this.toolImages = const [],
     this.sentencePerLine = false,
     this.onReply,
+    this.onAskAside,
     this.onQuoteTap,
   });
+
+  /// Asks about this row's message beside the conversation.
+  final void Function(MessageReply about)? onAskAside;
 
   /// Starts a reply to this row's message; null offers none.
   final void Function(MessageReply reply)? onReply;
@@ -96,6 +100,7 @@ class _MessageRowState extends State<_MessageRow> {
         old.place != widget.place ||
         old.prose != widget.prose ||
         old.onReply != widget.onReply ||
+        old.onAskAside != widget.onAskAside ||
         old.onQuoteTap != widget.onQuoteTap ||
         !listEquals(old.toolImages, widget.toolImages) ||
         old.sentencePerLine != widget.sentencePerLine) {
@@ -114,6 +119,10 @@ class _MessageRowState extends State<_MessageRow> {
     final builder = widget.previewBuilder;
     final close = widget.onClosePreview;
     final onReply = widget.onReply;
+    final onAskAside = widget.onAskAside;
+    final reply = onReply == null && onAskAside == null
+        ? null
+        : replyTo(message);
     final onQuoteTap = widget.onQuoteTap;
     // Its own boundary: one message that cannot be drawn must not take the
     // conversation with it.
@@ -137,11 +146,17 @@ class _MessageRowState extends State<_MessageRow> {
         detail: widget.detailBuilder?.call(message, ordinal),
         onSaveNote: save == null ? null : () => save(message, ordinal),
         onCopyTurn: turn == null ? null : () => turn(ordinal),
-        turn: _turnHere(message, ordinal),
-        onReply: switch (onReply == null ? null : replyTo(message)) {
-          final reply? => () => onReply!(reply),
-          null => null,
-        },
+        turn: [
+          ..._turnHere(message, ordinal),
+          if (reply != null && onAskAside != null)
+            _TurnAction(
+              id: 'aside',
+              label: 'Ask on the side',
+              icon: AppIcons.chatsCircle,
+              run: (_) async => onAskAside(reply),
+            ),
+        ],
+        onReply: reply == null || onReply == null ? null : () => onReply(reply),
         onQuoteTap: onQuoteTap == null ? null : () => onQuoteTap(ordinal),
         prose: widget.prose,
         toolImages: widget.toolImages,

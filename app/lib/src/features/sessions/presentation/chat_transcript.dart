@@ -111,11 +111,16 @@ class ChatTranscriptView extends StatefulWidget {
     this.now,
     this.turnActions,
     this.onReply,
+    this.onAskAside,
     this.sentencePerLine = false,
     super.key,
   });
 
   final List<ChatMessage> messages;
+
+  /// Asks about one message beside the conversation; null offers no such
+  /// thing. Stable, as [onReply] is.
+  final void Function(MessageReply about)? onAskAside;
 
   /// Starts a reply to one message; null offers none. A stable callback, as
   /// [turnActions]' are: every row is built again when it changes.
@@ -525,6 +530,7 @@ class _ChatTranscriptViewState extends State<ChatTranscriptView>
         turnActions: widget.turnActions,
         place: widget.turnActions == null ? null : _placeOf(ordinal),
         onReply: widget.onReply,
+        onAskAside: widget.onAskAside,
         onQuoteTap: _toOriginal,
         prose: prose[ordinal],
         toolImages: toolImages[ordinal] ?? const [],

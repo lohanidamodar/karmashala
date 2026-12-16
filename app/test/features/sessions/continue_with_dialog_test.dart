@@ -185,6 +185,7 @@ class _RecordingService extends SessionHandoffService {
     bool intoNewWorktree = false,
     PermissionSelection? permissionMode,
     HandoffSourceBrief? sourceBrief,
+    bool openTab = true,
   }) async {
     forked = true;
     forkedUnder = permissionMode;

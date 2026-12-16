@@ -27,6 +27,7 @@ import '../../features/notes/presentation/notes_view.dart';
 import '../../features/sessions/presentation/agent_plan_panel.dart';
 import '../../features/sessions/presentation/decision_record_panel.dart';
 import '../../features/sessions/presentation/session_subagents_panel.dart';
+import '../../features/sessions/presentation/side_question_panel.dart';
 import '../../features/todos/presentation/todos_view.dart';
 import '../../features/explorer/presentation/sidebar_chrome.dart';
 import '../../features/notifications/presentation/attention_inbox_view.dart';
@@ -82,6 +83,7 @@ class SidePanel extends ConsumerWidget {
     SidePanelSurface.repository => AppIcons.bookBookmark,
     SidePanelSurface.plan => AppIcons.clipboardText,
     SidePanelSurface.subagents => AppIcons.treeStructure,
+    SidePanelSurface.sideQuestion => AppIcons.chatsCircle,
     SidePanelSurface.checkpoints => AppIcons.clockCounterClockwise,
     SidePanelSurface.decisions => AppIcons.stack,
     SidePanelSurface.todos => AppIcons.listChecks,
@@ -418,6 +420,7 @@ class ContextSurfaceBody extends StatelessWidget {
     SidePanelSurface.repository => const RepositoryInfoView(),
     SidePanelSurface.plan => const AgentPlanPanel(),
     SidePanelSurface.subagents => const SessionSubagentsSurface(),
+    SidePanelSurface.sideQuestion => const SideQuestionSurface(),
     SidePanelSurface.checkpoints => const CheckpointsView(),
     SidePanelSurface.decisions => const DecisionRecordPanel(),
     SidePanelSurface.todos => const TodosView(),

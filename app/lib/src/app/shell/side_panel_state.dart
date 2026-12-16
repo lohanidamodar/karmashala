@@ -68,6 +68,10 @@ enum SidePanelSurface {
   subagents('Subagents'),
   files('Files', drawsOwnHeader: true, scopedToRepository: true),
 
+  /// **A question asked beside the conversation**, answered by a fork of it
+  /// that takes no tab.
+  sideQuestion('Side question'),
+
   /// The user's own list: a line of text, done or not, filed under a project or
   /// under nothing. **Not gated** on Notes — that switch is about capture.
   todos('Todos', drawsOwnHeader: true),

@@ -10,6 +10,7 @@ class _ComposerToolbar extends StatelessWidget {
     required this.attaches,
     required this.onAttach,
     required this.snippets,
+    required this.aside,
     required this.send,
     required this.touch,
   });
@@ -26,6 +27,9 @@ class _ComposerToolbar extends StatelessWidget {
 
   /// The snippets button, when the host offers a library.
   final Widget? snippets;
+
+  /// Ask on the side, where the host can.
+  final Widget? aside;
   final Widget send;
 
   /// Attach takes any file, and every control is a thumb's size.
@@ -45,6 +49,7 @@ class _ComposerToolbar extends StatelessWidget {
             onPressed: onAttach,
           ),
         ?snippets,
+        ?aside,
       ];
 
       if (constraints.maxWidth > rowMinWidth || chips.isEmpty) {

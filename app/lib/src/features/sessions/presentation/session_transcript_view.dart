@@ -22,8 +22,10 @@ import 'package:karmashala_checkpoints/checkpoints.dart' show Checkpoint;
 import '../../checkpoints/application/checkpoint_providers.dart';
 import '../application/session_handoff_service.dart';
 import '../application/turn_forks.dart';
+import '../application/side_questions.dart';
 import '../application/turn_rewinds.dart';
 import '../domain/message_reply.dart';
+import 'side_question_panel.dart';
 import 'rewind_dialog.dart';
 import 'hunk_review.dart';
 import 'package:karmashala_ui/primitives.dart';
@@ -202,6 +204,40 @@ class _SessionTranscriptViewState extends ConsumerState<SessionTranscriptView>
   void _replyTo(MessageReply reply) {
     _reply.value = reply;
     _composerFocus.value++;
+  }
+
+  /// Whether a question can be asked beside this conversation: in its own
+  /// tab, where the panel beside it has room to answer.
+  @override
+  bool _asksAside(WidgetRef ref) =>
+      !widget.bot &&
+      !widget.resumesInBackground &&
+      ref.watch(capabilitiesProvider).mayStart;
+
+  void _askAbout(MessageReply about) => _openAside(about: about);
+
+  /// The box's words, and the message they answer, asked on the side. They
+  /// stay in the box where the agent cannot fork: the panel only says so.
+  @override
+  void _askBoxAside() {
+    if (ref
+        .read(sessionHandoffServiceProvider)
+        .forkPlanFor(widget.sessionId)
+        .isRefused) {
+      return _openAside();
+    }
+    final words = _composer.text;
+    final about = _reply.value;
+    _composer.clear();
+    _reply.value = null;
+    _openAside(words: words, about: about);
+  }
+
+  void _openAside({String words = '', MessageReply? about}) {
+    ref
+        .read(sideQuestionsProvider.notifier)
+        .begin(widget.sessionId, words: words, about: about);
+    unawaited(showSideQuestion(context, widget.sessionId));
   }
 
   /// Files dropped on the conversation, for the composer to attach.
@@ -778,6 +814,7 @@ class _SessionTranscriptViewState extends ConsumerState<SessionTranscriptView>
             turn: turn,
             turnActions: _turnActionsFor(messages, turn, active: active),
             onReply: _canSend(active: active) ? _replyTo : null,
+            onAskAside: _asksAside(ref) ? _askAbout : null,
             resolveHostPath: resolveHostPath,
             // Paths in the conversation are clickable, and a click reveals
             // rather than opens — see [_openPath].

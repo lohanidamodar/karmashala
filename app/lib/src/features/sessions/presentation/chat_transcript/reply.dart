@@ -135,17 +135,23 @@ mixin _TranscriptReplies on State<ChatTranscriptView>, _TranscriptTurnMemo {
     _lit.dispose();
   }
 
-  /// Reply, in the menu a long press or a right click opens on a message.
+  /// Reply and Ask on the side, in the menu a long press or a right click
+  /// opens on a message.
   List<ContextMenuButtonItem> _messageMenuItems() {
     final onReply = widget.onReply;
+    final onAskAside = widget.onAskAside;
     final index = (_pressed ?? -1) - widget.firstOrdinal;
-    if (onReply == null || index < 0 || index >= widget.messages.length) {
-      return const [];
-    }
+    if (index < 0 || index >= widget.messages.length) return const [];
     final reply = replyTo(widget.messages[index]);
     if (reply == null) return const [];
     return [
-      ContextMenuButtonItem(label: 'Reply', onPressed: () => onReply(reply)),
+      if (onReply != null)
+        ContextMenuButtonItem(label: 'Reply', onPressed: () => onReply(reply)),
+      if (onAskAside != null)
+        ContextMenuButtonItem(
+          label: 'Ask on the side',
+          onPressed: () => onAskAside(reply),
+        ),
     ];
   }
 

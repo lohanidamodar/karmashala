@@ -126,6 +126,14 @@ abstract final class AppIcons {
     fontPackage: 'picons',
     matchTextDirection: true,
   );
+
+  /// A conversation beside another.
+  static const IconData chatsCircle = IconData(
+    0xe17e,
+    fontFamily: 'PhosphorRegular',
+    fontPackage: 'picons',
+    matchTextDirection: true,
+  );
   static const IconData chatCircleDots = IconData(
     0xe16c,
     fontFamily: 'PhosphorRegular',
