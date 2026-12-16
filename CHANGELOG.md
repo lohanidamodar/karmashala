@@ -17,6 +17,18 @@ installs claim the same version name.
 
 ---
 
+## 1.34.34 — 2026-12-16 (build 101)
+
+- **Sessions no longer turn into duplicates when Codex runs outside Karmashala.** Codex Desktop and a CLI in a plain terminal fire the same hooks Karmashala installs. A conversation Karmashala did not know, from a folder none of its panes was in, could be handed to an idle Codex pane: the session then resumed a conversation it never had, and its own came back as a second, imported session with the same title. Such a hook now moves nothing. Sessions already affected keep their wrong conversation; resume the imported copy and archive the broken one.
+- **Move a session between its terminal and Chat.** "Move to Chat" and "Move to Terminal" in every session menu and the session bar's ··· menu relaunch the same session in the agent's other form on the same conversation: same title, worktree and history. A working session is refused, a running one asks first, and the menu says why when a move is not possible. If the other form cannot start, the session goes back to where it was rather than opening a fresh conversation.
+- **Reply to a message in Chat.** Reply on any message puts a quote above the message box; the agent gets the quote as text, and the sent message shows it, tappable to jump to the original.
+- **Side questions.** Ask something on the side without disturbing the conversation: it forks the session and answers in a side panel (a sheet on phones). Terminal Claude Code and Codex sessions can fork; other agents say they cannot.
+- **Mark up an image before sending.** Annotate on any attached picture opens an editor with numbered pins and notes, boxes, a pen, undo and zoom. Saving attaches the marked-up picture and adds the pins' notes to the message.
+- **MCP Apps open in the browser.** When a Claude Code or Codex tool comes with an interactive page, Chat shows an "Open app" card under its result; the page opens in your browser, served by Karmashala, and anything it tries to do (a tool call, a message) asks you first. Phones and remote clients show the plain result. Known gap: a page can still make WebRTC connections from a nested frame, so a hostile page could send out what its own tool server gave it.
+- **UI consistency across the app.** Eleven dialogs that overflowed on phones, at large text or with the keyboard up now scroll and use the shared dialog sizes and title bar; hand-made segmented pickers and search fields use the shared components; empty, error and loading states match their neighbours; small buttons follow the touch density on phones.
+
+The terminal–Chat move and MCP Apps were verified with fakes and, for MCP Apps, one live Claude Code and Codex turn each; the full flows have not been tried in the running app.
+
 ## 1.34.33 — 2026-12-15 (build 100)
 
 - **A project's sessions read most recently used first.** In the Projects panel, each row's age is now the time it is ordered by: a stopped session no longer shows the day it was created while sorted by its last use. A session nothing was observed of is placed by its creation instead of under every other row, and a parent ranks by its most recent sub-session. Quick Open and the Recent section use the same order.
