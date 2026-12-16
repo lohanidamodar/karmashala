@@ -11,6 +11,8 @@ import '../../../core/util/clock_provider.dart';
 import '../../agents/presentation/usage_chip.dart' show formatResetClock;
 import '../application/session_providers.dart';
 import '../application/session_queue_providers.dart';
+import '../domain/message_reply.dart';
+import 'reply_quote.dart';
 import 'session_queue_sheet.dart';
 
 /// The messages [sessionId] holds at the server, below the transcript: each
@@ -439,6 +441,11 @@ class _QueuedBubble extends ConsumerWidget {
                         ),
                       ),
                     const SizedBox(height: Insets.xs),
+                    if (splitReply(message.text).reply case final reply?)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: Insets.xs),
+                        child: ReplyQuote(reply: reply),
+                      ),
                     _ClampedText(
                       key: ValueKey('queued-text-${message.id}'),
                       id: message.id,
@@ -533,7 +540,7 @@ String? queuedSenderWords(
 /// What a person reads of [message]: for the server's word about an approval
 /// its line, as the transcript draws it, without what it tells the agent.
 String queuedMessageWords(QueuedMessage message) =>
-    botNoticeLine(message.text) ?? message.text;
+    botNoticeLine(message.text) ?? splitReply(message.text).rest;
 
 /// Delivers queued [message] now, ahead of the rest; a refusal is said.
 Future<void> sendQueuedMessageNow(
@@ -579,12 +586,14 @@ Future<void> editQueuedMessage(
 ) async {
   final messenger = ScaffoldMessenger.maybeOf(context);
   final actions = ref.read(sessionQueueActionsProvider);
-  final text = await showAdaptiveModal<String>(
+  final (:reply, :rest) = splitReply(message.text);
+  final words = await showAdaptiveModal<String>(
     context: context,
     title: 'Edit queued message',
-    builder: (context) => _EditQueuedBody(initial: message.text),
+    builder: (context) => _EditQueuedBody(initial: rest),
   );
-  if (text == null || text == message.text) return;
+  if (words == null || words == rest) return;
+  final text = reply?.render(words) ?? words;
   try {
     await actions.edit(message.sessionId, message.id, text);
   } on DataRefused catch (refusal) {

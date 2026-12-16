@@ -23,6 +23,7 @@ import '../../checkpoints/application/checkpoint_providers.dart';
 import '../application/session_handoff_service.dart';
 import '../application/turn_forks.dart';
 import '../application/turn_rewinds.dart';
+import '../domain/message_reply.dart';
 import 'rewind_dialog.dart';
 import 'hunk_review.dart';
 import 'package:karmashala_ui/primitives.dart';
@@ -193,6 +194,16 @@ class _SessionTranscriptViewState extends ConsumerState<SessionTranscriptView>
   @override
   final _composerFiles = ComposerFilesController();
 
+  /// The message the box is answering, kept and parked with its words.
+  @override
+  final _reply = ValueNotifier<MessageReply?>(null);
+
+  /// Answers one message: quoted over the box, which takes the keyboard.
+  void _replyTo(MessageReply reply) {
+    _reply.value = reply;
+    _composerFocus.value++;
+  }
+
   /// Files dropped on the conversation, for the composer to attach.
   @override
   final _dropped = StreamController<List<String>>.broadcast();
@@ -292,8 +303,14 @@ class _SessionTranscriptViewState extends ConsumerState<SessionTranscriptView>
     if (old.holdForPrompt != widget.holdForPrompt) _footer = null;
     if (old.sessionId != widget.sessionId) {
       // Text typed for the last session is kept for it, never sent to this.
-      _parked.park(old.sessionId, _composer.text, files: _composerFiles.take());
+      _parked.park(
+        old.sessionId,
+        _composer.text,
+        files: _composerFiles.take(),
+        reply: _reply.value,
+      );
       _composer.clear();
+      _reply.value = null;
       _restoreDue = true;
       _footer = null;
       _resolver = null;
@@ -314,6 +331,7 @@ class _SessionTranscriptViewState extends ConsumerState<SessionTranscriptView>
       widget.sessionId,
       _composer.text,
       files: _composerFiles.take(),
+      reply: _reply.value,
     );
     _composer.removeListener(_tellHolding);
     if (_heldFor case final id? when _held) {
@@ -321,6 +339,7 @@ class _SessionTranscriptViewState extends ConsumerState<SessionTranscriptView>
       Future.microtask(() => tell.mark(id, holding: false));
     }
     _composer.dispose();
+    _reply.dispose();
     unawaited(_dropped.close());
     _filesQueued.dispose();
     _sentInTranscript.dispose();
@@ -393,6 +412,7 @@ class _SessionTranscriptViewState extends ConsumerState<SessionTranscriptView>
       selection: TextSelection.collapsed(offset: text.length),
     );
     _composerFiles.put(parked.files);
+    _reply.value ??= parked.reply;
   }
 
   /// A queued message that failed, back in the box to send again — appended
@@ -400,6 +420,12 @@ class _SessionTranscriptViewState extends ConsumerState<SessionTranscriptView>
   @override
   void _backToComposer(String text) {
     if (_leaving) return;
+    // A reply goes back as one, unless the box already answers another.
+    if (_reply.value == null) {
+      final (:reply, :rest) = splitReply(text);
+      _reply.value = reply;
+      text = rest;
+    }
     final existing = _composer.text.trimRight();
     _composer.text = existing.isEmpty ? text : '$existing\n\n$text';
     _composer.selection = TextSelection.collapsed(
@@ -751,6 +777,7 @@ class _SessionTranscriptViewState extends ConsumerState<SessionTranscriptView>
             agentId: _agentId(),
             turn: turn,
             turnActions: _turnActionsFor(messages, turn, active: active),
+            onReply: _canSend(active: active) ? _replyTo : null,
             resolveHostPath: resolveHostPath,
             // Paths in the conversation are clickable, and a click reveals
             // rather than opens — see [_openPath].

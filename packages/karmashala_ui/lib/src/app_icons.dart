@@ -10,6 +10,14 @@ abstract final class AppIcons {
     fontPackage: 'picons',
     matchTextDirection: true,
   );
+
+  /// Replying to one message.
+  static const IconData arrowBendUpLeft = IconData(
+    0xe024,
+    fontFamily: 'PhosphorRegular',
+    fontPackage: 'picons',
+    matchTextDirection: true,
+  );
   static const IconData arrowDown = IconData(
     0xe03e,
     fontFamily: 'PhosphorRegular',

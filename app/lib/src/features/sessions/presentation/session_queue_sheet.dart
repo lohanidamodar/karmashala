@@ -10,7 +10,9 @@ import '../../../core/capabilities/capabilities.dart';
 import '../../../core/util/clock_provider.dart';
 import '../../media/application/session_media_providers.dart';
 import '../application/session_queue_providers.dart';
+import '../domain/message_reply.dart';
 import 'queued_messages_strip.dart';
+import 'reply_quote.dart';
 import 'transcript_image_preview.dart';
 
 /// Opens [sessionId]'s queue: a sheet on a phone, a dialog on a desktop.
@@ -175,7 +177,8 @@ class _QueueRow extends ConsumerWidget {
     );
     final failed = message.state == QueuedMessageState.failed;
     final queued = message.state == QueuedMessageState.queued;
-    final split = splitAttachedImages(message.text);
+    final (:reply, :rest) = splitReply(message.text);
+    final split = splitAttachedImages(rest);
     final label = switch (message.state) {
       QueuedMessageState.delivering => 'Sending…',
       QueuedMessageState.failed => 'Not sent',
@@ -216,6 +219,7 @@ class _QueueRow extends ConsumerWidget {
                   ),
                 ),
               const SizedBox(height: Insets.xs),
+              if (reply != null) ReplyQuote(reply: reply),
               if (split.text.isNotEmpty)
                 Text(
                   split.text,
@@ -296,7 +300,8 @@ class _QueuedMessageView extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final split = splitAttachedImages(message.text);
+    final (:reply, :rest) = splitReply(message.text);
+    final split = splitAttachedImages(rest);
     return TranscriptImageSource(
       fetch: ref.watch(sessionImageFetchProvider(message.sessionId)),
       child: Padding(
@@ -305,6 +310,11 @@ class _QueuedMessageView extends ConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (reply != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: Insets.xs),
+                child: ReplyQuote(reply: reply),
+              ),
             if (split.text.isNotEmpty)
               SelectableText(
                 split.text,

@@ -36,7 +36,10 @@ import 'package:karmashala_session/session.dart'
     show botNoticeLine, splitScratchPreamble;
 import '../../automations/presentation/automation_sent_label.dart';
 import 'package:karmashala_ui/transcript.dart';
+import '../domain/message_reply.dart';
 import 'chat_cards/plan_update_card.dart';
+import 'queued_messages_strip.dart' show splitAttachedImages;
+import 'reply_quote.dart';
 import 'tool_activity_row.dart';
 import 'tool_edit_diff_card.dart';
 import 'tool_run.dart';
@@ -54,6 +57,7 @@ part 'chat_transcript/command_time.dart';
 part 'chat_transcript/message_cards.dart';
 part 'chat_transcript/message_rows.dart';
 part 'chat_transcript/prose_roles.dart';
+part 'chat_transcript/reply.dart';
 part 'chat_transcript/rewind_fold.dart';
 part 'chat_transcript/tool_batch.dart';
 part 'chat_transcript/tool_message_card.dart';
@@ -106,11 +110,16 @@ class ChatTranscriptView extends StatefulWidget {
     this.seenUntil,
     this.now,
     this.turnActions,
+    this.onReply,
     this.sentencePerLine = false,
     super.key,
   });
 
   final List<ChatMessage> messages;
+
+  /// Starts a reply to one message; null offers none. A stable callback, as
+  /// [turnActions]' are: every row is built again when it changes.
+  final void Function(MessageReply reply)? onReply;
 
   /// Starts each sentence of the agent's prose on a line of its own.
   final bool sentencePerLine;
@@ -204,8 +213,9 @@ class ChatTranscriptView extends StatefulWidget {
 }
 
 class _ChatTranscriptViewState extends State<ChatTranscriptView>
-    with _TranscriptTurnMemo {
+    with _TranscriptTurnMemo, _TranscriptReplies {
   static const _page = 40;
+  @override
   final _scroll = ScrollController();
   int _shown = _page;
 
@@ -291,6 +301,7 @@ class _ChatTranscriptViewState extends State<ChatTranscriptView>
     FocusManager.instance.removeListener(_revealFocused);
     _scroll.dispose();
     _tappedTurn.dispose();
+    _disposeReplies();
     _commandTick?.cancel();
     _commandClock.dispose();
     super.dispose();
@@ -358,6 +369,14 @@ class _ChatTranscriptViewState extends State<ChatTranscriptView>
     setState(() => _shown = math.min(_shown + _page, widget.messages.length));
   }
 
+  @override
+  void _showFrom(int index) {
+    final wanted = widget.messages.length - index;
+    if (wanted <= _shown) return;
+    _anchorAtFirstRow();
+    setState(() => _shown = wanted);
+  }
+
   /// The ordinal of the first row the list grows down from. Older rows go
   /// above it, growing up, so loading them never moves what the reader sees.
   /// Null until something older is loaded: until then the list is a plain one.
@@ -379,6 +398,7 @@ class _ChatTranscriptViewState extends State<ChatTranscriptView>
     setState(() {});
   }
 
+  @override
   bool get _canLoadEarlier =>
       widget.earlier > 0 && widget.onLoadEarlier != null;
 
@@ -504,6 +524,8 @@ class _ChatTranscriptViewState extends State<ChatTranscriptView>
         detailBuilder: widget.detailBuilder,
         turnActions: widget.turnActions,
         place: widget.turnActions == null ? null : _placeOf(ordinal),
+        onReply: widget.onReply,
+        onQuoteTap: _toOriginal,
         prose: prose[ordinal],
         toolImages: toolImages[ordinal] ?? const [],
         sentencePerLine: widget.sentencePerLine,
@@ -523,10 +545,13 @@ class _ChatTranscriptViewState extends State<ChatTranscriptView>
           ],
         );
       }
-      return _TappedTurn(
+      return _RowAnchor(
         key: ValueKey<int>(base + offset),
-        notifier: _tappedTurn,
-        child: row,
+        ordinal: base + offset,
+        rows: _rows,
+        lit: _lit,
+        onPressed: _press,
+        child: _TappedTurn(notifier: _tappedTurn, child: row),
       );
     }
 
@@ -692,6 +717,7 @@ class _ChatTranscriptViewState extends State<ChatTranscriptView>
                                         child: _CommandClockScope(
                                           clock: _commandClock,
                                           child: TranscriptSelectionArea(
+                                            menuItems: _messageMenuItems,
                                             child:
                                                 NotificationListener<
                                                   ScrollMetricsNotification

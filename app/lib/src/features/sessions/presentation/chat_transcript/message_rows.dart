@@ -24,7 +24,15 @@ class _MessageRow extends StatefulWidget {
     this.prose,
     this.toolImages = const [],
     this.sentencePerLine = false,
+    this.onReply,
+    this.onQuoteTap,
   });
+
+  /// Starts a reply to this row's message; null offers none.
+  final void Function(MessageReply reply)? onReply;
+
+  /// Goes to the message the reply at an ordinal quotes.
+  final void Function(int ordinal)? onQuoteTap;
 
   /// How an agent row is weighted in its turn; null draws it plainly.
   final AgentProse? prose;
@@ -87,6 +95,8 @@ class _MessageRowState extends State<_MessageRow> {
         old.turnActions != widget.turnActions ||
         old.place != widget.place ||
         old.prose != widget.prose ||
+        old.onReply != widget.onReply ||
+        old.onQuoteTap != widget.onQuoteTap ||
         !listEquals(old.toolImages, widget.toolImages) ||
         old.sentencePerLine != widget.sentencePerLine) {
       _tile = null;
@@ -103,6 +113,8 @@ class _MessageRowState extends State<_MessageRow> {
     final token = widget.preview;
     final builder = widget.previewBuilder;
     final close = widget.onClosePreview;
+    final onReply = widget.onReply;
+    final onQuoteTap = widget.onQuoteTap;
     // Its own boundary: one message that cannot be drawn must not take the
     // conversation with it.
     return _tile ??= MessageBoundary(
@@ -126,6 +138,11 @@ class _MessageRowState extends State<_MessageRow> {
         onSaveNote: save == null ? null : () => save(message, ordinal),
         onCopyTurn: turn == null ? null : () => turn(ordinal),
         turn: _turnHere(message, ordinal),
+        onReply: switch (onReply == null ? null : replyTo(message)) {
+          final reply? => () => onReply!(reply),
+          null => null,
+        },
+        onQuoteTap: onQuoteTap == null ? null : () => onQuoteTap(ordinal),
         prose: widget.prose,
         toolImages: widget.toolImages,
         sentencePerLine: widget.sentencePerLine,
@@ -162,8 +179,12 @@ class _ChatMessageTile extends StatelessWidget {
     this.toolImages = const [],
     this.sentencePerLine = false,
     this.ordinal = 0,
+    this.onReply,
+    this.onQuoteTap,
   });
   final ChatMessage message;
+  final VoidCallback? onReply;
+  final VoidCallback? onQuoteTap;
   final int ordinal;
   final AgentPlan? previousPlan;
   final AgentProse? prose;
@@ -255,6 +276,8 @@ class _ChatMessageTile extends StatelessWidget {
       onLinkTap: onLinkTap,
       resolveHostPath: resolveHostPath,
       turn: turn,
+      onReply: onReply,
+      onQuoteTap: onQuoteTap,
     ),
     'agent' => _AgentMessageBlock(
       message: message,
@@ -264,6 +287,7 @@ class _ChatMessageTile extends StatelessWidget {
       onLinkTap: onLinkTap,
       detail: detail,
       turn: turn,
+      onReply: onReply,
       prose: prose,
       toolImages: toolImages,
       sentencePerLine: sentencePerLine,

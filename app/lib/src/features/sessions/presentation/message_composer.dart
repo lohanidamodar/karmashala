@@ -19,7 +19,9 @@ import 'package:karmashala_session/mentions.dart';
 import '../../../app/widgets/adaptive_modal.dart';
 import '../domain/composer_draft_file.dart';
 import '../domain/composer_mentions.dart';
+import '../domain/message_reply.dart';
 import 'mention_text_controller.dart';
+import 'reply_quote.dart';
 
 export '../domain/composer_draft_file.dart';
 export '../domain/composer_mentions.dart';
@@ -108,8 +110,15 @@ class MessageComposer extends StatefulWidget {
     this.working = false,
     this.uncertain = false,
     this.onStop,
+    this.reply,
+    this.onCancelReply,
     super.key,
   });
+
+  /// The message being answered, drawn over the text with a way to drop it.
+  /// The host quotes it in what is sent.
+  final MessageReply? reply;
+  final VoidCallback? onCancelReply;
 
   /// Whether the agent's turn runs. While it does, the round button is Stop
   /// (■) with the box empty, and Stop stands beside Send once something is
@@ -586,6 +595,19 @@ class _MessageComposerState extends State<MessageComposer>
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (widget.reply case final reply?)
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  Insets.md,
+                  Insets.sm,
+                  touch ? Insets.xs : Insets.sm,
+                  0,
+                ),
+                child: ReplyQuote(
+                  reply: reply,
+                  onDismiss: widget.onCancelReply ?? () {},
+                ),
+              ),
             if (touch && (_attachments.isNotEmpty || _uploads.isNotEmpty))
               _TouchAttachmentList(
                 attachments: _attachments,
@@ -904,6 +926,9 @@ class _MessageComposerState extends State<MessageComposer>
   /// low costs a few pixels of scroll, never an overflow.
   double _chromeHeight(double width, TextScaler textScaler, bool touch) {
     final palette =
+        (widget.reply == null
+            ? 0.0
+            : Insets.sm + ReplyQuote.heightFor(touch: touch)) +
         (_paletteOpen
             ? _CommandPalette.heightFor(_commandMatches.length, touch: touch)
             : 0.0) +
