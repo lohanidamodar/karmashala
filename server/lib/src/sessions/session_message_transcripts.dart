@@ -12,6 +12,7 @@ import 'package:agent_cli/stream.dart'
     show
         FileEditKind,
         FileEditRecord,
+        McpAppRef,
         ToolActivity,
         boundedToolEdits,
         askedQuestionsIn,
@@ -209,10 +210,17 @@ class SessionMessageTranscriptSource {
         questions: askedQuestionsIn(json['rawInput']),
         // A closed call's row stops changing once it closes.
         endedAt: open ? null : row.updatedAt,
+        app: open || failed ? null : _appIn(json['_meta']),
       ),
       pendingId: open ? (_string(json['toolCallId']) ?? row.id) : null,
     );
   }
+
+  /// The MCP App the runtime noted on the call (`_meta.karmashala.mcpApp`).
+  static McpAppRef? _appIn(Object? meta) => switch (meta) {
+    {'karmashala': {'mcpApp': final app}} => McpAppRef.fromJson(app),
+    _ => null,
+  };
 
   /// A call's tool by the agent's own name for it: a `toolName` it put in
   /// its `_meta` (Claude's `Bash`, `mcp__server__tool`).

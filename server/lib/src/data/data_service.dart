@@ -17,6 +17,7 @@ import 'package:karmashala_store/database.dart';
 import 'package:sqlite3/sqlite3.dart' show SqliteException;
 
 import '../activity/activity_log.dart';
+import '../mcp_apps/server_mcp_apps.dart' show McpAppsWork;
 import '../artifacts/server_artifacts.dart';
 import '../bot/bot_view.dart';
 import '../pipelines/server_pipelines.dart' show PipelinesWork;
@@ -208,6 +209,10 @@ class DataService {
   /// What agents showed in their threads (`artifacts.*`), set by `serve`;
   /// without it that work is refused `unavailable`.
   ArtifactsWork? artifactsWork;
+
+  /// Opens MCP Apps (`mcpApps.open`), set by `serve`; without it that work is
+  /// refused `unavailable`.
+  McpAppsWork? mcpAppsWork;
 
   /// Pipelines and their runs (`pipelines.*`), set by `serve`; without it
   /// that work is refused `unavailable`.
@@ -696,6 +701,7 @@ class DataService {
         SessionWorkRequest() ||
         SessionTranscriptRequest() ||
         ArtifactsRequest() ||
+        McpAppOpen() ||
         PipelinesRequest() ||
         SessionInputRequest() ||
         SessionSetMode() ||
@@ -957,6 +963,7 @@ class DataSession implements FileWatchLink, TranscriptWatchLink {
       request is SessionWorkRequest ||
       request is SessionTranscriptRequest ||
       request is ArtifactsRequest ||
+      request is McpAppOpen ||
       request is PipelinesRequest ||
       request is SessionInputRequest ||
       request is SessionSetMode ||
@@ -1146,6 +1153,19 @@ class DataSession implements FileWatchLink, TranscriptWatchLink {
             'this server runs no pipelines',
           ));
       final result = await work.handle(asked);
+      return DataReply(result as R, _service._revision);
+    }
+    if (request case McpAppOpen(:final sessionId, :final callId)) {
+      // Its page is on this machine's loopback, and speaks for the session.
+      if (phone || device != null) {
+        throw const DataRefused.denied(
+          'an app opens only on the computer this server runs on',
+        );
+      }
+      final work =
+          _service.mcpAppsWork ??
+          (throw const DataRefused.unavailable('this server opens no apps'));
+      final result = await work.open(sessionId, callId);
       return DataReply(result as R, _service._revision);
     }
     if (request case final ArtifactsRequest<Object?> asked) {

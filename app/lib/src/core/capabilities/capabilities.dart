@@ -6,6 +6,7 @@ import 'package:karmashala_data_protocol/karmashala_data_protocol.dart'
         AgentsToolAccessSet,
         AgentsTrustRegisteredProjectsSet,
         BotOpen,
+        McpAppOpen,
         ProjectFoldersCreate,
         SessionsOperateByDefaultSet;
 import 'package:karmashala_remote/remote.dart'
@@ -371,6 +372,11 @@ final class Capabilities {
   /// upload it to, and [mayAttach]: the camera row shows exactly when Attach
   /// does, before the first `host.status` too.
   bool get takesPhotos => client.camera && uploads && mayAttach;
+
+  /// An MCP App a chat call offers opens here: the server serves its page on
+  /// its own machine's loopback, for that machine's browser.
+  bool get opensMcpApps =>
+      server.sameMachine && serverOffers(McpAppOpen.feature);
 
   /// Whether the server announced [feature] in its welcome.
   bool serverOffers(String feature) => server.features.contains(feature);

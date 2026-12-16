@@ -24,13 +24,15 @@ const Set<String> kInteractiveToolNames = {
 /// Whether this message belongs in a run: a structured tool call. Prose, the
 /// user, errors, notices and a tool line with no call behind it all end one.
 /// So does a plan, which is drawn as a checklist where it was written, and a
-/// plan or questions put to the person, which stay readable once answered.
+/// plan or questions put to the person, which stay readable once answered, and
+/// a call that offers an app, whose button stays in reach.
 bool isToolRunMember(ChatMessage message) =>
     message.role == 'tool' &&
     message.tool != null &&
     message.tool!.plan == null &&
     message.tool!.proposedPlan == null &&
-    message.tool!.questions.isEmpty;
+    message.tool!.questions.isEmpty &&
+    message.tool!.app == null;
 
 /// One row of the transcript: a message at [from], or the run of tool calls
 /// `[from, to)` folded into one line.

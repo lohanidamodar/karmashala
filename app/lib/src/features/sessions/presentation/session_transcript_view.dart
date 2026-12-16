@@ -54,6 +54,7 @@ import '../../files/data/pick_server.dart';
 import '../../files/presentation/take_photo.dart';
 import 'package:karmashala_ui/picking.dart' show PickServer;
 import 'package:karmashala_files/values.dart' show FileStat;
+import '../../mcp_apps/presentation/mcp_app_card.dart';
 import '../../notes/application/composer_draft.dart';
 import '../../notes/application/notes_providers.dart';
 import '../../terminal/application/system_terminal_providers.dart';

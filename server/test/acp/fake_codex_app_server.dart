@@ -78,6 +78,10 @@ class FakeCodexAppServer {
   ];
   var killed = false;
 
+  /// The tools `mcpServerStatus/list` answers for each MCP server, shaped as
+  /// 0.177.3 answered a live probe.
+  var mcpTools = <String, JsonMap>{};
+
   /// Whether `turn/interrupt` is refused, the turn going on.
   var refusesInterrupt = false;
   FakeCodexTurn? turn;
@@ -270,6 +274,30 @@ class FakeCodexAppServer {
           request.respond(const <String, Object?>{});
         }
         turn?.interrupted.complete();
+      case 'mcpServerStatus/list':
+        request.respond({
+          'data': [
+            for (final MapEntry(:key, :value) in mcpTools.entries)
+              {'name': key, 'tools': value},
+          ],
+          'nextCursor': null,
+        });
+      case 'mcpServer/resource/read':
+        request.respond({
+          'contents': [
+            {
+              'uri': params['uri'],
+              'mimeType': 'text/html;profile=mcp-app',
+              'text': '<p>${params['server']}</p>',
+            },
+          ],
+        });
+      case 'mcpServer/tool/call':
+        request.respond({
+          'content': [
+            {'type': 'text', 'text': 'counted'},
+          ],
+        });
       case 'skills/list':
         request.respond({
           'data': [

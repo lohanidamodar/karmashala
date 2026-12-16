@@ -2,6 +2,9 @@ import 'dart:async';
 
 import 'package:karmashala_acp/karmashala_acp.dart';
 
+import '../../mcp_apps/mcp_app_call.dart';
+import '../../mcp_apps/mcp_app_document.dart' show kMcpAppMimeType;
+import '../../mcp_apps/mcp_app_tool.dart';
 import '../acp_extensions.dart';
 import '../acp_transport.dart';
 import 'codex_acp_mapping.dart';
@@ -136,6 +139,8 @@ final class CodexAppServerBridge implements AcpTransport {
         AcpMethods.sessionPrompt => _prompt(params),
         AcpMethods.sessionSetMode => _setMode(params),
         AcpMethods.sessionSetConfigOption => _setConfigOption(params),
+        AcpExtensions.readAppResource => _readAppResource(params),
+        AcpExtensions.callAppTool => _callAppTool(params),
         _ => throw AcpRpcError(
           JsonRpcErrorCodes.methodNotFound,
           'Method not found: ${request.method}',
@@ -188,7 +193,16 @@ final class CodexAppServerBridge implements AcpTransport {
           'title': info['title'],
           'version': info['version'] ?? '0',
         },
-        'capabilities': {'experimentalApi': true, 'requestAttestation': false},
+        'capabilities': {
+          'experimentalApi': true,
+          'requestAttestation': false,
+          // Codex passes it on, so MCP servers offer the apps they have.
+          'extensions': {
+            kMcpAppsExtension: {
+              'mimeTypes': [kMcpAppMimeType],
+            },
+          },
+        },
       }),
     );
     _codex.notify('initialized', null);
@@ -1030,7 +1044,101 @@ final class CodexAppServerBridge implements AcpTransport {
       'sessionUpdate': known ? 'tool_call_update' : 'tool_call',
       ...call,
     });
+    _offerApp(id, item);
   }
+
+  // MCP Apps.
+
+  /// Tells the client that finished [item] offers an app, when it does.
+  void _offerApp(String id, JsonMap item) {
+    final result = item['result'];
+    if (item['type'] != 'mcpToolCall' ||
+        item['status'] == 'failed' ||
+        result is! Map) {
+      return;
+    }
+    final app = McpAppCall.fromUpdate({
+      'toolCallId': id,
+      'server': item['server'],
+      'tool': item['tool'],
+      'uri': item['mcpAppResourceUri'],
+      'arguments': item['arguments'],
+      'result': _dropNulls(_map(result)),
+      'callsTools': true,
+    });
+    if (app == null) return;
+    _update({'sessionUpdate': AcpExtensions.mcpApp, ...app.toUpdate()});
+  }
+
+  String get _openThread =>
+      _threadId ??
+      (throw const AcpRpcError(
+        JsonRpcErrorCodes.invalidRequest,
+        'no Codex conversation is open',
+      ));
+
+  Future<JsonMap> _readAppResource(JsonMap params) async => _map(
+    await _call('mcpServer/resource/read', {
+      'threadId': _openThread,
+      'server': params['server'],
+      'uri': params['uri'],
+    }),
+  );
+
+  /// Codex runs `mcpServer/tool/call` unasked and whatever the tool's
+  /// visibility (0.177.3, measured live), so both are settled here first.
+  Future<JsonMap> _callAppTool(JsonMap params) async {
+    final thread = _openThread;
+    final server = '${params['server']}';
+    final name = '${params['tool']}';
+    final arguments = _map(params['arguments']);
+    final listed = _map(
+      await _call('mcpServerStatus/list', {
+        'threadId': thread,
+        'serverName': server,
+      }),
+    );
+    final tool = _list(listed['data'])
+        .where((s) => s['name'] == server)
+        .map((s) => _map(s['tools'])[name])
+        .nonNulls
+        .firstOrNull;
+    requireAppMayCall(
+      tool == null
+          ? null
+          : McpAppTool(server: server, name: name, meta: _map(tool)['_meta']),
+      name,
+    );
+    final chosen = await _ask(
+      mcpAppAsk(
+        id: 'codex-app-call-${++_appCalls}',
+        name: mcpToolName(server, name),
+        arguments: arguments,
+      ),
+      const [
+        ('allow', 'Allow', 'allow_once'),
+        ('reject', 'Reject', 'reject_once'),
+      ],
+    );
+    if (chosen != 'allow') {
+      throw AcpRpcError(
+        kMcpAppRefused,
+        chosen == null
+            ? 'The tool did not run: the person was not able to answer.'
+            : 'The tool did not run: the person rejected it.',
+      );
+    }
+    return _map(
+      await _call('mcpServer/tool/call', {
+        'threadId': thread,
+        'server': server,
+        'tool': name,
+        'arguments': arguments,
+      }),
+    );
+  }
+
+  var _appCalls = 0;
 
   /// An agent message Codex delivers `async` with `questions` (0.160.0's
   /// AgentMessageDelivery, AsyncUserInputQuestion): asked once its turn is
