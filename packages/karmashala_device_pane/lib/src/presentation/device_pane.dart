@@ -48,6 +48,7 @@ part 'device_pane_hardware_controls.dart';
 part 'device_pane_live_view.dart';
 part 'device_pane_stream.dart';
 part 'device_pane_toolbar.dart';
+part 'device_pane_simulator_preview.dart';
 
 /// The device pane: pick a device or emulator, watch it live, and drive it.
 ///
@@ -160,8 +161,10 @@ class _DevicePaneState extends ConsumerState<DevicePane>
     );
     final probing =
         !(sdk.asData != null || sdk.hasError) || !deviceList.hasValue;
-    // A simulator's picture is still this pane's: it has no tab yet.
+    // A simulator's picture is a tab's too, where the host opens one; only a
+    // host without that draws it here.
     final simulatorShowing =
+        ref.watch(simulatorPreviewOpenerProvider) == null &&
         ref.watch(simulatorLiveViewProvider) is! SimulatorLiveViewIdle;
     return Column(
       children: [
@@ -313,7 +316,12 @@ class _DevicePaneState extends ConsumerState<DevicePane>
   @override
   Widget build(BuildContext context) {
     final preview = widget.previewSerial;
-    if (preview != null) return _buildPreview(context, preview);
+    if (preview != null) {
+      if (simulatorPreviewUdid(preview) case final udid?) {
+        return _SimulatorPreview(udid: udid);
+      }
+      return _buildPreview(context, preview);
+    }
     if (ref.watch(devicePreviewOpenerProvider) != null) {
       return _buildList(context);
     }

@@ -176,9 +176,27 @@ class _DeviceList extends ConsumerWidget {
                     icon: AppIcons.eye,
                     tooltip: _liveView,
                     busy: busySimulators.contains(simulator.udid),
-                    onPressed: () async => ref
-                        .read(simulatorLiveViewProvider.notifier)
-                        .start(simulator.udid),
+                    onPressed: () async {
+                      final open = ref.read(simulatorPreviewOpenerProvider);
+                      final live = ref.read(simulatorLiveViewProvider);
+                      final showing = switch (live) {
+                        SimulatorLiveViewRunning(:final view) =>
+                          view.udid == simulator.udid,
+                        SimulatorLiveViewStarting(:final udid) =>
+                          udid == simulator.udid,
+                        _ => false,
+                      };
+                      // Its picture opens in a tab of its own, as an Android
+                      // device's does; a tab already showing it is only
+                      // brought forward, not restarted.
+                      final starting = showing
+                          ? null
+                          : ref
+                                .read(simulatorLiveViewProvider.notifier)
+                                .start(simulator.udid);
+                      if (open != null) open(ref, simulator.udid);
+                      await starting;
+                    },
                   ),
                 if (simulator.state.isReady)
                   DeviceRowAction(

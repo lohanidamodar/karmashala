@@ -182,6 +182,33 @@ final devicePreviewOpenerProvider =
       (ref) => null,
     );
 
+/// Opens an iOS Simulator's live view as a tab of its own, as
+/// [devicePreviewOpenerProvider] does for an Android device: the tab is the
+/// preview of [simulatorPreviewId]. Null — the default — is a host with no
+/// tabs, where the Devices pane shows the simulator's picture itself.
+final simulatorPreviewOpenerProvider =
+    Provider<void Function(WidgetRef ref, String udid)?>((ref) => null);
+
+/// Whether the host still has a preview tab open for [id] — a device serial
+/// or a [simulatorPreviewId]. A simulator's tab, put out of sight, keeps its
+/// live view (WebDriverAgent takes ~20 s to come back); closed, it stops it.
+/// The default, a host with no tabs, has none.
+final devicePreviewTabOpenProvider = Provider<bool Function(String id)>(
+  (ref) =>
+      (_) => false,
+);
+
+const _simulatorPreviewPrefix = 'ios-simulator:';
+
+/// The id a simulator's preview tab carries in place of a device serial.
+String simulatorPreviewId(String udid) => '$_simulatorPreviewPrefix$udid';
+
+/// The simulator a preview id names, or null for an Android device's.
+String? simulatorPreviewUdid(String id) =>
+    id.startsWith(_simulatorPreviewPrefix)
+    ? id.substring(_simulatorPreviewPrefix.length)
+    : null;
+
 /// How a device file or recording is shown in the host's file manager.
 final devicePathRevealerProvider = Provider<DevicePathRevealer>(
   (ref) => const NoPathRevealer(),

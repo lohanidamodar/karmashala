@@ -407,12 +407,17 @@ class _PreviewToolbar extends StatelessWidget {
     required this.onStop,
     required this.onRestart,
     required this.onFiles,
+    this.simulator = false,
   });
 
   final String name;
   final String serial;
   final bool on;
   final bool busy;
+
+  /// An iOS Simulator's tab: its own Start / Stop, and no Files — the
+  /// browser reads an Android device's storage.
+  final bool simulator;
   final VoidCallback? onStart;
   final VoidCallback? onStop;
   final VoidCallback? onRestart;
@@ -446,11 +451,12 @@ class _PreviewToolbar extends StatelessWidget {
                   style: theme.textTheme.bodySmall,
                 ),
               ),
-              IconButton(
-                tooltip: 'Files',
-                icon: const Icon(AppIcons.folder),
-                onPressed: onFiles,
-              ),
+              if (!simulator)
+                IconButton(
+                  tooltip: 'Files',
+                  icon: const Icon(AppIcons.folder),
+                  onPressed: onFiles,
+                ),
               if (onRestart != null)
                 IconButton(
                   tooltip: 'Restart live view',
@@ -461,8 +467,12 @@ class _PreviewToolbar extends StatelessWidget {
                 kind: busy
                     ? PrimaryStreamKind.starting
                     : on
-                    ? PrimaryStreamKind.stopAndroid
-                    : PrimaryStreamKind.startAndroid,
+                    ? (simulator
+                          ? PrimaryStreamKind.stopSimulator
+                          : PrimaryStreamKind.stopAndroid)
+                    : (simulator
+                          ? PrimaryStreamKind.startSimulator
+                          : PrimaryStreamKind.startAndroid),
                 compact: compact,
                 onPressed: busy
                     ? null

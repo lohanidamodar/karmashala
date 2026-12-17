@@ -58,6 +58,15 @@ extension TerminalPaneTitles on TerminalSessionsController {
             : null;
         return listing?.device(serial)?.name ?? remote.localId;
       }
+      // A simulator's tab, by the simulator's name.
+      if (simulatorPreviewUdid(serial) case final udid?) {
+        final simulators =
+            ref.read(iosSimulatorsProvider).asData?.value ?? const [];
+        for (final simulator in simulators) {
+          if (simulator.udid == udid) return simulator.name;
+        }
+        return 'iOS Simulator';
+      }
       final devices = ref.read(devicesProvider).asData?.value ?? const [];
       for (final device in devices) {
         if (device.serial == serial) return device.displayName;

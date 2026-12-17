@@ -44,6 +44,9 @@ final deviceBindings = [
   deviceHoldersProvider.overrideWith(serverDeviceHolders),
   // A live view opens as a workbench tab, one per device; the pane lists.
   devicePreviewOpenerProvider.overrideWithValue(openDevicePreviewTab),
+  // A simulator's too, and the tab's closing is what stops its live view.
+  simulatorPreviewOpenerProvider.overrideWithValue(openSimulatorPreviewTab),
+  devicePreviewTabOpenProvider.overrideWith(devicePreviewTabOpen),
   // Other machines' devices, through this app's server (remote devices P1).
   deviceOtherHostsProvider.overrideWith(remoteDeviceHostsPort),
   devicePathRevealerProvider.overrideWith(
