@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:karmashala_host_protocol/host_access.dart';
 import 'package:karmashala_host_protocol/protocol.dart';
+import 'package:karmashala_local_ipc/karmashala_local_ipc.dart'
+    show connectUnixSocket;
 import '../transport/socket_transport.dart';
 import '../transport/transport.dart';
 import 'connection_channel.dart';
@@ -157,10 +159,7 @@ class HostLifecycleWatch {
   }) async {
     final Socket socket;
     try {
-      socket = await Socket.connect(
-        InternetAddress(socketPath, type: InternetAddressType.unix),
-        0,
-      );
+      socket = await connectUnixSocket(socketPath);
     } on SocketException {
       return null;
     }

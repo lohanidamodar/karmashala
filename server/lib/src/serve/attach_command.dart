@@ -22,12 +22,7 @@ Future<int> runAttach(
   );
   final OrderlySocket socket;
   try {
-    socket = OrderlySocket(
-      await Socket.connect(
-        InternetAddress(resolved.socketPath, type: InternetAddressType.unix),
-        0,
-      ),
-    );
+    socket = OrderlySocket(await connectUnixSocket(resolved.socketPath));
   } on SocketException catch (e) {
     // A distinct code, so the deployer can tell "no host running" from
     // "the host refused me" and start one.

@@ -37,6 +37,9 @@ class FakeWindowAdapter implements WindowAdapter {
   bool preventClose = false;
   bool destroyed = false;
 
+  /// Runs as the window goes: on Windows the process ends there.
+  void Function()? onDestroy;
+
   Failure? setPreventCloseFailure;
   Failure? showFailure;
 
@@ -81,6 +84,7 @@ class FakeWindowAdapter implements WindowAdapter {
   @override
   Future<void> setPreventCloseAndDestroy() async {
     calls.add('destroy');
+    onDestroy?.call();
     preventClose = false;
     destroyed = true;
   }

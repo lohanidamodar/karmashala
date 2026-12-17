@@ -807,6 +807,9 @@ class SystemIntegrationService with TrayListener, WindowListener {
     // Bracketed, and the two lines are the whole diagnosis for a quit that never
     // finishes: on stdout they are unbuffered, so a missing second line locates it.
     _logger.info('system: shutdown done; destroying the window.');
+    // On Windows the runner ends the process as the window goes, so this is
+    // the last moment the lines above can reach the file.
+    await _flushLog();
     try {
       await _native.window.setPreventCloseAndDestroy();
       _logger.info('system: window destroyed.');

@@ -5,6 +5,12 @@
 /// that exits with one pending bugchecks the machine (0xD1). So there the side
 /// that goes half-closes, waits for the peer's end-of-file, and only then
 /// closes: the peer has closed by then, and the disconnect completes at once.
+///
+/// A socket whose peer never answers is left open, and stays safe only while
+/// nothing closes it. dart:io's finalizers close every socket still open when
+/// an isolate group shuts down, so a Flutter engine must never be torn down on
+/// the way out: that is what bugchecked again on 2026-12-17. [exit] ends the
+/// process without them, and so does the app's Windows runner.
 library;
 
 import 'dart:async';
@@ -117,6 +123,12 @@ class UnixSocketRegistry {
 
   int get openCount => _open.length;
 
+  var _settled = false;
+
+  /// Whether [socket] was left open by a [settleAll] that is done: the process
+  /// is about to end, and closing it now would race the exit.
+  bool staysOpen(SettlesOnExit socket) => _settled && _left.contains(socket);
+
   void add(SettlesOnExit socket) {
     if (orderly) _open.add(socket);
   }
@@ -141,6 +153,7 @@ class UnixSocketRegistry {
     final left = outcomes.where((o) => o == SocketCloseOutcome.leftToOs);
     // Left earlier and never answered since: still open as the process goes.
     final leftEarlier = _left.where((s) => !open.contains(s)).length;
+    _settled = true;
     return UnixSocketsSettled(
       clean: outcomes.length - left.length,
       leftToOs: left.length + leftEarlier,
@@ -183,6 +196,49 @@ Future<Never> exitAfterSocketsSettle(
     // Exiting is not negotiable; a settle that failed has nothing left to do.
   }
   exit(code);
+}
+
+/// Connects to the unix socket at [path]: the only way a process here dials
+/// one. Wrap what it returns in an [OrderlySocket].
+///
+/// Never `Socket.connect(timeout:)`: a connection made just as that gives up
+/// is closed by dart:io itself, with a peer that has not, which leaves the
+/// disconnect pending. Here a late one is closed in order.
+///
+/// Running out of [timeout] throws a [SocketException] with no `osError`: the
+/// machine was busy, which is not the same as nobody listening.
+Future<Socket> connectUnixSocket(String path, {Duration? timeout}) {
+  final address = InternetAddress(path, type: InternetAddressType.unix);
+  return connectWithin(
+    Socket.connect(address, 0),
+    timeout,
+    onLate: (socket) => OrderlySocket(socket).destroy(),
+    onTimeout: () =>
+        SocketException('Connection timed out', address: address, port: 0),
+  );
+}
+
+/// [connecting], bounded by [timeout]; what arrives after it goes to [onLate].
+Future<T> connectWithin<T>(
+  Future<T> connecting,
+  Duration? timeout, {
+  required void Function(T late) onLate,
+  required Object Function() onTimeout,
+}) {
+  if (timeout == null) return connecting;
+  final result = Completer<T>();
+  final timer = Timer(timeout, () => result.completeError(onTimeout()));
+  connecting.then(
+    (value) {
+      timer.cancel();
+      result.isCompleted ? onLate(value) : result.complete(value);
+    },
+    onError: (Object error, StackTrace stack) {
+      timer.cancel();
+      if (!result.isCompleted) result.completeError(error, stack);
+    },
+  );
+  return result.future;
 }
 
 /// A connected unix socket whose close is ordered on Windows ([closeInOrder])
@@ -323,6 +379,7 @@ class OrderlySocket implements SettlesOnExit {
   }
 
   void _destroyNow() {
+    if (_registry.staysOpen(this)) return;
     // Closing the sink too, so `done` completes as it did when every caller
     // closed before destroying; the read side is over, so it is a full close.
     try {

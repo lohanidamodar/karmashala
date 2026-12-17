@@ -82,9 +82,10 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
-  accessibility_channel_ = nullptr;
+  // A window destroyed under a running engine is the app ending: end it here
+  // rather than tear the engine down, which can bugcheck Windows (main.cpp).
   if (flutter_controller_) {
-    flutter_controller_ = nullptr;
+    ::ExitProcess(EXIT_SUCCESS);
   }
 
   Win32Window::OnDestroy();
