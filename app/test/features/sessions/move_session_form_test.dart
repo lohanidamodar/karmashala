@@ -161,6 +161,8 @@ void main() {
     if (resuming) {
       container.read(sessionsStartingProvider.notifier).add('s1');
       await tester.pump();
+      // The providers that build read are let go on a timer of their own.
+      await tester.pump(const Duration(milliseconds: 1));
     }
     return found;
   }

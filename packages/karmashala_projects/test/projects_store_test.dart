@@ -109,7 +109,14 @@ void main() {
     final dao = SectionDao(db);
     final seeded = dao.getAll();
     expect([for (final s in seeded) s.kind].first, StoredSection.pinnedKind);
-    expect(seeded.every((s) => s.collapsed), isTrue);
+    // Recent starts open, so recent sessions are found first (schema v97).
+    expect(
+      [
+        for (final s in seeded)
+          if (!s.collapsed) s.kind,
+      ],
+      ['recent'],
+    );
     expect([...seeded]..sort(compareSections), seeded);
 
     dao.put(

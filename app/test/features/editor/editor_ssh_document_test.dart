@@ -88,6 +88,18 @@ void main() {
     });
 
     test(
+      'a save under way is written though its server session closes',
+      () async {
+        documents.edit(_id, 'typed just before\n');
+        final saving = documents.save(_id);
+        container.dispose();
+
+        expect((await saving).result, SaveResult.saved);
+        expect(textOnHost(), 'typed just before\n');
+      },
+    );
+
+    test(
       'a change there reloads a clean buffer and marks a dirty one',
       () async {
         onHost().writeAsStringSync('void main() { agent(); }\n');
@@ -206,8 +218,10 @@ void main() {
 
       offline(false);
       await tester.runAsync(() => documents.checkOnDisk(_id));
-      await settleIo(tester);
-      await settleIo(tester);
+      // The write, then the answer that clears the dot: each in real time.
+      for (var i = 0; i < 50 && doc().isDirty; i++) {
+        await settleIo(tester);
+      }
 
       expect(textOnHost(), 'typed offline\n');
       expect(doc().isDirty, isFalse);

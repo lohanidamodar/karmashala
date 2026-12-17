@@ -95,6 +95,13 @@ const _typed = FlutterRunConfiguration(
   deviceId: 'chrome',
 );
 
+/// Takes the tree and its providers down inside the test: the device list
+/// polls while it is shown, and a timer left at the end fails the test.
+Future<void> _unmount(WidgetTester tester, ProviderContainer container) async {
+  await tester.pumpWidget(const SizedBox.shrink());
+  container.dispose();
+}
+
 void main() {
   group('ids and answers', () {
     test('an app id is remote only behind a peer id, never a port', () {
@@ -171,6 +178,7 @@ void main() {
 
   group('the run bar', () {
     late FakeDataServer server;
+    late ProviderContainer container;
     late List<String> opened;
 
     Future<void> pump(
@@ -190,7 +198,7 @@ void main() {
       server.remoteDevices.listing = _listing;
       server.runs.runConfigs = [...configs];
       opened = [];
-      final container = ProviderContainer(
+      container = ProviderContainer(
         overrides: [
           clockProvider.overrideWithValue(FixedClock(kAttachedAt)),
           await server.override(),
@@ -252,6 +260,7 @@ void main() {
       await tester.tap(find.text('Pixel 8'));
       await tester.pumpAndSettle();
       expect(find.text('Pixel 8 · Studio Mac'), findsOneWidget);
+      await _unmount(tester, container);
     });
 
     testWidgets('a configuration\'s device is preselected', (tester) async {
@@ -264,6 +273,7 @@ void main() {
       await openPicker(tester);
       expect(find.text('CHOSEN'), findsOneWidget);
       expect(find.text('Not listed now'), findsOneWidget);
+      await _unmount(tester, container);
     });
 
     testWidgets('"Other…" takes a typed id', (tester) async {
@@ -285,6 +295,7 @@ void main() {
       expect(start.deviceId, 'windows');
       // A run here opens no remote output.
       expect(opened, isEmpty);
+      await _unmount(tester, container);
     });
 
     testWidgets('a run on a remote device opens its output', (tester) async {
@@ -298,6 +309,7 @@ void main() {
       expect(start.configurationId, 'config-mac');
       expect(start.deviceId, 'mac/SIM-1');
       expect(opened, ['mac/hosted-1']);
+      await _unmount(tester, container);
     });
 
     for (final (name, size, scale) in [
@@ -318,12 +330,14 @@ void main() {
           // Under a thumb the menu is a sheet of 48dp rows.
           expect(find.byType(BottomSheet), findsOneWidget);
         }
+        await _unmount(tester, container);
       });
     }
   });
 
   group('the remote run output', () {
     late FakeDataServer server;
+    late ProviderContainer container;
 
     Future<void> pump(
       WidgetTester tester, {
@@ -335,7 +349,7 @@ void main() {
       addTearDown(tester.view.reset);
       server = FakeDataServer();
       server.remoteDevices.peers.add(_mac);
-      final container = ProviderContainer(overrides: [await server.override()]);
+      container = ProviderContainer(overrides: [await server.override()]);
       addTearDown(container.dispose);
       await tester.pumpWidget(
         UncontrolledProviderScope(
@@ -384,6 +398,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Stopped: the run stopped'), findsOneWidget);
       expect(shown(tester), contains('✓ Built'));
+      await _unmount(tester, container);
     });
 
     testWidgets('fits a phone', (tester) async {
@@ -393,6 +408,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(find.text('Stopped: Studio Mac went away'), findsOneWidget);
+      await _unmount(tester, container);
     });
   });
 
@@ -432,6 +448,7 @@ void main() {
       final reload = server.runs.asked.whereType<FlutterReload>().single;
       expect(reload.appId, id);
       expect(reload.full, isFalse);
+      await _unmount(tester, container);
     });
 
     testWidgets('appear and go as the server says, without asking', (
