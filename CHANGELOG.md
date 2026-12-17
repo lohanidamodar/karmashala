@@ -17,6 +17,12 @@ installs claim the same version name.
 
 ---
 
+## 1.34.37 — 2026-12-17 (build 104)
+
+- **A simulator's live view opens in a tab of its own, with Stop.** An Android device's live view opened as a tab, while an iOS Simulator's took over the Devices pane with no way to stop it. The simulator row's live view now opens a tab named for the simulator, beside the Android previews, with the same Live view / Stop / Restart toolbar. Switching to another tab leaves it running, since WebDriverAgent takes about 20 seconds to come back; closing the tab stops it. One simulator streams at a time: starting a second one's tab takes the picture, and the first says its live view is off.
+
+Checked by widget tests with a faked live view; not yet tried against a running simulator in the app.
+
 ## 1.34.36 — 2026-12-17 (build 103)
 
 - **The machine switcher is back on the phone's top bar.** Over a relay, the route's name, the usage button, the bot, search and the needs-you count took the whole bar, and the machine's name, the way to switch machines, was squeezed to nothing. The route is now the switcher's own icon (a globe on a relay, Wi-Fi on your network), and the Machines sheet opens with a Route row for changing it.
