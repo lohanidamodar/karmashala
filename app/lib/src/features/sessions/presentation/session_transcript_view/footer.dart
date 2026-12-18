@@ -19,6 +19,7 @@ mixin _TranscriptFooter on ConsumerState<SessionTranscriptView> {
   bool _asksAside(WidgetRef ref);
   void _askBoxAside();
   void _showAsk();
+  void _followLatest();
   void _backToComposer(String text);
   List<String> _takeQueuedFiles();
 
@@ -116,6 +117,8 @@ mixin _TranscriptFooter on ConsumerState<SessionTranscriptView> {
       text = '$kOperatorGrantedNote\n\n$afterOperator';
     }
     if (reply != null) text = reply.render(text);
+    // Sending takes a reader who had scrolled back to the newest message.
+    _followLatest();
     if (text != _keyedText) {
       _keyedText = text;
       _sendKey = newSessionInputId();
