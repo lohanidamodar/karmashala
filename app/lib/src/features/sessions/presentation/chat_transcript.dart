@@ -247,6 +247,10 @@ class _ChatTranscriptViewState extends State<ChatTranscriptView>
   /// Whether the reader has left the newest message: *Jump to latest* shows.
   bool _awayFromLatest = false;
 
+  /// Messages that arrived below while the reader was away from the newest,
+  /// tool calls aside: the count *Jump to latest* wears.
+  int _unseen = 0;
+
   /// Messages kept in sight above the "new since" line before the fold.
   static const _keptBeforeNew = 3;
 
@@ -279,9 +283,27 @@ class _ChatTranscriptViewState extends State<ChatTranscriptView>
   @override
   void didUpdateWidget(ChatTranscriptView old) {
     super.didUpdateWidget(old);
+    _holdWindow(old);
     if (!identical(old.toLatest, widget.toLatest)) {
       old.toLatest?.removeListener(_toLatest);
       widget.toLatest?.addListener(_toLatest);
+    }
+  }
+
+  /// Away from the newest message, the window keeps its first row as messages
+  /// arrive. Sliding it dropped the top row and moved every row's index, and
+  /// a lazy list re-lays out moved rows from scratch: the text being read
+  /// jumped with each new message (owner, 2026-12-18).
+  void _holdWindow(ChatTranscriptView old) {
+    if (_stickToBottom) return;
+    final int first =
+        old.firstOrdinal + math.max(0, old.messages.length - _shown);
+    final int end = widget.firstOrdinal + widget.messages.length;
+    final held = widget.messages.length;
+    _shown = math.max(math.min(_page, held), math.min(end - first, held));
+    final oldEnd = old.firstOrdinal + old.messages.length;
+    for (var i = math.max(0, oldEnd - widget.firstOrdinal); i < held; i++) {
+      if (widget.messages[i].role != 'tool') _unseen++;
     }
   }
 
@@ -329,7 +351,10 @@ class _ChatTranscriptViewState extends State<ChatTranscriptView>
     final pos = _scroll.position;
     _stickToBottom = pos.pixels >= pos.maxScrollExtent - 24;
     if (_awayFromLatest == _stickToBottom) {
-      setState(() => _awayFromLatest = !_stickToBottom);
+      setState(() {
+        _awayFromLatest = !_stickToBottom;
+        _unseen = 0;
+      });
     }
     if (pos.pixels - pos.minScrollExtent > 80) return;
     if (_shown < widget.messages.length) {
@@ -390,6 +415,7 @@ class _ChatTranscriptViewState extends State<ChatTranscriptView>
 
   void _toLatest() {
     _stickToBottom = true;
+    _unseen = 0;
     _jumpToBottom();
   }
 
@@ -660,6 +686,7 @@ class _ChatTranscriptViewState extends State<ChatTranscriptView>
 
     // The conversation sits on the terminal's tone (board N2), so switching a
     // pane between its two views changes what is drawn, not the room it is in.
+    final scheme = Theme.of(context).colorScheme;
     return ColoredBox(
       color: SurfaceTones.of(context).term,
       child: LayoutBuilder(
@@ -717,15 +744,24 @@ class _ChatTranscriptViewState extends State<ChatTranscriptView>
                           PositionedDirectional(
                             end: Insets.md,
                             bottom: Insets.md,
-                            child: FloatingActionButton.small(
-                              // Several transcripts can be mounted at once; a
-                              // shared hero tag would collide between them.
-                              heroTag: null,
-                              tooltip: 'Jump to latest',
-                              onPressed: _toLatest,
-                              child: const Icon(
-                                AppIcons.arrowDown,
-                                semanticLabel: 'Jump to latest',
+                            // How many messages came in below while away.
+                            child: Badge.count(
+                              count: _unseen,
+                              isLabelVisible: _unseen > 0,
+                              backgroundColor: scheme.primary,
+                              textColor: scheme.onPrimary,
+                              child: FloatingActionButton.small(
+                                // Several transcripts can be mounted at once;
+                                // a shared hero tag would collide between them.
+                                heroTag: null,
+                                tooltip: 'Jump to latest',
+                                onPressed: _toLatest,
+                                child: Icon(
+                                  AppIcons.arrowDown,
+                                  semanticLabel: _unseen == 0
+                                      ? 'Jump to latest'
+                                      : 'Jump to latest, $_unseen new',
+                                ),
                               ),
                             ),
                           ),

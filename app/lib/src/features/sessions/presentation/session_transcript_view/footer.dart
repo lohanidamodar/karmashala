@@ -12,6 +12,7 @@ mixin _TranscriptFooter on ConsumerState<SessionTranscriptView> {
   bool _takesKeysOnOpen();
   void _say(String message);
   void _showAsk();
+  void _followLatest();
   void _backToComposer(String text);
   List<String> _takeQueuedFiles();
 
@@ -103,6 +104,8 @@ mixin _TranscriptFooter on ConsumerState<SessionTranscriptView> {
       }
       text = '$kOperatorGrantedNote\n\n$afterOperator';
     }
+    // Sending takes a reader who had scrolled back to the newest message.
+    _followLatest();
     if (text != _keyedText) {
       _keyedText = text;
       _sendKey = newSessionInputId();

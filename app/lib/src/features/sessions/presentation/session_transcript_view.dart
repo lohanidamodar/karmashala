@@ -353,9 +353,13 @@ class _SessionTranscriptViewState extends ConsumerState<SessionTranscriptView>
   /// where its card hangs, then the card itself wholly in view.
   @override
   void _showAsk() {
-    _toLatest.value++;
+    _followLatest();
     ref.read(chatAskRevealsProvider.notifier).request(widget.sessionId);
   }
+
+  /// Takes the list to its newest message and has it follow from there.
+  @override
+  void _followLatest() => _toLatest.value++;
 
   void _onFilesDropped(List<String> paths) {
     // No composer while the transcript is still loading or failed to.
