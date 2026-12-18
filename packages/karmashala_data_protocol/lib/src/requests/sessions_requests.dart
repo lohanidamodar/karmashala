@@ -100,6 +100,67 @@ final class AgentsToolAccessSet extends DataRequest<DataAck> {
   DataAck resultFromJson(Object? json) => const DataAck();
 }
 
+/// A person's send to session [sessionId] mentioned each of [targets] with
+/// `@ask:`: its agent may message them with `session_send`, past tool access
+/// and without Operate Karmashala, and hears their answers back. Answers the
+/// note the agent is to read ahead of the message, naming each and how to
+/// reach it; told to every client as [MentionGrantsChanged]. A client sends
+/// it only for mentions its person picked, and only when [feature] is in
+/// `welcome.features`. Refused for a session the server does not know.
+final class SessionMentionGrant extends DataRequest<String> {
+  const SessionMentionGrant({required this.sessionId, required this.targets});
+
+  static const String name = 'sessions.mentions.grant';
+
+  /// In `welcome.features` when the server keeps `@ask:` grants.
+  static const String feature = 'sessions.mentions';
+
+  final String sessionId;
+  final List<String> targets;
+
+  @override
+  String get kind => name;
+
+  @override
+  Map<String, Object?> argumentsToJson() => {
+    'sessionId': sessionId,
+    'targets': targets,
+  };
+
+  @override
+  Object? resultToJson(String result) => {'note': result};
+
+  @override
+  String resultFromJson(Object? json) =>
+      _decode(kind, () => _object(json, kind)['note']! as String);
+}
+
+/// Takes back what an `@ask:` gave: session [sessionId]'s agent may no longer
+/// message [targetId] past tool access. Told as [MentionGrantsChanged].
+final class SessionMentionRevoke extends DataRequest<DataAck> {
+  const SessionMentionRevoke({required this.sessionId, required this.targetId});
+
+  static const String name = 'sessions.mentions.revoke';
+
+  final String sessionId;
+  final String targetId;
+
+  @override
+  String get kind => name;
+
+  @override
+  Map<String, Object?> argumentsToJson() => {
+    'sessionId': sessionId,
+    'targetId': targetId,
+  };
+
+  @override
+  Object? resultToJson(DataAck result) => null;
+
+  @override
+  DataAck resultFromJson(Object? json) => const DataAck();
+}
+
 /// Records a session under the client's id, linked to its repository as the
 /// primary checkout and to each of [repositories] beside it, in one
 /// transaction: a row no list can place is never left behind. Refused for a

@@ -30,6 +30,11 @@ abstract interface class ComposerMentions {
   /// The entries for [query], what follows the "@".
   Future<List<ComposerMentionOption>> options(String query);
 
+  /// The person put [insert], one of the options' own, in the box: from the
+  /// palette or the sheet. A mention that only means something when picked
+  /// (`@ask:`) is told here; typed or pasted, it never is.
+  void picked(String insert);
+
   /// [text] as the agent is sent it: each mention of a diff, terminal or
   /// session followed by what it names; files stay their paths.
   Future<String> expand(String text);

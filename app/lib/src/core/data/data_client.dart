@@ -564,6 +564,25 @@ class DataClient {
     if (!_toolAccessChanges.isClosed) _toolAccessChanges.add(policy);
   }
 
+  /// Every `@ask:` grant the server keeps, as last told. A new link starts
+  /// from none: the server greets it only when there are some.
+  List<MentionGrant> mentionGrants = const [];
+
+  final _mentionGrantChanges = StreamController<List<MentionGrant>>.broadcast(
+    sync: true,
+  );
+
+  /// The grants each time they change, here or on another client.
+  Stream<List<MentionGrant>> get mentionGrantChanges =>
+      _mentionGrantChanges.stream;
+
+  void _setMentionGrants(List<MentionGrant> grants) {
+    mentionGrants = List.unmodifiable(grants);
+    if (!_mentionGrantChanges.isClosed) {
+      _mentionGrantChanges.add(mentionGrants);
+    }
+  }
+
   /// The server's bot as last told; null until a link has followed it
   /// (`bot.subscribe`). Kept across a dropped link, for the panel to draw, and
   /// replaced whole when the next link follows.
@@ -1349,6 +1368,8 @@ class DataClient {
           _setTrustRegisteredProjects(enabled);
         case ToolAccessChanged(:final policy):
           _setToolAccess(McpToolAccessPolicy.fromJson(policy));
+        case MentionGrantsChanged(:final grants):
+          _setMentionGrants(grants);
         // Told only to a client that asked (`bot.subscribe`).
         case BotRowChanged(:final row):
           _applyBotRow(row);
@@ -1422,6 +1443,7 @@ class DataClient {
     if (toolAccess != McpToolAccessPolicy.defaults) {
       _setToolAccess(McpToolAccessPolicy.defaults);
     }
+    if (mentionGrants.isNotEmpty) _setMentionGrants(const []);
   }
 
   Future<void> _attach(DataEndpoint endpoint) async {
@@ -1603,6 +1625,7 @@ class DataClient {
     unawaited(_operateByDefaultChanges.close());
     unawaited(_trustRegisteredProjectsChanges.close());
     unawaited(_toolAccessChanges.close());
+    unawaited(_mentionGrantChanges.close());
     unawaited(_botChanges.close());
     unawaited(_storesChanges.close());
     unawaited(_storeChangeNotices.close());

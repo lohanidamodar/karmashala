@@ -5,6 +5,7 @@ import 'package:karmashala_terminal_runtime/screen_reading.dart';
 import 'package:riverpod/riverpod.dart';
 
 import '../../../app/shell/quick_open/repo_file_index.dart';
+import '../../../core/capabilities/capabilities.dart';
 import '../../files/data/files_client.dart';
 import '../../git/data/git_data.dart';
 import '../../overview/application/overview_reads.dart';
@@ -101,5 +102,8 @@ class _SessionMentionReads implements MentionReads {
 
 /// What "@" offers in session [String]'s composer, and how it is sent.
 final sessionMentionsProvider = Provider.family<SessionMentions, String>(
-  (ref, sessionId) => SessionMentions(_SessionMentionReads(ref, sessionId)),
+  (ref, sessionId) => SessionMentions(
+    _SessionMentionReads(ref, sessionId),
+    asks: () => ref.read(capabilitiesProvider).mentionAsks,
+  ),
 );

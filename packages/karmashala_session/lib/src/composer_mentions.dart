@@ -20,6 +20,10 @@ enum MentionKind {
   /// A sub-session's report.
   subagent,
 
+  /// Another session this one's agent may message and hear back from: the
+  /// person's word, granted at the server when their send carries it.
+  ask,
+
   /// A link, kept as the link.
   url;
 
@@ -60,6 +64,7 @@ const _prefixed = {
   'terminal': MentionKind.terminal,
   'session': MentionKind.session,
   'subagent': MentionKind.subagent,
+  'ask': MentionKind.ask,
 };
 
 /// The token that mentions [kind] with [argument], as the box shows it and
@@ -108,7 +113,9 @@ MentionToken? mentionAt(String text, int at) {
       !word.startsWith('diff:')) {
     return MentionToken(kind: MentionKind.diff, start: at, end: rest + 4);
   }
-  final head = RegExp(r'^(diff|terminal|session|subagent):').firstMatch(word);
+  final head = RegExp(
+    r'^(diff|terminal|session|subagent|ask):',
+  ).firstMatch(word);
   if (head != null) {
     final kind = _prefixed[head.group(1)]!;
     final value = _valueAt(text, rest + head.group(0)!.length);

@@ -39,7 +39,14 @@ class McpToolRelay {
     this.operatorGranted,
     this.checkpointOwner,
     this.toolAccess,
+    this.mentionGranted,
   }) : tools = tools ?? ServerTools();
+
+  /// Whether the person mentioned session [String] (the second) with `@ask:`
+  /// in a message they sent [String] (the caller): a `session_send` to it
+  /// then runs past the grant and tool access. Nothing else does.
+  final bool Function(String callerSessionId, String targetSessionId)?
+  mentionGranted;
 
   /// Whether the person let session [sessionId] operate Karmashala. Null
   /// grants every session — a relay with no store to ask.
@@ -91,7 +98,8 @@ class McpToolRelay {
           callerSessionId,
           checkpointOwner: checkpointOwner,
         ) &&
-        !granted(callerSessionId)) {
+        !granted(callerSessionId) &&
+        !_mentioned(tool, arguments, callerSessionId)) {
       final access = toolAccess;
       final refusal = access == null
           ? mcpOperatorRefusal(tool)
@@ -111,6 +119,16 @@ class McpToolRelay {
       if (held != null) return Future.error(McpToolRelayFailure(held));
     }
     return _run(tool, arguments, callerSessionId);
+  }
+
+  bool _mentioned(
+    String tool,
+    Map<String, dynamic> arguments,
+    String callerSessionId,
+  ) {
+    final target = mcpMentionTarget(tool, arguments, callerSessionId);
+    return target != null &&
+        (mentionGranted?.call(callerSessionId, target) ?? false);
   }
 
   /// Runs a call a person approved, as [callerSessionId], past both gates:

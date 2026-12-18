@@ -7,6 +7,7 @@ import 'package:karmashala_data_protocol/karmashala_data_protocol.dart'
         AgentsTrustRegisteredProjectsSet,
         BotOpen,
         ProjectFoldersCreate,
+        SessionMentionGrant,
         SessionsOperateByDefaultSet;
 import 'package:karmashala_remote/remote.dart'
     show AttachTier, Capability, CapabilitySet;
@@ -347,6 +348,10 @@ final class Capabilities {
   /// Settings and project pages can change agent tool access, where the
   /// server keeps it and a phone may start sessions.
   bool get toolAccess => serverOffers(AgentsToolAccessSet.feature) && mayStart;
+
+  /// The composer offers "@ask:", where the server keeps its grants and this
+  /// client may start sessions: the agent's message resumes one that ended.
+  bool get mentionAsks => serverOffers(SessionMentionGrant.feature) && mayStart;
 
   /// The server has a bot. An older one has none: the button is not drawn.
   bool get bot => serverOffers(BotOpen.feature);

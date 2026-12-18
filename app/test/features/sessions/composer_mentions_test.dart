@@ -10,6 +10,12 @@ import 'package:karmashala_ui/tokens.dart';
 class _FakeMentions implements ComposerMentions {
   final asked = <String>[];
 
+  /// What the person put in from the list or the sheet, in order.
+  final picks = <String>[];
+
+  @override
+  void picked(String insert) => picks.add(insert);
+
   static const _kinds = [
     ComposerMentionOption(
       kind: MentionKind.diff,
@@ -170,6 +176,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(controller.text, '@terminal:"Build server" ');
     expect(palette, findsNothing);
+    // The kind only opened its list; the entry is what was picked.
+    expect(mentions.picks, ['@terminal:"Build server"']);
 
     await type(tester, 'x @');
     expect(palette, findsOneWidget);
@@ -267,6 +275,18 @@ void main() {
     await tester.tap(row('@terminal:"Build server"'));
     await tester.pumpAndSettle();
     expect(controller.text, 'Check @terminal:"Build server" ');
+    expect(mentions.picks, ['@terminal:"Build server"']);
+  });
+
+  testWidgets('a mention typed or pasted whole is never told as picked', (
+    tester,
+  ) async {
+    final sent = await pump(tester);
+    await type(tester, 'Ask @terminal:"Build server" now');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(sent, hasLength(1));
+    expect(mentions.picks, isEmpty);
   });
 
   for (final (name, size, scale, touch) in [

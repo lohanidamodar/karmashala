@@ -14,6 +14,7 @@ import '../../agents/presentation/agent_logo.dart';
 import '../../agents/presentation/picker_face.dart';
 import '../../automations/presentation/session_origin_label.dart';
 import '../../sessions/application/acp_session_providers.dart';
+import '../../sessions/application/mention_grant_providers.dart';
 import '../../sessions/application/session_active_model_providers.dart';
 import '../../sessions/application/session_config_options_providers.dart';
 import '../../sessions/application/session_agent_providers.dart';
@@ -156,6 +157,7 @@ class SessionFactList extends ConsumerWidget {
             ),
           _AgentRow(sessionId: sessionId, card: card),
           if (native) _OperateRow(sessionId: sessionId),
+          if (native) MentionGrantRows(sessionId: sessionId),
           if (branch != null || repositories) ...[
             const FactListHeader('Code'),
             if (branch != null)
@@ -415,6 +417,55 @@ class _OperateRow extends ConsumerWidget {
           child: Switch(value: on, onChanged: set),
         ),
       ),
+    );
+  }
+}
+
+/// **What an `@ask:` let this session's agent message**: one row per session
+/// the person mentioned, each taken back by its ×. Nothing while there are
+/// none.
+class MentionGrantRows extends ConsumerWidget {
+  const MentionGrantRows({required this.sessionId, super.key});
+
+  final String sessionId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final grants = ref.watch(sessionMentionGrantsProvider(sessionId));
+    if (grants.isEmpty) return const SizedBox.shrink();
+    final sessions = ref.watch(sessionsDataProvider);
+    final muted = Theme.of(context).textTheme.labelSmall?.copyWith(
+      color: Theme.of(context).colorScheme.onSurfaceVariant,
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final grant in grants)
+          Tooltip(
+            message:
+                'You mentioned it with @ask:, so this agent may message it '
+                'and hear back, whatever tool access says.',
+            child: FactRow(
+              key: ValueKey('session-list:ask:${grant.targetId}'),
+              icon: AppIcons.chatCircleDots,
+              label:
+                  'May message '
+                  '${sessions.getById(grant.targetId)?.title ?? 'a session'}',
+              value: IconButton(
+                key: ValueKey('session-list:ask-revoke:${grant.targetId}'),
+                tooltip: 'Take back',
+                visualDensity: VisualDensity.compact,
+                iconSize: Chrome.iconSmall,
+                color: muted?.color,
+                onPressed: () => ref
+                    .read(mentionGrantActionsProvider)
+                    .revoke(sessionId, grant.targetId),
+                icon: const Icon(AppIcons.x),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

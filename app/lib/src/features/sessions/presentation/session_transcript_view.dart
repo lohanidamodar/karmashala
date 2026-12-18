@@ -56,6 +56,7 @@ import 'package:karmashala_terminal_core/geometry.dart' show isChatPane;
 import 'package:karmashala_terminal_runtime/system_terminals.dart';
 import '../application/acp_session_providers.dart';
 import '../application/session_commands_providers.dart';
+import '../application/mention_grant_providers.dart';
 import '../application/session_mention_reads.dart';
 import '../application/session_prompt_kinds_providers.dart';
 import '../application/session_actions.dart';

@@ -174,3 +174,34 @@ List<T> _list<T>(Object? json, T Function(Map<String, Object?>) read) =>
     json is List
     ? [for (final item in json) read(_map(item))]
     : throw const FormatException('expected a list');
+
+/// Where the server keeps every `@ask:` grant, as [MentionGrant]s' JSON:
+/// written only through `sessions.mentions.grant` and `.revoke`.
+const String kMentionGrantsKey = 'sessions.mention_grants.v1';
+
+/// A person's word, given by mentioning [targetId] with `@ask:` in a message
+/// they sent [callerId]: [callerId]'s agent may message [targetId] with
+/// `session_send`, and hears its answers back.
+final class MentionGrant {
+  const MentionGrant({
+    required this.callerId,
+    required this.targetId,
+    required this.grantedAt,
+  });
+
+  final String callerId;
+  final String targetId;
+  final DateTime grantedAt;
+
+  factory MentionGrant.fromJson(Map<String, Object?> json) => MentionGrant(
+    callerId: json['callerId']! as String,
+    targetId: json['targetId']! as String,
+    grantedAt: DateTime.parse(json['grantedAt']! as String).toUtc(),
+  );
+
+  Map<String, Object?> toJson() => {
+    'callerId': callerId,
+    'targetId': targetId,
+    'grantedAt': grantedAt.toUtc().toIso8601String(),
+  };
+}

@@ -194,6 +194,12 @@ class FakeDataServer {
   /// What a change to it is refused with, when a test wants that.
   String? toolAccessRefusal;
 
+  /// `@ask:` grants as `sessions.mentions.grant` made them.
+  List<MentionGrant> mentionGrants = const [];
+
+  /// What a grant is refused with, when a test wants that.
+  String? mentionGrantRefusal;
+
   /// The workspace domain's four tables, shaped like the server's DAOs so a
   /// test seeds them the way the server's store is written. A write here
   /// after a client connected reaches it as another client's change.
@@ -657,6 +663,8 @@ class FakeDataServer {
           trustRegisteredProjects = enabled;
         case ToolAccessChanged(:final policy):
           toolAccess = policy;
+        case MentionGrantsChanged(:final grants):
+          mentionGrants = [...grants];
         case BotRowChanged() || BotApprovalChanged() || BotAgentChanged():
           break;
         case StoresChanged() ||
@@ -938,6 +946,28 @@ class FakeDataServer {
         }
         toolAccess = policy;
         changes.add(ToolAccessChanged(policy));
+        return const DataAck();
+      }(),
+      SessionMentionGrant(:final sessionId, :final targets) => () {
+        if (mentionGrantRefusal case final words?) {
+          throw DataRefused.invalid(words);
+        }
+        final at = DateTime.now().toUtc();
+        mentionGrants = [
+          for (final g in mentionGrants)
+            if (g.callerId != sessionId || !targets.contains(g.targetId)) g,
+          for (final target in targets)
+            MentionGrant(callerId: sessionId, targetId: target, grantedAt: at),
+        ];
+        changes.add(MentionGrantsChanged(mentionGrants));
+        return '(Karmashala: mentioned ${targets.join(', ')})';
+      }(),
+      SessionMentionRevoke(:final sessionId, :final targetId) => () {
+        mentionGrants = [
+          for (final g in mentionGrants)
+            if (g.callerId != sessionId || g.targetId != targetId) g,
+        ];
+        changes.add(MentionGrantsChanged(mentionGrants));
         return const DataAck();
       }(),
       final CheckpointsRequest<Object?> r => checkpointRows._handle(r, changes),
@@ -1384,6 +1414,9 @@ class FakeDataServer {
       origin.tell(const [TrustRegisteredProjectsChanged(enabled: false)]);
     }
     if (toolAccess.isNotEmpty) origin.tell([ToolAccessChanged(toolAccess)]);
+    if (mentionGrants.isNotEmpty) {
+      origin.tell([MentionGrantsChanged(mentionGrants)]);
+    }
     return const DataAck();
   }
 

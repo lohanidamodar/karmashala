@@ -3,6 +3,7 @@ import 'package:karmashala_data_protocol/karmashala_data_protocol.dart'
         AgentsToolAccessSet,
         AgentsTrustRegisteredProjectsSet,
         BotOpen,
+        SessionMentionGrant,
         SessionsOperateByDefaultSet;
 
 /// What this server announces in `welcome.features`, the one place a client
@@ -145,6 +146,10 @@ const Set<String> kServerFeatures = <String>{
   // groups a session may use without Operate Karmashala, globally and per
   // project.
   AgentsToolAccessSet.feature,
+  // `sessions.mentions.grant`, `.revoke` and `mentionGrantsChanged`: a
+  // person's `@ask:` mention lets the session they sent it to message the
+  // session named, and hear its answers back (PROJECT.md §24).
+  SessionMentionGrant.feature,
   // `bot.*` and the `bot…Changed` changes: the server's one hidden
   // conversation, its agent, Clear conversation and its approvals. A session
   // it started reaches a client with no parent and `viaBot` (PROJECT.md §26).

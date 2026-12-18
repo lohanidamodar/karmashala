@@ -103,6 +103,7 @@ import '../sessions/launch/capacity/launch_slots.dart';
 import '../sessions/launch/capacity/slot_waits.dart';
 import '../sessions/launch/capacity/session_launch_gate.dart';
 import '../sessions/launch/conversation_presence.dart';
+import '../sessions/session_mention_grants.dart';
 import '../sessions/rewind/daemon_rewind_files.dart';
 import '../sessions/rewind/rewind_cuts.dart';
 import '../sessions/rewind/session_rewinds.dart';
@@ -938,10 +939,13 @@ Future<int> _serve(
     slotWaits: slotWaits,
   );
   final grantRepositories = RepositoryDao(database);
+  final mentionGrants = SessionMentionGrants(database);
   final mcpTools = McpToolRelay(
     operatorGranted: (sessionId) =>
         grantRows.getById(sessionId)?.operatorGranted ?? false,
     checkpointOwner: (id) => grantCheckpoints.getById(id)?.sessionId,
+    // A person's @ask: lets one session_send past the gate: read per call.
+    mentionGranted: mentionGrants.allows,
     toolAccess: McpToolAccessLookup(
       policy: () =>
           McpToolAccessPolicy.parse(database.readMetadata(kAgentToolAccessKey)),

@@ -103,6 +103,19 @@ mixin _TranscriptFooter on ConsumerState<SessionTranscriptView> {
       }
       text = '$kOperatorGrantedNote\n\n$afterOperator';
     }
+    // An @ask: the person picked is their word that this agent may message
+    // that session: granted at the server first, and the agent told how.
+    if (!widget.bot) {
+      text = await ref
+          .read(mentionGrantActionsProvider)
+          .prepare(
+            widget.sessionId,
+            text,
+            asked: ref
+                .read(sessionMentionsProvider(widget.sessionId))
+                .asked(text),
+          );
+    }
     if (text != _keyedText) {
       _keyedText = text;
       _sendKey = newSessionInputId();
