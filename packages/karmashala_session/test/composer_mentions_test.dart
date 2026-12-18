@@ -48,6 +48,14 @@ void main() {
       expect(findMentions('@"unclosed'), isEmpty);
     });
 
+    test('@ask names a session to talk to, and inlines nothing', () {
+      final found = findMentions('Check with @ask:"Build fixes" first.');
+      expect(found.single.kind, MentionKind.ask);
+      expect(found.single.argument, 'Build fixes');
+      expect(MentionKind.ask.inlines, isFalse);
+      expect(findMentions('@ask: alone'), isEmpty);
+    });
+
     test('a file named like a kind is a file', () {
       final found = findMentions('see @diff.md and (@diffs/x)');
       expect(
@@ -66,6 +74,7 @@ void main() {
         (MentionKind.diff, 'origin/main'),
         (MentionKind.terminal, 'Build server'),
         (MentionKind.session, 'Fix login'),
+        (MentionKind.ask, 'Fix login'),
         (MentionKind.url, 'https://x.dev/p'),
       ]) {
         final text = mentionText(kind, arg);

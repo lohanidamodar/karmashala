@@ -265,6 +265,14 @@ sealed class DataRequest<R> {
       AgentsToolAccessSet.name => AgentsToolAccessSet(
         policy: args.value('policy', (json) => json),
       ),
+      SessionMentionGrant.name => SessionMentionGrant(
+        sessionId: args.string('sessionId'),
+        targets: args.strings('targets'),
+      ),
+      SessionMentionRevoke.name => SessionMentionRevoke(
+        sessionId: args.string('sessionId'),
+        targetId: args.string('targetId'),
+      ),
       SessionCreate.name => SessionCreate(
         args.value('session', Session.fromJson),
         repositories: args.strings('repositories', orEmpty: true),

@@ -328,6 +328,20 @@ String? mcpToolAccessRefusal(
   return null;
 }
 
+/// The session an `@ask:` grant would have to cover for this call to run on
+/// it: the other session a `session_send` names. Null for any other tool, and
+/// for a send to the caller itself or to an id that cannot be read — a
+/// mention never lets anything else.
+String? mcpMentionTarget(
+  String tool,
+  Map<String, dynamic> arguments,
+  String callerSessionId,
+) {
+  if (tool != 'session_send') return null;
+  final target = _target(arguments, callerSessionId);
+  return target == null || target == callerSessionId ? null : target;
+}
+
 /// Whether this is a call a session may make on its own sub-sessions — its
 /// children and their descendants, as `session_archive` counts them —
 /// without the grant, unless the person switched it off: `session_end` on
@@ -390,14 +404,18 @@ String _groupOffRefusal(
     '$tool is in the tool group "${group.label}", which is off for this '
     'session${inProject ? "'s project" : ''}. NOTHING WAS DONE. Ask the person '
     'to turn "${group.label}" on in $kMcpToolAccessLocation'
-    '${inProject ? ' (or for this project, on its Details page)' : ''}, or '
-    '$_grantTail';
+    '${inProject ? ' (or for this project, on its Details page)' : ''}, '
+    '${tool == 'session_send' ? 'to mention the session with @ask: in a '
+              'message to you, which lets you message it alone, ' : ''}'
+    'or $_grantTail';
 
 String _scopeRefusal(String tool, String? target) =>
     '$tool may reach only sessions in this session\'s project, its parent and '
     'its children, and ${target ?? 'the sessionId given'} is '
-    'none of those. NOTHING WAS DONE. Ask the person to turn on "Any project" '
-    'under Message sessions in $kMcpToolAccessLocation, or $_grantTail';
+    'none of those. NOTHING WAS DONE. Ask the person to mention that session '
+    'with @ask: in a message to you, which lets you message it alone, to turn '
+    'on "Any project" under Message sessions in $kMcpToolAccessLocation, or '
+    '$_grantTail';
 
 const String _grantTail =
     'to turn on "Operate Karmashala" for this session (the session bar, or '

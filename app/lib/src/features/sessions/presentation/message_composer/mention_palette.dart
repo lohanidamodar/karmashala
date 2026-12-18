@@ -86,6 +86,7 @@ mixin _ComposerMentioning on State<MessageComposer> {
     final end = value.selection.isValid
         ? value.selection.baseOffset
         : value.text.length;
+    if (!option.continues) widget.mentions?.picked(option.insert);
     final insert = option.continues ? option.insert : '${option.insert} ';
     _input.value = TextEditingValue(
       text: value.text.replaceRange(start, end, insert),
@@ -147,7 +148,10 @@ mixin _ComposerMentioning on State<MessageComposer> {
       title: 'Mention',
       builder: (context) => _MentionSheet(source: source),
     );
-    if (picked != null && mounted) _insertMention(picked);
+    if (picked != null && mounted) {
+      source.picked(picked);
+      _insertMention(picked);
+    }
   }
 }
 
@@ -159,6 +163,7 @@ IconData _mentionIcon(MentionKind kind) => switch (kind) {
   MentionKind.session => AppIcons.chat,
   MentionKind.subagent => AppIcons.robot,
   MentionKind.url => AppIcons.linkSimple,
+  MentionKind.ask => AppIcons.chatCircleDots,
 };
 
 /// One entry of the palette or the sheet: the kind's glyph, the label, and

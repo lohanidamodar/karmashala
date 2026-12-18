@@ -47,11 +47,13 @@ class _FakeReads implements MentionReads {
   @override
   String? terminalTail(String id, int lines) => tails[id];
 
-  @override
-  List<MentionSession> sessions() => const [
+  List<MentionSession> sessionList = const [
     MentionSession(id: 's2', title: 'Fix login'),
     MentionSession(id: 's3', title: 'Release notes'),
   ];
+
+  @override
+  List<MentionSession> sessions() => sessionList;
 
   @override
   List<MentionSession> subagents() => const [
@@ -131,6 +133,60 @@ void main() {
       final options = await mentions.options('https://example.com/a');
       expect(options.single.kind, MentionKind.url);
       expect(options.single.insert, '@https://example.com/a');
+    });
+  });
+
+  group('@ask', () {
+    late bool asks;
+
+    setUp(() {
+      asks = true;
+      mentions = SessionMentions(reads, asks: () => asks);
+    });
+
+    test('offered only where the server keeps @ask: grants', () async {
+      expect(_inserts(await mentions.options('')), contains('@ask:'));
+      asks = false;
+      expect(_inserts(await mentions.options('')), isNot(contains('@ask:')));
+      expect(await mentions.options('ask:'), isEmpty);
+    });
+
+    test('lists every other session by title, one entry each, even when '
+        'two share a title', () async {
+      reads.sessionList = const [
+        MentionSession(id: 's2', title: 'Fix login'),
+        MentionSession(id: 's5abcdef', title: 'Docs'),
+        MentionSession(id: 's6ghijkl', title: 'Docs'),
+      ];
+      final options = await mentions.options('ask:');
+      expect(_inserts(options), [
+        '@ask:"Fix login"',
+        '@ask:"Docs #s5abcd"',
+        '@ask:"Docs #s6ghij"',
+      ]);
+      expect(_inserts(await mentions.options('ask:fix')), ['@ask:"Fix login"']);
+    });
+
+    test('only a mention picked here names a session to grant', () async {
+      await mentions.options('ask:');
+      mentions.picked('@ask:"Fix login"');
+      expect(
+        mentions.asked('Ask @ask:"Fix login" and @ask:"Release notes" too'),
+        ['s2'],
+      );
+      // Typed or pasted, never picked: nothing.
+      expect(mentions.asked('@ask:"Release notes"'), isEmpty);
+      // Picked, then taken out of the box: nothing.
+      expect(mentions.asked('no mention left'), isEmpty);
+    });
+
+    test('a picked mention is sent as written, nothing inlined', () async {
+      await mentions.options('ask:');
+      mentions.picked('@ask:"Fix login"');
+      expect(
+        await mentions.expand('Ask @ask:"Fix login" about it'),
+        'Ask @ask:"Fix login" about it',
+      );
     });
   });
 

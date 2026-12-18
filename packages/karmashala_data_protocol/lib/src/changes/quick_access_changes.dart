@@ -21,8 +21,27 @@ DataChange? _quickAccessChangeFromJson(
     final Map<Object?, Object?> policy => policy.cast<String, Object?>(),
     _ => const {},
   }),
+  'mentionGrantsChanged' => MentionGrantsChanged([
+    if (json['grants'] case final List<Object?> grants)
+      for (final grant in grants)
+        if (grant is Map) MentionGrant.fromJson(grant.cast<String, Object?>()),
+  ]),
   _ => null,
 };
+
+/// Every `@ask:` grant the server keeps, whole. A client that subscribes is
+/// told them only when there are some: silence means none.
+final class MentionGrantsChanged extends DataChange {
+  const MentionGrantsChanged(this.grants);
+
+  final List<MentionGrant> grants;
+
+  @override
+  Map<String, Object?> toJson() => {
+    'change': 'mentionGrantsChanged',
+    'grants': [for (final grant in grants) grant.toJson()],
+  };
+}
 
 /// The agent tool access settings, whole, as `McpToolAccessPolicy`'s JSON. A
 /// client that subscribes is told them only when something is set: silence

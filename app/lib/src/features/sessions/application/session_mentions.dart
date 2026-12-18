@@ -54,9 +54,22 @@ abstract interface class MentionReads {
 /// the message goes and put after it, fenced and capped at
 /// [kMentionContextCap] each.
 class SessionMentions implements ComposerMentions {
-  SessionMentions(this._reads);
+  SessionMentions(this._reads, {bool Function()? asks})
+    : _asks = asks ?? _never;
 
   final MentionReads _reads;
+
+  /// Whether "@ask:" is offered: the server keeps its grants and this
+  /// client may make one. Read per list, so a server switched under the box
+  /// is followed.
+  final bool Function() _asks;
+
+  static bool _never() => false;
+
+  /// "@ask:" entries offered, by what each inserts, and those the person
+  /// picked: only a picked one grants anything.
+  final _offered = <String, String>{};
+  final _picked = <String, String>{};
 
   /// How many lines of a terminal a mention carries.
   static const terminalLines = 200;
@@ -114,6 +127,16 @@ class SessionMentions implements ComposerMentions {
         continues: true,
       ),
     ),
+    (
+      name: 'ask',
+      option: ComposerMentionOption(
+        kind: MentionKind.ask,
+        label: '@ask:…',
+        detail: 'Let this agent message a session and hear back',
+        insert: '@ask:',
+        continues: true,
+      ),
+    ),
   ];
 
   @override
@@ -129,7 +152,7 @@ class SessionMentions implements ComposerMentions {
       ];
     }
     final scoped = RegExp(
-      r'^(diff|terminal|session|subagent):(.*)$',
+      r'^(diff|terminal|session|subagent|ask):(.*)$',
     ).firstMatch(query);
     if (scoped != null) {
       final rest = scoped.group(2)!.replaceAll('"', '');
@@ -141,6 +164,7 @@ class SessionMentions implements ComposerMentions {
         'session' => _named(MentionKind.session, rest, [
           for (final s in _reads.sessions()) (s.title, null),
         ]),
+        'ask' => _asks() ? _asking(rest) : const [],
         _ => _named(MentionKind.subagent, rest, [
           for (final s in _reads.subagents()) (s.title, null),
         ]),
@@ -148,11 +172,57 @@ class SessionMentions implements ComposerMentions {
     }
     final kinds = [
       for (final kind in _kinds)
-        if (query.isEmpty || kind.name.startsWith(query.toLowerCase()))
+        if ((query.isEmpty || kind.name.startsWith(query.toLowerCase())) &&
+            (kind.name != 'ask' || _asks()))
           kind.option,
     ];
     return [...kinds, ...await _paths(query)].take(shown).toList();
   }
+
+  /// Every other session, one entry each: a title two share gets the
+  /// start of its id, so each entry names one session.
+  List<ComposerMentionOption> _asking(String query) {
+    final sessions = _reads.sessions();
+    final counts = <String, int>{};
+    for (final s in sessions) {
+      counts[s.title] = (counts[s.title] ?? 0) + 1;
+    }
+    final options = <ComposerMentionOption>[];
+    for (final s in sessions) {
+      if (s.title.trim().isEmpty || !matchesSearch(query, s.title)) continue;
+      final shared = (counts[s.title] ?? 0) > 1;
+      final name = shared
+          ? '${s.title} #${s.id.substring(0, s.id.length < 6 ? s.id.length : 6)}'
+          : s.title;
+      final insert = mentionText(MentionKind.ask, name);
+      _offered[insert] = s.id;
+      options.add(
+        ComposerMentionOption(
+          kind: MentionKind.ask,
+          label: name,
+          detail: 'Message it and hear back',
+          insert: insert,
+        ),
+      );
+      if (options.length == shown) break;
+    }
+    return options;
+  }
+
+  @override
+  void picked(String insert) {
+    if (_offered[insert] case final id?) _picked[insert] = id;
+  }
+
+  /// The sessions [text] names with an "@ask:" the person picked here, in
+  /// order: what its send is to grant. A typed or pasted one names none.
+  List<String> asked(String text) => [
+    ...{
+      for (final token in findMentions(text))
+        if (token.kind == MentionKind.ask)
+          ?_picked[text.substring(token.start, token.end)],
+    },
+  ];
 
   List<ComposerMentionOption> _diffs(String base) => [
     const ComposerMentionOption(
@@ -292,7 +362,10 @@ class SessionMentions implements ComposerMentions {
               : 'the last answer of session $argument',
           body: answer ?? '(no answer yet)',
         );
-      case MentionKind.file || MentionKind.folder || MentionKind.url:
+      case MentionKind.file ||
+          MentionKind.folder ||
+          MentionKind.url ||
+          MentionKind.ask:
         return null;
     }
   }

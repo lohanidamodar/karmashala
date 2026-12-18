@@ -280,4 +280,78 @@ void main() {
       expect(tools.ran, isEmpty);
     });
   });
+
+  group('with an @ask: grant', () {
+    const projects = {'me': 'p1', 'far': 'p2', 'other': 'p3'};
+    late Set<(String, String)> mentioned;
+    late McpToolAccessPolicy policy;
+
+    setUp(() {
+      tools = _Recording([...names, 'session_end']);
+      mentioned = {};
+      // Message sessions off everywhere: only the mention may let it.
+      policy = McpToolAccessPolicy(
+        global: McpToolAccessOverrides.none.withGroup(
+          McpToolGroup.message,
+          false,
+        ),
+      );
+      relay = McpToolRelay(
+        tools: ServerTools([tools]),
+        operatorGranted: granted.contains,
+        mentionGranted: (caller, target) =>
+            mentioned.contains((caller, target)),
+        toolAccess: McpToolAccessLookup(
+          policy: () => policy,
+          projectOf: (id) => projects[id],
+          parentOf: (_) => null,
+        ),
+      );
+    });
+
+    test('an out-of-scope session_send with no mention stays refused, and '
+        'the refusal says how a person lets it', () async {
+      await expectLater(
+        relay.call('session_send', {'sessionId': 'far'}, 'me'),
+        throwsA(
+          isA<McpToolRelayFailure>().having(
+            (f) => f.message,
+            'message',
+            allOf(contains('NOTHING WAS DONE'), contains('@ask:')),
+          ),
+        ),
+      );
+      expect(tools.ran, isEmpty);
+    });
+
+    test('the mentioned session is reached, whatever tool access says, '
+        'without the grant', () async {
+      mentioned.add(('me', 'far'));
+      expect(
+        await relay.call('session_send', {
+          'sessionId': ' far ',
+          'text': 'hi',
+        }, 'me'),
+        'ran',
+      );
+    });
+
+    test('nothing else is granted: another session, another tool, or the '
+        'other way round', () async {
+      mentioned.add(('me', 'far'));
+      for (final (tool, args, caller) in [
+        ('session_send', {'sessionId': 'other'}, 'me'),
+        ('session_rename', {'sessionId': 'far'}, 'me'),
+        ('session_end', {'sessionId': 'far'}, 'me'),
+        ('session_send', {'sessionId': 'me'}, 'far'),
+      ]) {
+        await expectLater(
+          relay.call(tool, args, caller),
+          throwsA(isA<McpToolRelayFailure>()),
+          reason: '$tool $args from $caller',
+        );
+      }
+      expect(tools.ran, isEmpty);
+    });
+  });
 }

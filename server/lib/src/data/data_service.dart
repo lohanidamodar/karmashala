@@ -811,6 +811,8 @@ class DataService {
         final AgentsTrustRegisteredProjectsSet r =>
           _sessions.setTrustRegisteredProjects(r, changes),
         final AgentsToolAccessSet r => _sessions.setToolAccess(r, changes),
+        final SessionMentionGrant r => _sessions.grantMentions(r, changes),
+        final SessionMentionRevoke r => _sessions.revokeMention(r, changes),
         final SessionEdit r => _sessions.edit(r, changes),
         final SessionDelete r => _sessions.delete(r, changes),
         final SessionsDeleteMany r => _sessions.deleteMany(r, changes),
@@ -1389,6 +1391,7 @@ class DataSession implements FileWatchLink, TranscriptWatchLink {
       ..._service._sessions.operateByDefaultGreeting(),
       ..._service._sessions.trustRegisteredProjectsGreeting(),
       ..._service._sessions.toolAccessGreeting(),
+      ..._service._sessions.mentionGrantsGreeting(),
       for (final greeter in _service.greeters) ...greeter(),
     ];
     final viewed = _service.botView.changes(greeting, follower: _followsBot);
@@ -1492,6 +1495,9 @@ String? phoneRefusal(DataRequest<Object?> request, {CapabilitySet? grants}) {
     AgentsTrustRegisteredProjectsSet() => Capability.startSession,
     // Tool access lets agents start and message sessions without the grant.
     AgentsToolAccessSet() => Capability.startSession,
+    // An @ask: lets the agent message a session, which resumes one that has
+    // ended: no more than the phone may do itself.
+    SessionMentionGrant() => Capability.startSession,
     // The bot starts and ends sessions at a person's word, and a Yes runs
     // what it asked for.
     BotApprovalAnswer() => Capability.approve,

@@ -211,6 +211,28 @@ void main() {
       expect(decide('session_draft', {'sessionId': 7}), isNotNull);
     });
 
+    test('the refusal names the @ask: mention a person can give', () {
+      expect(decide('session_send', {'sessionId': 'far'}), contains('@ask:'));
+    });
+
+    test('an @ask: grant can only ever cover session_send to another '
+        'session', () {
+      expect(
+        mcpMentionTarget('session_send', {'sessionId': ' far '}, 'me'),
+        'far',
+      );
+      expect(mcpMentionTarget('session_send', const {}, 'me'), isNull);
+      expect(
+        mcpMentionTarget('session_send', {'sessionId': 'me'}, 'me'),
+        isNull,
+      );
+      expect(mcpMentionTarget('session_send', {'sessionId': 7}, 'me'), isNull);
+      expect(
+        mcpMentionTarget('session_rename', {'sessionId': 'far'}, 'me'),
+        isNull,
+      );
+    });
+
     test('Any project lets it reach another project', () {
       expect(
         decide('session_send', {

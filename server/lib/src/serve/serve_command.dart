@@ -116,6 +116,8 @@ import '../sessions/launch/capacity/launch_slots.dart';
 import '../sessions/launch/capacity/slot_waits.dart';
 import '../sessions/launch/capacity/session_launch_gate.dart';
 import '../sessions/launch/conversation_presence.dart';
+import '../sessions/mention_replies.dart';
+import '../sessions/session_mention_grants.dart';
 import '../sessions/rewind/daemon_rewind_files.dart';
 import '../sessions/rewind/rewind_cuts.dart';
 import '../sessions/rewind/session_rewinds.dart';
@@ -1066,10 +1068,13 @@ Future<int> _serve(
     slotWaits: slotWaits,
   );
   final grantRepositories = RepositoryDao(database);
+  final mentionGrants = SessionMentionGrants(database);
   final mcpTools = McpToolRelay(
     operatorGranted: (sessionId) =>
         grantRows.getById(sessionId)?.operatorGranted ?? false,
     checkpointOwner: (id) => grantCheckpoints.getById(id)?.sessionId,
+    // A person's @ask: lets one session_send past the gate: read per call.
+    mentionGranted: mentionGrants.allows,
     toolAccess: McpToolAccessLookup(
       policy: () =>
           McpToolAccessPolicy.parse(database.readMetadata(kAgentToolAccessKey)),
@@ -2216,6 +2221,28 @@ Future<int> _serve(
     modelOf: activeModels.modelWords,
   )..start();
   sessionQueue.restate = delegations.restate;
+  // A session_send a person's @ask: allowed: the target's answer is brought
+  // back to the asker when its turn ends, as a delegation's is.
+  final mentionReplies = MentionReplies(
+    allows: mentionGrants.allows,
+    nextTurnOf: (targetId, since) =>
+        childTurns.nextTurn(targetId, since: since),
+    answerOf: answerOf,
+    reachable: (id) {
+      final asker = SessionDao(database).getById(id);
+      return asker != null &&
+          !asker.isOver &&
+          !asker.isArchived &&
+          prompts.status.holds(id);
+    },
+    post: (callerId, text, {required from}) =>
+        sessionQueue.postDelegation(callerId, text, originId: from),
+    delegatedTo: (callerId, targetId) =>
+        SessionDelegationDao(database).byChild(targetId)?.parentSessionId ==
+        callerId,
+    titleOf: (id) => SessionDao(database).getById(id)?.title,
+    log: (message) => errSink.writeln('karmashala_host: $message'),
+  );
   sessionInput.interrupted = delegations.stopped;
   // A child started again after its process ended is followed again.
   final delegationStarts = server.lifecycle.events.listen((event) {
@@ -2511,7 +2538,10 @@ Future<int> _serve(
         queue: sessionQueue,
         typist: typist,
         answerOf: answerOf,
-        sentBy: delegations.sent,
+        sentBy: (callerId, sessionId, at) {
+          delegations.sent(callerId, sessionId, at);
+          mentionReplies.sent(callerId, sessionId, at);
+        },
         endedBy: delegations.endedBy,
         resumeWith: (sessionId, prompt, reveal) async {
           final started = await launches.resume(

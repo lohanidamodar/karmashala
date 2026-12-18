@@ -1560,6 +1560,27 @@ relays by cascade), and leaves the worktree, the branch and the agent's own
 transcript files. A bot's call to it is held for the person, as every
 destructive tool is.
 
+**`@ask:` is the person's word for one pair of sessions.** Picking a session
+with `@ask:` in a session's composer (Chat, and the terminal session's
+message box, which is the same composer) makes the send call
+`sessions.mentions.grant` first: the server keeps (caller, target) under
+`kMentionGrantsKey`, a reserved key, and answers a note the client puts ahead
+of the message, naming each target, its id and that `session_send` reaches
+it. The relay then lets `session_send` from that caller to that target past
+the grant and tool access (`mcpMentionTarget`, `McpToolRelay.mentionGranted`)
+— and nothing else: no other tool, no other session, not the other way
+round. Only a mention picked from the list or the sheet counts
+(`ComposerMentions.picked`); one typed, pasted or restored from a draft is
+plain text, and an agent has no request that makes a grant. A grant counts
+while both sessions exist and neither is archived; Session details list it
+under Operate Karmashala, and its × (`sessions.mentions.revoke`) takes it
+back. A `session_send` it allowed, not waited on, is followed
+(`MentionReplies`): when the target's next turn settles, what it said goes
+into the asker's queue as a message, unless the target is the asker's own
+delegation, which reports already. A follow is not kept across a server
+restart. A client offers `@ask:` only where `welcome.features` has
+`sessions.mentions` and it may start sessions (the target may be resumed).
+
 **It is not a sandbox, and copy must not imply one.** Without the grant an agent
 still has devices, the browser, builds, terminals and its shell. A tool that
 turns out to drive another session joins the gate.

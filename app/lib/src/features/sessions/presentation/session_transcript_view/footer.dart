@@ -116,7 +116,16 @@ mixin _TranscriptFooter on ConsumerState<SessionTranscriptView> {
       }
       text = '$kOperatorGrantedNote\n\n$afterOperator';
     }
+    // An @ask: the person picked is their word that this agent may message
+    // that session: granted at the server first, and the agent told how.
+    // Read off their own words, before a quoted reply joins them.
+    final asked = widget.bot
+        ? const <String>[]
+        : ref.read(sessionMentionsProvider(widget.sessionId)).asked(text);
     if (reply != null) text = reply.render(text);
+    text = await ref
+        .read(mentionGrantActionsProvider)
+        .prepare(widget.sessionId, text, asked: asked);
     // Sending takes a reader who had scrolled back to the newest message.
     _followLatest();
     if (text != _keyedText) {

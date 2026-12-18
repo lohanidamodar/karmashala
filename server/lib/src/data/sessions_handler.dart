@@ -13,6 +13,8 @@ import 'package:karmashala_git/repositories.dart';
 import 'package:karmashala_session/transcript.dart';
 import 'package:agent_cli/read.dart';
 
+import '../sessions/session_mention_grants.dart';
+
 /// The sessions domain at the server — the rows, the checkouts each spans,
 /// their records (events, decisions, recaps, relays, follow-ups) and the
 /// imported CLI history: validates, applies the shared rules
@@ -38,7 +40,8 @@ class SessionsHandler {
        _followUps = FollowUpDao(_db),
        _imported = ImportedSessionDao(_db),
        _repositories = RepositoryDao(_db),
-       _projects = ProjectDao(_db);
+       _projects = ProjectDao(_db),
+       _mentions = SessionMentionGrants(_db, now: _now);
 
   static bool _never(String _) => false;
 
@@ -58,6 +61,7 @@ class SessionsHandler {
   final ImportedSessionDao _imported;
   final RepositoryDao _repositories;
   final ProjectDao _projects;
+  final SessionMentionGrants _mentions;
 
   /// Whether this server runs [sessionId] now, so records its lifecycle.
   bool runsSession(String sessionId) => _runs(sessionId);
@@ -123,6 +127,30 @@ class SessionsHandler {
       _db.readMetadata(kAgentToolAccessKey),
     ).toJson();
     return policy.isEmpty ? const [] : [ToolAccessChanged(policy)];
+  }
+
+  /// A person's `@ask:` mentions, granted as their send goes; answers the
+  /// note its agent reads ahead of the message.
+  String grantMentions(SessionMentionGrant request, List<DataChange> changes) {
+    final note = _mentions.grant(request.sessionId, request.targets);
+    changes.add(MentionGrantsChanged(_mentions.all()));
+    return note;
+  }
+
+  DataAck revokeMention(
+    SessionMentionRevoke request,
+    List<DataChange> changes,
+  ) {
+    if (_mentions.revoke(request.sessionId, request.targetId)) {
+      changes.add(MentionGrantsChanged(_mentions.all()));
+    }
+    return const DataAck();
+  }
+
+  /// What a subscribing client is told: nothing while there are none.
+  List<DataChange> mentionGrantsGreeting() {
+    final grants = _mentions.all();
+    return grants.isEmpty ? const [] : [MentionGrantsChanged(grants)];
   }
 
   Session create(SessionCreate request, List<DataChange> changes) {
