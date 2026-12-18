@@ -51,6 +51,7 @@ String botApprovalSummary(
 
   final sentence = switch (tool) {
     'session_end' => 'End ${session()}',
+    'session_delete' => 'Delete ${session()} for good',
     'delegation_detach' => 'Detach ${session()} from the bot',
     'session_fork_from_checkpoint' => 'Fork ${session()} from a checkpoint',
     'session_rewind' => switch (text('turnIndex')) {

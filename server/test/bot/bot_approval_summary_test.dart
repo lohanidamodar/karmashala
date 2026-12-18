@@ -60,6 +60,10 @@ void main() {
   test('what it cannot look up it says by id, in words', () {
     expect(say('session_end', {'sessionId': 'gone'}), 'End session gone');
     expect(
+      say('session_delete', {'sessionId': 'gone'}),
+      'Delete session gone for good',
+    );
+    expect(
       say('terminal_close', {'tabId': 'gone', 'kill': true}),
       'Force close the terminal gone',
     );

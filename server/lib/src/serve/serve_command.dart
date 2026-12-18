@@ -104,6 +104,7 @@ import '../automations/github/daemon_github.dart'
     show kGithubPollVariable, kGithubSweepEvery;
 import '../automations/hosted_agent_launcher.dart';
 import '../automations/server_usage_limits.dart' show usageLimitQueueHold;
+import '../mcp/tools/checkout_sessions.dart';
 import '../mcp/tools/continuation_tool_set.dart';
 import '../mcp/tools/session_archive_tool_set.dart';
 import '../mcp/tools/recording_tool_set.dart';
@@ -1077,6 +1078,7 @@ Future<int> _serve(
         null => null,
       },
       parentOf: (sessionId) => grantRows.getById(sessionId)?.parentSessionId,
+      sessionsIn: (repositoryId) => sessionsRecordedIn(database, repositoryId),
     ),
     tools: ServerTools([
       const InstructionsToolSet(),
@@ -2529,7 +2531,12 @@ Future<int> _serve(
         },
       ),
     )
-    ..add(SessionArchiveToolSet(tools))
+    ..add(
+      SessionArchiveToolSet(
+        tools,
+        liveness: liveness.or((id) => slotWaits.of(id) != null),
+      ),
+    )
     // An agent's `open_new_session` and `subagent_run`, through the one
     // launch path.
     ..add(
