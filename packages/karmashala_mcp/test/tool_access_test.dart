@@ -311,18 +311,55 @@ void main() {
       expect(decide('session_end', {'sessionId': 'grandkid'}), isNull);
     });
 
-    test('its own sub-sessions stay its own with the group turned off', () {
-      final off = McpToolAccessPolicy(
-        global: McpToolAccessOverrides.none
-            .withGroup(McpToolGroup.configure, false)
-            .withTool('session_end', false)
-            .withTool('worktree_remove', false),
+    test('an explicit off beats its own sub-session, at every level', () {
+      const none = McpToolAccessOverrides.none;
+      final offs = <String, McpToolAccessPolicy>{
+        'global group': McpToolAccessPolicy(
+          global: none
+              .withGroup(McpToolGroup.configure, false)
+              .withGroup(McpToolGroup.pipelines, false),
+        ),
+        'global tool': McpToolAccessPolicy(
+          global: none
+              .withTool('session_end', false)
+              .withTool('worktree_remove', false),
+        ),
+        'project group': McpToolAccessPolicy(
+          projects: {
+            'p1': none
+                .withGroup(McpToolGroup.configure, false)
+                .withGroup(McpToolGroup.pipelines, false),
+          },
+        ),
+        'project tool': McpToolAccessPolicy(
+          projects: {
+            'p1': none
+                .withTool('session_end', false)
+                .withTool('worktree_remove', false),
+          },
+        ),
+      };
+      for (final MapEntry(key: level, value: off) in offs.entries) {
+        expect(
+          decide('session_end', {'sessionId': 'kid'}, policy: off),
+          allOf(contains('session_end'), contains('which is off')),
+          reason: level,
+        );
+        expect(
+          decide('worktree_remove', {'repositoryId': 'kidTree'}, policy: off),
+          allOf(contains('worktree_remove'), contains('which is off')),
+          reason: level,
+        );
+      }
+    });
+
+    test('an explicit on, or a project override on, still lets it', () {
+      const none = McpToolAccessOverrides.none;
+      final on = McpToolAccessPolicy(
+        global: none.withGroup(McpToolGroup.configure, false),
+        projects: {'p1': none.withTool('session_end', true)},
       );
-      expect(decide('session_end', {'sessionId': 'kid'}, policy: off), isNull);
-      expect(
-        decide('worktree_remove', {'repositoryId': 'kidTree'}, policy: off),
-        isNull,
-      );
+      expect(decide('session_end', {'sessionId': 'kid'}, policy: on), isNull);
     });
 
     test('ending any session that is not its sub-session stays refused', () {

@@ -1519,12 +1519,14 @@ one JSON value under `agents.tool_access.v1`, changed only by
 **A session's own sub-sessions are its own** (owner, 2026-12-18): its children
 and their descendants, counted as `session_archive` counts them — a child's
 children are work the caller set going, and once a child has ended nothing
-else would tidy them. Before any group is read, `mcpToolAccessRefusal` lets
-`session_end` on one, and `worktree_remove` on a worktree every recorded
+else would tidy them. In place of the group's default, `mcpToolAccessRefusal`
+lets `session_end` on one, and `worktree_remove` on a worktree every recorded
 session of which (`sessionsRecordedIn`: on it, made or working in its
 directory, or attached) is one; a worktree nobody recorded, or one shared with
-any other session, is gated as before. The tool still refuses a worktree with
-a live session in it, or one that is dirty, unmerged or unpushed.
+any other session, is gated as before. An off the person set for the tool or
+its group, globally or for the project, still wins and refuses (owner,
+2026-12-18). The tool still refuses a worktree with a live session in it, or
+one that is dirty, unmerged or unpushed.
 `session_archive`, `session_unarchive` and `session_delete` sit outside the
 gate and take only the caller's descendants themselves. `session_delete` has
 no undo: it takes only an ended sub-session that has no sub-sessions of its

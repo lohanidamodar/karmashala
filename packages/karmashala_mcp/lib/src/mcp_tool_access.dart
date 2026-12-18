@@ -214,12 +214,19 @@ class McpToolAccessPolicy {
   bool toolOn(String tool, {String? projectId}) {
     final group = kMcpToolGroups[tool];
     if (group == null) return false;
+    return toolSet(tool, projectId: projectId) ?? group.defaultOn;
+  }
+
+  /// What the person set for [tool] in [projectId], by [toolOn]'s precedence;
+  /// null when nothing is set and the group's default decides.
+  bool? toolSet(String tool, {String? projectId}) {
+    final group = kMcpToolGroups[tool];
+    if (group == null) return null;
     final here = project(projectId);
     return here.tool(tool) ??
         here.group(group) ??
         global.tool(tool) ??
-        global.group(group) ??
-        group.defaultOn;
+        global.group(group);
   }
 
   /// [group]'s switch for [projectId], tool overrides aside; with no project
@@ -291,18 +298,20 @@ String? mcpToolAccessRefusal(
   required String? Function(String sessionId) parentOf,
   Iterable<String>? Function(String repositoryId)? sessionsIn,
 }) {
-  if (_onOwnSubSessions(
-    tool,
-    arguments,
-    callerSessionId,
-    parentOf,
-    sessionsIn,
-  )) {
-    return null;
-  }
   final group = kMcpToolGroups[tool];
   if (group == null) return mcpOperatorRefusal(tool);
   final projectId = projectOf(callerSessionId);
+  // Stands in for the group's default only: an off the person set still wins.
+  if (policy.toolSet(tool, projectId: projectId) != false &&
+      _onOwnSubSessions(
+        tool,
+        arguments,
+        callerSessionId,
+        parentOf,
+        sessionsIn,
+      )) {
+    return null;
+  }
   if (!policy.toolOn(tool, projectId: projectId)) {
     return _groupOffRefusal(tool, group, inProject: projectId != null);
   }
@@ -321,9 +330,9 @@ String? mcpToolAccessRefusal(
 
 /// Whether this is a call a session may make on its own sub-sessions — its
 /// children and their descendants, as `session_archive` counts them —
-/// whatever the grant and the groups say: `session_end` on one, and
-/// `worktree_remove` on a worktree only they ran in. The tools still refuse a
-/// live session, and a worktree that is dirty, unmerged or unpushed.
+/// without the grant, unless the person switched it off: `session_end` on
+/// one, and `worktree_remove` on a worktree only they ran in. The tools still
+/// refuse a live session, and a worktree that is dirty, unmerged or unpushed.
 bool _onOwnSubSessions(
   String tool,
   Map<String, dynamic> arguments,

@@ -116,9 +116,10 @@ refused call does nothing, and its error names the tool, its group and the
 two ways in: the group turned on in Settings → Permissions → Tool access (or
 for the project), or Operate Karmashala for this session. Only the person can
 do either. Your own session stays yours to act on, and so do your own sub-sessions
-— your children and their descendants: `session_end`, `session_archive`,
-`session_unarchive` and `session_delete` on one, and `worktree_remove` on a
-worktree only they ran in, need neither. This is not a sandbox: devices, the
+— your children and their descendants: `session_archive`, `session_unarchive`
+and `session_delete` take them whatever is set, and `session_end` on one, or
+`worktree_remove` on a worktree only they ran in, needs neither unless the
+person switched that tool or its group off. This is not a sandbox: devices, the
 browser, builds, terminals and your shell do not depend on it, and they can
 have effects outside Karmashala.
 
