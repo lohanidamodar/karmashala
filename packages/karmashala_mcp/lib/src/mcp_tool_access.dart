@@ -280,7 +280,8 @@ class McpToolAccessPolicy {
 
 /// Why [tool], which [mcpToolNeedsOperatorGrant] says needs the grant, may not
 /// run for [callerSessionId] without it, or null when [policy] lets it.
-/// [projectOf] and [parentOf] answer for any session id, null when unknown.
+/// [projectOf] and [parentOf] answer for any session id, null when unknown;
+/// [sessionsIn] names the sessions recorded in a checkout, null when unknown.
 String? mcpToolAccessRefusal(
   String tool,
   Map<String, dynamic> arguments,
@@ -288,7 +289,17 @@ String? mcpToolAccessRefusal(
   required McpToolAccessPolicy policy,
   required String? Function(String sessionId) projectOf,
   required String? Function(String sessionId) parentOf,
+  Iterable<String>? Function(String repositoryId)? sessionsIn,
 }) {
+  if (_onOwnSubSessions(
+    tool,
+    arguments,
+    callerSessionId,
+    parentOf,
+    sessionsIn,
+  )) {
+    return null;
+  }
   final group = kMcpToolGroups[tool];
   if (group == null) return mcpOperatorRefusal(tool);
   final projectId = projectOf(callerSessionId);
@@ -306,6 +317,50 @@ String? mcpToolAccessRefusal(
     if (!near) return _scopeRefusal(tool, target);
   }
   return null;
+}
+
+/// Whether this is a call a session may make on its own sub-sessions — its
+/// children and their descendants, as `session_archive` counts them —
+/// whatever the grant and the groups say: `session_end` on one, and
+/// `worktree_remove` on a worktree only they ran in. The tools still refuse a
+/// live session, and a worktree that is dirty, unmerged or unpushed.
+bool _onOwnSubSessions(
+  String tool,
+  Map<String, dynamic> arguments,
+  String caller,
+  String? Function(String sessionId) parentOf,
+  Iterable<String>? Function(String repositoryId)? sessionsIn,
+) {
+  bool mine(String id) => _descendsFrom(id, caller, parentOf);
+  switch (tool) {
+    case 'session_end':
+      final target = _target(arguments, caller);
+      return target != null && mine(target);
+    case 'worktree_remove':
+      final id = arguments['repositoryId'];
+      if (id is! String || id.trim().isEmpty || sessionsIn == null) {
+        return false;
+      }
+      final ran = sessionsIn(id.trim())?.toList();
+      return ran != null && ran.isNotEmpty && ran.every(mine);
+  }
+  return false;
+}
+
+/// Whether [sessionId] is a child of [ancestor] or of one of its descendants.
+/// A session is never its own descendant, and a loop in the parents ends.
+bool _descendsFrom(
+  String sessionId,
+  String ancestor,
+  String? Function(String sessionId) parentOf,
+) {
+  final seen = <String>{sessionId};
+  var parent = parentOf(sessionId);
+  while (parent != null && seen.add(parent)) {
+    if (parent == ancestor) return true;
+    parent = parentOf(parent);
+  }
+  return false;
 }
 
 /// The session a message tool is aimed at: blank or absent is the caller;

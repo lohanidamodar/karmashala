@@ -274,4 +274,106 @@ void main() {
       expect(decide('made_up', const {}), mcpOperatorRefusal('made_up'));
     });
   });
+
+  group('own sub-sessions', () {
+    // kid is me's child, grandkid kid's child; sib, mum and far are not mine.
+    const parents = {
+      'me': 'mum',
+      'kid': 'me',
+      'grandkid': 'kid',
+      'loopA': 'loopB',
+      'loopB': 'loopA',
+    };
+    const worktrees = {
+      'kidTree': ['kid'],
+      'familyTree': ['kid', 'grandkid'],
+      'sharedTree': ['kid', 'sib'],
+      'myTree': ['me', 'kid'],
+      'emptyTree': <String>[],
+    };
+
+    String? decide(
+      String tool,
+      Map<String, dynamic> args, {
+      McpToolAccessPolicy policy = McpToolAccessPolicy.defaults,
+    }) => mcpToolAccessRefusal(
+      tool,
+      args,
+      'me',
+      policy: policy,
+      projectOf: (_) => 'p1',
+      parentOf: (id) => parents[id],
+      sessionsIn: (id) => worktrees[id],
+    );
+
+    test('ending its own child or grandchild needs no group', () {
+      expect(decide('session_end', {'sessionId': 'kid'}), isNull);
+      expect(decide('session_end', {'sessionId': 'grandkid'}), isNull);
+    });
+
+    test('its own sub-sessions stay its own with the group turned off', () {
+      final off = McpToolAccessPolicy(
+        global: McpToolAccessOverrides.none
+            .withGroup(McpToolGroup.configure, false)
+            .withTool('session_end', false)
+            .withTool('worktree_remove', false),
+      );
+      expect(decide('session_end', {'sessionId': 'kid'}, policy: off), isNull);
+      expect(
+        decide('worktree_remove', {'repositoryId': 'kidTree'}, policy: off),
+        isNull,
+      );
+    });
+
+    test('ending any session that is not its sub-session stays refused', () {
+      for (final target in const ['sib', 'mum', 'far', 'loopA']) {
+        expect(
+          decide('session_end', {'sessionId': target}),
+          contains('"Change other sessions"'),
+          reason: target,
+        );
+      }
+      expect(decide('session_end', const {}), isNotNull);
+      expect(decide('session_end', {'sessionId': 'me'}), isNotNull);
+      expect(decide('session_end', {'sessionId': 7}), isNotNull);
+    });
+
+    test('removing a worktree only its sub-sessions ran in needs no group', () {
+      expect(decide('worktree_remove', {'repositoryId': 'kidTree'}), isNull);
+      expect(decide('worktree_remove', {'repositoryId': 'familyTree'}), isNull);
+    });
+
+    test('removing any other worktree stays refused', () {
+      for (final tree in const [
+        'sharedTree',
+        'myTree',
+        'emptyTree',
+        'unknownTree',
+      ]) {
+        expect(
+          decide('worktree_remove', {'repositoryId': tree}),
+          contains('"Pipelines and worktrees"'),
+          reason: tree,
+        );
+      }
+      expect(decide('worktree_remove', const {}), isNotNull);
+      expect(
+        mcpToolAccessRefusal(
+          'worktree_remove',
+          {'repositoryId': 'kidTree'},
+          'me',
+          policy: McpToolAccessPolicy.defaults,
+          projectOf: (_) => 'p1',
+          parentOf: (id) => parents[id],
+        ),
+        isNotNull,
+        reason: 'with nothing to say who ran in it, it is not known to be mine',
+      );
+    });
+
+    test('other gated tools get no exemption for a child', () {
+      expect(decide('session_rewind', {'sessionId': 'kid'}), isNotNull);
+      expect(decide('session_answer', {'sessionId': 'kid'}), isNotNull);
+    });
+  });
 }

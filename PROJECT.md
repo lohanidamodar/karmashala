@@ -1516,6 +1516,23 @@ caller's project, parent and children unless "Any project" is on. The policy is
 one JSON value under `agents.tool_access.v1`, changed only by
 `agents.toolAccess.set` and read by the relay on every call.
 
+**A session's own sub-sessions are its own** (owner, 2026-12-18): its children
+and their descendants, counted as `session_archive` counts them — a child's
+children are work the caller set going, and once a child has ended nothing
+else would tidy them. Before any group is read, `mcpToolAccessRefusal` lets
+`session_end` on one, and `worktree_remove` on a worktree every recorded
+session of which (`sessionsRecordedIn`: on it, made or working in its
+directory, or attached) is one; a worktree nobody recorded, or one shared with
+any other session, is gated as before. The tool still refuses a worktree with
+a live session in it, or one that is dirty, unmerged or unpushed.
+`session_archive`, `session_unarchive` and `session_delete` sit outside the
+gate and take only the caller's descendants themselves. `session_delete` has
+no undo: it takes only an ended sub-session that has no sub-sessions of its
+own, deletes the row as the app's delete does (its events, links, recap and
+relays by cascade), and leaves the worktree, the branch and the agent's own
+transcript files. A bot's call to it is held for the person, as every
+destructive tool is.
+
 **It is not a sandbox, and copy must not imply one.** Without the grant an agent
 still has devices, the browser, builds, terminals and its shell. A tool that
 turns out to drive another session joins the gate.

@@ -4,16 +4,22 @@ import 'package:karmashala_session_engine/store.dart' show SessionDao;
 
 import 'server_tool_context.dart';
 import 'server_tool_set.dart';
+import 'session_liveness.dart';
 
 /// `session_archive` and `session_unarchive`: an agent hides the sessions it
 /// spawned once their work is done — only its own descendants, only once
 /// they have ended. Archiving hides; the transcript and worktree stay.
+/// `session_delete` removes such a session for good.
 class SessionArchiveToolSet extends ServerToolSet {
-  SessionArchiveToolSet(this._context)
-    : _sessions = SessionDao(_context.database);
+  SessionArchiveToolSet(
+    this._context, {
+    SessionLiveness liveness = SessionLiveness.rowsOnly,
+  }) : _sessions = SessionDao(_context.database),
+       _liveness = liveness;
 
   final ServerToolContext _context;
   final SessionDao _sessions;
+  final SessionLiveness _liveness;
 
   @override
   List<Map<String, Object?>> get schemas => sessionArchiveToolSchemas;
@@ -30,14 +36,17 @@ class SessionArchiveToolSet extends ServerToolSet {
     'session_unarchive' => runTool(
       () => _act(arguments, callerSessionId, archive: false),
     ),
+    'session_delete' => runTool(() => _delete(arguments, callerSessionId)),
     _ => null,
   };
 
-  Object? _act(
+  /// The sub-session [arguments] name, refused unless it is the caller's own
+  /// descendant; [act] is the verb a refusal says.
+  Session _ownSubSession(
     Map<String, dynamic> arguments,
-    String? caller, {
-    required bool archive,
-  }) {
+    String? caller,
+    String act,
+  ) {
     final named = (arguments['sessionId'] as String?)?.trim() ?? '';
     if (named.isEmpty) {
       throw ArgumentError(
@@ -46,7 +55,7 @@ class SessionArchiveToolSet extends ServerToolSet {
     }
     if (caller == null || caller.isEmpty) {
       throw StateError(
-        'Only a session can archive the sessions it started, and this caller '
+        'Only a session can $act the sessions it started, and this caller '
         'is not running inside one. Nothing was done.',
       );
     }
@@ -56,10 +65,49 @@ class SessionArchiveToolSet extends ServerToolSet {
     if (!_descendsFrom(target, caller)) {
       throw StateError(
         '"${target.title}" ($named) is not one you started — neither your '
-        'child nor one of its descendants — so it is not yours to '
-        '${archive ? 'archive' : 'unarchive'}. Nothing was done.',
+        'child nor one of its descendants — so it is not yours to $act. '
+        'Nothing was done.',
       );
     }
+    return target;
+  }
+
+  /// Deletes the row as the app's delete does: by the schema's cascades its
+  /// events, links, recap and relays go with it. The agent's own transcript
+  /// files are left, as the app leaves them unless the person asks.
+  Object? _delete(Map<String, dynamic> arguments, String? caller) {
+    final target = _ownSubSession(arguments, caller, 'delete');
+    final named = target.id;
+    if (!target.status.isEnded || _liveness.isLive(target)) {
+      throw StateError(
+        '"${target.title}" ($named) has not ended, and only a session that '
+        'has can be deleted. End it first (session_end), then ask again. '
+        'Nothing was done.',
+      );
+    }
+    final children = _sessions.childrenOf(named);
+    if (children.isNotEmpty) {
+      throw StateError(
+        '"${target.title}" ($named) has sub-sessions of its own: '
+        '${children.map((s) => '"${s.title}" (${s.id})').join(', ')}. Delete '
+        'them first, so none is left without a parent. Nothing was done.',
+      );
+    }
+    _context.write(SessionDelete(named));
+    return <String, Object?>{'sessionId': named, 'deleted': true};
+  }
+
+  Object? _act(
+    Map<String, dynamic> arguments,
+    String? caller, {
+    required bool archive,
+  }) {
+    final target = _ownSubSession(
+      arguments,
+      caller,
+      archive ? 'archive' : 'unarchive',
+    );
+    final named = target.id;
     final answer = _context.write(
       archive ? SessionsArchive([named]) : SessionsUnarchive([named]),
     );
@@ -162,6 +210,36 @@ const List<Map<String, Object?>> sessionArchiveToolSchemas = [
         },
       },
       'required': ['sessionId', 'unarchived'],
+    },
+  },
+  {
+    'name': 'session_delete',
+    'description':
+        'Permanently delete a session you started — your child or one of its '
+        'descendants — once it has ended: its row, transcript events, links '
+        'and recap leave Karmashala for good. There is no undo; to only hide '
+        'it, use session_archive. Its worktree and branch stay (worktree_remove '
+        'takes a worktree away), and so do the agent\'s own transcript files. '
+        'Refused for a session that is not yours, one that has not ended (end '
+        'it first with session_end), and one with sub-sessions of its own '
+        '(delete those first).',
+    'inputSchema': {
+      'type': 'object',
+      'properties': {
+        'sessionId': {
+          'type': 'string',
+          'description': 'The sub-session to delete. Never defaults to you.',
+        },
+      },
+      'required': ['sessionId'],
+    },
+    'outputSchema': {
+      'type': 'object',
+      'properties': {
+        'sessionId': {'type': 'string'},
+        'deleted': {'type': 'boolean'},
+      },
+      'required': ['sessionId', 'deleted'],
     },
   },
 ];

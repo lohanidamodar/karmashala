@@ -278,6 +278,11 @@ kMcpToolAnnotations = <String, McpToolAnnotations>{
     idempotent: true,
     movesAttention: false,
   ),
+  // No undo: the row and its events go. A second call finds nothing.
+  'session_delete': McpToolAnnotations(
+    destructive: true,
+    movesAttention: false,
+  ),
   // Both continue the work in a newly launched, focused tab. `preview:
   // true` is a read on either, and the annotation describes the worst.
   'session_handoff': McpToolAnnotations(movesAttention: true),
@@ -809,6 +814,10 @@ const Map<String, McpToolListing> kMcpToolListings = <String, McpToolListing>{
   'session_unarchive': McpToolListing(
     McpToolCategory.sessions,
     'Bring back a session you archived.',
+  ),
+  'session_delete': McpToolListing(
+    McpToolCategory.sessions,
+    'Delete an ended session you started, for good; there is no undo.',
   ),
   'session_handoff': McpToolListing(
     McpToolCategory.sessions,
