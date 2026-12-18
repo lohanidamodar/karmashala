@@ -1,3 +1,4 @@
+import 'package:karmashala_ui/primitives.dart';
 import 'package:flutter/material.dart';
 
 import 'package:karmashala_remote/remote.dart';
@@ -62,14 +63,13 @@ class GrantPresetPicker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SegmentedButton<GrantPreset>(
-      showSelectedIcon: false,
+    return CompactSegmented<GrantPreset>(
       segments: [
         for (final preset in GrantPreset.values)
           ButtonSegment<GrantPreset>(value: preset, label: Text(preset.label)),
       ],
-      selected: {selected},
-      onSelectionChanged: (choice) => onSelected(choice.first),
+      selected: selected,
+      onChanged: onSelected,
     );
   }
 }

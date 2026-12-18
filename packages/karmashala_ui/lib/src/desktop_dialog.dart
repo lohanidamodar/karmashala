@@ -45,10 +45,14 @@ class DesktopDialogTitle extends StatelessWidget {
             ],
           ),
         ),
-        IconButton(
-          tooltip: 'Close',
-          icon: const Icon(AppIcons.x, size: Chrome.icon),
-          onPressed: () => Navigator.of(context).pop(),
+        // Under `AlertDialog(scrollable: true)` the title scrolls away, and Tab
+        // must bring Close back with it.
+        FocusRevealGroup(
+          child: IconButton(
+            tooltip: 'Close',
+            icon: const Icon(AppIcons.x, size: Chrome.icon),
+            onPressed: () => Navigator.of(context).pop(),
+          ),
         ),
       ],
     );
@@ -263,7 +267,7 @@ class DesktopErrorBanner extends StatelessWidget {
           if (onDismiss != null)
             IconButton(
               tooltip: 'Dismiss',
-              visualDensity: VisualDensity.compact,
+              visualDensity: UiDensity.of(context).controlDensity,
               iconSize: Chrome.iconAction,
               color: scheme.onErrorContainer,
               icon: const Icon(AppIcons.x),

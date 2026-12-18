@@ -27,6 +27,8 @@ class FakeCodexAppServer {
   /// Threads `thread/resume` finds, by id, as `Thread` objects.
   final Map<String, JsonMap> threads;
 
+  String? resumeFailure;
+
   /// Runs each turn once `turn/start` has been answered.
   Future<void> Function(FakeCodexTurn turn)? onTurn;
 
@@ -75,6 +77,10 @@ class FakeCodexAppServer {
     },
   ];
   var killed = false;
+
+  /// The tools `mcpServerStatus/list` answers for each MCP server, shaped as
+  /// 0.177.3 answered a live probe.
+  var mcpTools = <String, JsonMap>{};
 
   /// Whether `turn/interrupt` is refused, the turn going on.
   var refusesInterrupt = false;
@@ -238,7 +244,9 @@ class FakeCodexAppServer {
       case 'thread/resume':
         final id = params['threadId'];
         final found = threads[id];
-        if (found == null) {
+        if (resumeFailure case final message?) {
+          request.fail(-32600, message);
+        } else if (found == null) {
           request.fail(-32600, 'no rollout found for thread id $id');
         } else {
           request.respond(_threadResult(found));
@@ -266,6 +274,30 @@ class FakeCodexAppServer {
           request.respond(const <String, Object?>{});
         }
         turn?.interrupted.complete();
+      case 'mcpServerStatus/list':
+        request.respond({
+          'data': [
+            for (final MapEntry(:key, :value) in mcpTools.entries)
+              {'name': key, 'tools': value},
+          ],
+          'nextCursor': null,
+        });
+      case 'mcpServer/resource/read':
+        request.respond({
+          'contents': [
+            {
+              'uri': params['uri'],
+              'mimeType': 'text/html;profile=mcp-app',
+              'text': '<p>${params['server']}</p>',
+            },
+          ],
+        });
+      case 'mcpServer/tool/call':
+        request.respond({
+          'content': [
+            {'type': 'text', 'text': 'counted'},
+          ],
+        });
       case 'skills/list':
         request.respond({
           'data': [

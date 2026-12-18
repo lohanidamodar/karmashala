@@ -65,6 +65,7 @@ extension QuickOpenSessionSources on QuickOpenSources {
                 ?session.worktree?.path,
               ],
               weight: _sessionWeight + here + recency,
+              browseWeight: _sessionWeight + recency,
               opensTab: true,
               onSelect: () => dismiss(pickSession(session.id)),
               onResume: _stopped(container, session.id)
@@ -99,6 +100,7 @@ extension QuickOpenSessionSources on QuickOpenSources {
               icon: AppIcons.clockCounterClockwise,
               keywords: [agent, 'imported', session.preview],
               weight: _sessionWeight + here + recency,
+              browseWeight: _sessionWeight + recency,
               opensTab: true,
               onSelect: () =>
                   dismiss(() => focusSession(session.id, imported: true)),

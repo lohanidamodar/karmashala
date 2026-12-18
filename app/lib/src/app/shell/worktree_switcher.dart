@@ -277,12 +277,10 @@ class _WorktreeSwitcherPanelState extends ConsumerState<WorktreeSwitcherPanel> {
                 autofocus: true,
                 clearOnEscape: false,
                 style: theme.textTheme.bodySmall,
-                decoration: InputDecoration(
-                  isDense: true,
+                decoration: compactSearchDecoration(
                   hintText: total == 1
                       ? 'Search 1 worktree'
                       : 'Search $total worktrees',
-                  prefixIcon: Icon(AppIcons.magnifyingGlass, size: Chrome.icon),
                 ),
                 onChanged: (_) => setState(() => _highlight = 0),
                 onSubmitted: (_) {

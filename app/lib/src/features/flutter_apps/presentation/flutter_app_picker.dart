@@ -9,8 +9,10 @@ import 'package:karmashala_ui/menus.dart';
 import 'package:karmashala_ui/tokens.dart';
 
 import '../../../core/util/clock_provider.dart';
+import '../../devices/application/remote_devices.dart';
 import '../application/attached_apps.dart';
 import '../application/flutter_app_ui_providers.dart';
+import '../application/remote_runs.dart';
 import 'flutter_app_forget_dialog.dart';
 
 /// Where each app came from, in the fewest words that still say it.
@@ -23,8 +25,10 @@ String describeAppDiscovery(AppDiscovery discovery) => switch (discovery) {
 
 /// An app's second line: how it was found, then how old that is or why
 /// nothing answers. The first two survive the ellipsis in a 272px panel.
-String describePickerDetail(AttachedApp app, DateTime now) {
-  final found = describeAppDiscovery(app.discovery);
+/// An app on another machine leads with `via <machine>` ([via]).
+String describePickerDetail(AttachedApp app, DateTime now, {String? via}) {
+  final discovery = describeAppDiscovery(app.discovery);
+  final found = via == null ? discovery : '$via · $discovery';
   return switch (app.reachability) {
     AppReachability.attached =>
       '$found · found ${describeAge(now.difference(app.observedAt))}',
@@ -65,16 +69,19 @@ class FlutterAppPicker extends ConsumerWidget {
   static List<PopupMenuEntry<String>> itemsFor(
     FlutterAppRegistry registry,
     String? selectedId,
-    DateTime now,
-  ) {
+    DateTime now, {
+    RemoteDeviceListing? listing,
+  }) {
     final groups = flutterAppPickerGroups(registry);
+    String detailOf(AttachedApp app) =>
+        describePickerDetail(app, now, via: remoteAppVia(app.id, listing));
     return [
       if (groups.answering.isNotEmpty) DesktopMenuHeader<String>('Answering'),
       for (final app in groups.answering)
         DesktopMenuDetailItem<String>(
           value: '$_select${app.id}',
           label: app.label ?? app.id,
-          detail: describePickerDetail(app, now),
+          detail: detailOf(app),
           detailMaxLines: 1,
           icon: _glyphOf(app),
           selected: app.id == selectedId,
@@ -87,7 +94,7 @@ class FlutterAppPicker extends ConsumerWidget {
             value: '$_select${app.id}',
             child: _QuietRow(
               app: app,
-              detail: describePickerDetail(app, now),
+              detail: detailOf(app),
               selected: app.id == selectedId,
               forgetValue: '$_forget${app.id}',
             ),
@@ -155,6 +162,10 @@ class FlutterAppPicker extends ConsumerWidget {
     final name = selected == null
         ? 'Choose an app'
         : selected.label ?? selected.id;
+    // The machines' names, read only when an app runs on one of them.
+    final listing = anyRemoteApp(registry.apps.map((app) => app.id))
+        ? ref.watch(remoteDeviceListingProvider).value
+        : null;
 
     return Builder(
       builder: (anchor) => Semantics(
@@ -166,7 +177,7 @@ class FlutterAppPicker extends ConsumerWidget {
           onTap: () async {
             final picked = await showDesktopMenuUnder<String>(
               anchor,
-              itemsFor(registry, selectedId, now),
+              itemsFor(registry, selectedId, now, listing: listing),
             );
             if (picked != null && context.mounted) {
               await _run(context, ref, picked);
@@ -204,7 +215,11 @@ class FlutterAppPicker extends ConsumerWidget {
                         ),
                         if (selected != null)
                           Text(
-                            describePickerDetail(selected, now),
+                            describePickerDetail(
+                              selected,
+                              now,
+                              via: remoteAppVia(selected.id, listing),
+                            ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: theme.textTheme.labelSmall?.copyWith(

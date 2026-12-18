@@ -166,6 +166,7 @@ String? rebindSessionFromHook(
     now: now,
     firstHeardAt: firstHeardAt,
     claimedBy: paneSessionIdFrom(paneSessionId),
+    hookFolderKnown: cwd.isNotEmpty,
   );
   if (chosen == null) return null;
   sessions.updateExternalSessionId(chosen, conversationId);
@@ -173,7 +174,8 @@ String? rebindSessionFromHook(
   return chosen;
 }
 
-/// Whether [cwd], spelled for [directory]'s own machine, is that directory.
+/// Whether [cwd], spelled for [directory]'s own machine, is that directory or
+/// one below it: an agent's live directory moves down as it works.
 bool _sameDirectory(
   EnvironmentPath directory,
   String cwd,
@@ -187,5 +189,7 @@ bool _sameDirectory(
     environment,
     translator,
   );
-  return mine == theirs;
+  return theirs == mine ||
+      theirs.startsWith('$mine\\') ||
+      theirs.startsWith('$mine/');
 }

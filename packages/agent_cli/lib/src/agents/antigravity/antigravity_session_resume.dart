@@ -1,10 +1,9 @@
 import 'dart:io';
 
-import 'package:path/path.dart' as p;
-
 import '../domain/agent_descriptor.dart';
 import '../adapter/directory_conversation_attribution.dart';
 import '../adapter/directory_resume_plan.dart';
+import './antigravity_store.dart';
 import './antigravity_store_reader.dart';
 
 /// How far before a session was launched a conversation may have been written
@@ -29,7 +28,7 @@ const Duration kAntigravityAttributionSlack = Duration(seconds: 10);
 ///
 /// 1. **What the CLI said.** `agy` prints `agy --conversation=<id>` as it
 ///    exits. A line the agent printed in our own pane is not an inference about
-///    which conversation it was, so it wins outright and needs no guards.
+///    which conversation it was. It wins unless another row holds the id.
 /// 2. **What the store recorded for the directory.**
 ///    `cache/last_conversations.json` maps each directory to the conversation
 ///    last used there. A directory is a much narrower claim than recency alone
@@ -76,6 +75,12 @@ class AntigravitySessionAttributor {
   }) async {
     final announced = descriptor.launch.sessionIdAnnouncement.idIn(paneOutput);
     if (announced != null) {
+      if (conversationIdsHeldByOtherSessions.contains(announced)) {
+        return DirectoryConversationAttribution.none(
+          'The conversation Antigravity announced already belongs to another '
+          'session here.',
+        );
+      }
       return DirectoryConversationAttribution.learned(
         announced,
         DirectoryConversationSource.announcement,
@@ -134,10 +139,13 @@ class AntigravitySessionAttributor {
 
   Future<DateTime?> _modifiedAt(String storeHome, String id) async {
     try {
-      final stat = await File(
-        p.join(storeHome, 'conversations', '$id.db'),
-      ).stat();
-      return stat.type == FileSystemEntityType.notFound ? null : stat.modified;
+      final paths = const AntigravityStore().recordCandidates(storeHome, id);
+      for (final path in paths) {
+        final stat = await File(path).stat();
+        if (stat.type == FileSystemEntityType.notFound) continue;
+        return stat.type == FileSystemEntityType.file ? stat.modified : null;
+      }
+      return null;
     } on FileSystemException {
       return null;
     }

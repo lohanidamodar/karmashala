@@ -36,7 +36,10 @@ import 'package:karmashala_session/session.dart'
     show botNoticeLine, splitScratchPreamble;
 import '../../automations/presentation/automation_sent_label.dart';
 import 'package:karmashala_ui/transcript.dart';
+import '../domain/message_reply.dart';
 import 'chat_cards/plan_update_card.dart';
+import 'queued_messages_strip.dart' show splitAttachedImages;
+import 'reply_quote.dart';
 import 'tool_activity_row.dart';
 import 'tool_edit_diff_card.dart';
 import 'tool_run.dart';
@@ -52,8 +55,10 @@ part 'chat_transcript/agent_switch_rows.dart';
 part 'chat_transcript/chat_message.dart';
 part 'chat_transcript/command_time.dart';
 part 'chat_transcript/message_cards.dart';
+part 'chat_transcript/message_markers.dart';
 part 'chat_transcript/message_rows.dart';
 part 'chat_transcript/prose_roles.dart';
+part 'chat_transcript/reply.dart';
 part 'chat_transcript/rewind_fold.dart';
 part 'chat_transcript/tool_batch.dart';
 part 'chat_transcript/tool_message_card.dart';
@@ -106,11 +111,21 @@ class ChatTranscriptView extends StatefulWidget {
     this.seenUntil,
     this.now,
     this.turnActions,
+    this.onReply,
+    this.onAskAside,
     this.sentencePerLine = false,
     super.key,
   });
 
   final List<ChatMessage> messages;
+
+  /// Asks about one message beside the conversation; null offers no such
+  /// thing. Stable, as [onReply] is.
+  final void Function(MessageReply about)? onAskAside;
+
+  /// Starts a reply to one message; null offers none. A stable callback, as
+  /// [turnActions]' are: every row is built again when it changes.
+  final void Function(MessageReply reply)? onReply;
 
   /// Starts each sentence of the agent's prose on a line of its own.
   final bool sentencePerLine;
@@ -199,13 +214,19 @@ class ChatTranscriptView extends StatefulWidget {
   @visibleForTesting
   static int debugMessageBuildCount = 0;
 
+  /// Jumps to the newest message, counted so a cost test can see how many
+  /// times opening or streaming had to chase the list's end.
+  @visibleForTesting
+  static int debugBottomJumps = 0;
+
   @override
   State<ChatTranscriptView> createState() => _ChatTranscriptViewState();
 }
 
 class _ChatTranscriptViewState extends State<ChatTranscriptView>
-    with _TranscriptTurnMemo {
+    with _TranscriptTurnMemo, _TranscriptReplies {
   static const _page = 40;
+  @override
   final _scroll = ScrollController();
   int _shown = _page;
 
@@ -247,6 +268,10 @@ class _ChatTranscriptViewState extends State<ChatTranscriptView>
   /// Whether the reader has left the newest message: *Jump to latest* shows.
   bool _awayFromLatest = false;
 
+  /// Messages that arrived below while the reader was away from the newest,
+  /// tool calls aside: the count *Jump to latest* wears.
+  int _unseen = 0;
+
   /// Messages kept in sight above the "new since" line before the fold.
   static const _keptBeforeNew = 3;
 
@@ -279,9 +304,27 @@ class _ChatTranscriptViewState extends State<ChatTranscriptView>
   @override
   void didUpdateWidget(ChatTranscriptView old) {
     super.didUpdateWidget(old);
+    _holdWindow(old);
     if (!identical(old.toLatest, widget.toLatest)) {
       old.toLatest?.removeListener(_toLatest);
       widget.toLatest?.addListener(_toLatest);
+    }
+  }
+
+  /// Away from the newest message, the window keeps its first row as messages
+  /// arrive. Sliding it dropped the top row and moved every row's index, and
+  /// a lazy list re-lays out moved rows from scratch: the text being read
+  /// jumped with each new message (owner, 2026-12-18).
+  void _holdWindow(ChatTranscriptView old) {
+    if (_stickToBottom) return;
+    final int first =
+        old.firstOrdinal + math.max(0, old.messages.length - _shown);
+    final int end = widget.firstOrdinal + widget.messages.length;
+    final held = widget.messages.length;
+    _shown = math.max(math.min(_page, held), math.min(end - first, held));
+    final oldEnd = old.firstOrdinal + old.messages.length;
+    for (var i = math.max(0, oldEnd - widget.firstOrdinal); i < held; i++) {
+      if (widget.messages[i].role != 'tool') _unseen++;
     }
   }
 
@@ -291,6 +334,8 @@ class _ChatTranscriptViewState extends State<ChatTranscriptView>
     FocusManager.instance.removeListener(_revealFocused);
     _scroll.dispose();
     _tappedTurn.dispose();
+    _currentAsk.dispose();
+    _disposeReplies();
     _commandTick?.cancel();
     _commandClock.dispose();
     super.dispose();
@@ -329,8 +374,12 @@ class _ChatTranscriptViewState extends State<ChatTranscriptView>
     final pos = _scroll.position;
     _stickToBottom = pos.pixels >= pos.maxScrollExtent - 24;
     if (_awayFromLatest == _stickToBottom) {
-      setState(() => _awayFromLatest = !_stickToBottom);
+      setState(() {
+        _awayFromLatest = !_stickToBottom;
+        _unseen = 0;
+      });
     }
+    if (_markers.length > 1) _currentAsk.value = _askInView();
     if (pos.pixels - pos.minScrollExtent > 80) return;
     if (_shown < widget.messages.length) {
       _showMoreHeld();
@@ -338,6 +387,113 @@ class _ChatTranscriptViewState extends State<ChatTranscriptView>
       _anchorAtFirstRow();
       widget.onLoadEarlier!();
     }
+  }
+
+  // ── Markers: jumping between the person's own messages ──────────────────
+
+  /// The person's messages, read again only when the list moved.
+  List<ChatMessage>? _markerMessages;
+  var _markers = const <_Marker>[];
+
+  List<_Marker> _markersFor() {
+    final messages = widget.messages;
+    if (identical(messages, _markerMessages)) return _markers;
+    _markerMessages = messages;
+    _readFolds();
+    return _markers = _markersOf(
+      messages,
+      hidden: (i) =>
+          i < _folds.length &&
+          _folds[i] != null &&
+          !_openFolds.contains(widget.firstOrdinal + _folds[i]!),
+    );
+  }
+
+  /// The message in view, among the held messages, for the rail to mark.
+  final _currentAsk = ValueNotifier<int?>(null);
+
+  /// Every row built now, by its ordinal in the whole conversation — a few
+  /// screens' worth — so where one sits can be read.
+  final _builtRows = <int, BuildContext>{};
+
+  /// How far below the top of the view each marker's row starts: its own
+  /// measure where it is built, and above or below the built run where it is
+  /// not — the list builds one run, so a row outside it is before or after.
+  /// A reader deep in one long answer has none of the person's rows built.
+  List<double> _markerTops() {
+    final viewport = _scroll.position.context.notificationContext
+        ?.findRenderObject();
+    final first = widget.firstOrdinal;
+    final built = _builtRows.keys;
+    final lowest = built.isEmpty ? null : built.reduce(math.min) - first;
+    return [
+      for (final marker in _markers)
+        switch (_builtRows[first + marker.index]?.findRenderObject()) {
+          final RenderBox box
+              when viewport is RenderBox &&
+                  viewport.attached &&
+                  box.attached &&
+                  box.hasSize =>
+            box.localToGlobal(Offset.zero, ancestor: viewport).dy,
+          _ when lowest != null && marker.index < lowest =>
+            double.negativeInfinity,
+          _ => double.infinity,
+        },
+    ];
+  }
+
+  /// The last of the person's messages starting above a third of the way
+  /// down the view: the one being read.
+  int? _askInView() {
+    if (!_scroll.hasClients || _markers.isEmpty) return null;
+    final line = _scroll.position.viewportDimension / 3;
+    final tops = _markerTops();
+    int? found;
+    for (var i = 0; i < _markers.length; i++) {
+      if (tops[i] <= line) found = _markers[i].index;
+    }
+    return found;
+  }
+
+  /// Alt+↑ / Alt+↓: to the previous message of the person's above the top of
+  /// the view, or the next one below it.
+  void _stepAsk(int direction) {
+    if (!_scroll.hasClients || _markers.isEmpty) return;
+    final tops = _markerTops();
+    if (direction < 0) {
+      for (var i = _markers.length - 1; i >= 0; i--) {
+        if (tops[i] < 0) return _jumpToMessage(_markers[i].index);
+      }
+    } else {
+      for (var i = 0; i < _markers.length; i++) {
+        if (tops[i] > Insets.lg) return _jumpToMessage(_markers[i].index);
+      }
+      _toLatest();
+    }
+  }
+
+  /// Lands the message at [index] at the top of the view, in one frame,
+  /// building only what is then on screen: the list's origin moves to that
+  /// row, so where it sits needs no measuring of the rows above it.
+  void _jumpToMessage(int index) {
+    if (!_scroll.hasClients || index >= widget.messages.length) return;
+    final total = widget.messages.length;
+    if (total - _shown > index) _shown = total - index;
+    _anchorOrdinal = widget.firstOrdinal + index;
+    _stickToBottom = false;
+    _placed = true;
+    _currentAsk.value = index;
+    _scroll.position.correctPixels(-Insets.sm);
+    setState(() => _awayFromLatest = true);
+    // Near the end there may be less than a view below it: settle in range
+    // rather than leave the physics to slide it back.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      final pos = _scroll.position;
+      final at = pos.pixels.clamp(pos.minScrollExtent, pos.maxScrollExtent);
+      if (at != pos.pixels) pos.jumpTo(at);
+      _currentAsk.value = index;
+    });
   }
 
   /// The file each message has open under it, by its ordinal in the whole
@@ -356,6 +512,14 @@ class _ChatTranscriptViewState extends State<ChatTranscriptView>
   void _showMoreHeld() {
     _anchorAtFirstRow();
     setState(() => _shown = math.min(_shown + _page, widget.messages.length));
+  }
+
+  @override
+  void _showFrom(int index) {
+    final wanted = widget.messages.length - index;
+    if (wanted <= _shown) return;
+    _anchorAtFirstRow();
+    setState(() => _shown = wanted);
   }
 
   /// The ordinal of the first row the list grows down from. Older rows go
@@ -379,17 +543,20 @@ class _ChatTranscriptViewState extends State<ChatTranscriptView>
     setState(() {});
   }
 
+  @override
   bool get _canLoadEarlier =>
       widget.earlier > 0 && widget.onLoadEarlier != null;
 
   void _jumpToBottom() {
     if (_scroll.hasClients) {
+      ChatTranscriptView.debugBottomJumps++;
       _scroll.jumpTo(_scroll.position.maxScrollExtent);
     }
   }
 
   void _toLatest() {
     _stickToBottom = true;
+    _unseen = 0;
     _jumpToBottom();
   }
 
@@ -405,13 +572,39 @@ class _ChatTranscriptViewState extends State<ChatTranscriptView>
     // selection dragged past the top edge scrolls the list a step at a time,
     // and each step built rows that re-measured the end: the reader is
     // leaving the bottom.
-    if (pos == null ||
-        pos.userScrollDirection != ScrollDirection.idle ||
-        pos.isScrollingNotifier.value) {
+    if (pos == null || pos.userScrollDirection != ScrollDirection.idle) {
       return false;
     }
-    if (pos.pixels < pos.maxScrollExtent) _jumpToBottom();
+    // Past the end — the end was an estimate, and the rows built at it
+    // measured shorter — is snapped back at once, even mid-spring: left to the
+    // physics, opening a chat slid back up for ~40 frames (2026-12-10).
+    final past = pos.pixels > pos.maxScrollExtent;
+    if (pos.isScrollingNotifier.value && !past) return false;
+    if (pos.pixels != pos.maxScrollExtent) _jumpToBottom();
     return false;
+  }
+
+  /// Whether the list has found its end since it was first drawn. Until then
+  /// it is drawn clear: its first frame sits at the top of the window, and a
+  /// chat opened on its oldest held messages flashed them before jumping.
+  bool _placed = false;
+
+  /// Whether the list (not the empty state) has been built yet.
+  bool _listBuilt = false;
+
+  /// Shows the list two frames after it is first built: the first lays it
+  /// out at the top, after which [_onMetrics] jumps it to the end, and the
+  /// second lays it out there.
+  void _placeWhenBuilt(int total) {
+    if (total == 0 || _listBuilt) return;
+    _listBuilt = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() => _placed = true);
+      });
+      // A frame is asked for: nothing else may be scheduling one.
+      if (mounted) WidgetsBinding.instance.scheduleFrame();
+    });
   }
 
   /// Coming back on screen — Chat after Terminal, or the phone's group in
@@ -438,6 +631,7 @@ class _ChatTranscriptViewState extends State<ChatTranscriptView>
     final onScreen = Visibility.of(context);
     _followVisibility(onScreen);
     final total = widget.messages.length;
+    _placeWhenBuilt(total);
     final start = math.max(0, total - _shown);
     final visible = widget.messages.sublist(start);
     _followRunningCommands(visible, onScreen);
@@ -504,6 +698,9 @@ class _ChatTranscriptViewState extends State<ChatTranscriptView>
         detailBuilder: widget.detailBuilder,
         turnActions: widget.turnActions,
         place: widget.turnActions == null ? null : _placeOf(ordinal),
+        onReply: widget.onReply,
+        onAskAside: widget.onAskAside,
+        onQuoteTap: _toOriginal,
         prose: prose[ordinal],
         toolImages: toolImages[ordinal] ?? const [],
         sentencePerLine: widget.sentencePerLine,
@@ -523,10 +720,19 @@ class _ChatTranscriptViewState extends State<ChatTranscriptView>
           ],
         );
       }
-      return _TappedTurn(
-        key: ValueKey<int>(base + offset),
-        notifier: _tappedTurn,
+      // Every built row says where it is, for the markers to read.
+      row = _RowMark(
+        ordinal: widget.firstOrdinal + ordinal,
+        rows: _builtRows,
         child: row,
+      );
+      return _RowAnchor(
+        key: ValueKey<int>(base + offset),
+        ordinal: base + offset,
+        rows: _rows,
+        lit: _lit,
+        onPressed: _press,
+        child: _TappedTurn(notifier: _tappedTurn, child: row),
       );
     }
 
@@ -658,8 +864,33 @@ class _ChatTranscriptViewState extends State<ChatTranscriptView>
       );
     }
 
+    _markersFor();
+
     // The conversation sits on the terminal's tone (board N2), so switching a
     // pane between its two views changes what is drawn, not the room it is in.
+    // Alt+↑/↓ from anywhere inside it, the composer included, step between
+    // the person's own messages.
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.arrowUp, alt: true): () =>
+            _stepAsk(-1),
+        const SingleActivator(LogicalKeyboardKey.arrowDown, alt: true): () =>
+            _stepAsk(1),
+      },
+      child: _chatBody(context, total, list),
+    );
+  }
+
+  Widget _chatBody(
+    BuildContext context,
+    int total,
+    Widget Function(double gutter) list,
+  ) {
+    final markers = _markers;
+    final touch =
+        UiDensity.of(context).isTouch ||
+        UiDensity.forPlatform(Theme.of(context).platform).isTouch;
+    final scheme = Theme.of(context).colorScheme;
     return ColoredBox(
       color: SurfaceTones.of(context).term,
       child: LayoutBuilder(
@@ -692,6 +923,7 @@ class _ChatTranscriptViewState extends State<ChatTranscriptView>
                                         child: _CommandClockScope(
                                           clock: _commandClock,
                                           child: TranscriptSelectionArea(
+                                            menuItems: _messageMenuItems,
                                             child:
                                                 NotificationListener<
                                                   ScrollMetricsNotification
@@ -699,7 +931,10 @@ class _ChatTranscriptViewState extends State<ChatTranscriptView>
                                                   onNotification: _onMetrics,
                                                   // The pane's whole width (owner, 2026-09-28),
                                                   // with a gutter so no word touches its edge.
-                                                  child: list(gutter),
+                                                  child: Opacity(
+                                                    opacity: _placed ? 1 : 0,
+                                                    child: list(gutter),
+                                                  ),
                                                 ),
                                           ),
                                         ),
@@ -708,6 +943,31 @@ class _ChatTranscriptViewState extends State<ChatTranscriptView>
                                   ),
                           ),
                         ),
+                        // Markers to the person's own messages: a rail down the
+                        // right edge where a pointer can hover it, a button and
+                        // a sheet where a thumb cannot (owner, 2026-12-10).
+                        if (markers.length > 1 && touch)
+                          PositionedDirectional(
+                            top: Insets.md,
+                            end: Insets.md,
+                            child: _MarkerButton(
+                              markers: markers,
+                              current: _currentAsk,
+                              onJump: _jumpToMessage,
+                            ),
+                          )
+                        else if (markers.length > 1)
+                          PositionedDirectional(
+                            top: Insets.xl,
+                            // Clear of Jump to latest below it.
+                            bottom: Touch.target + Insets.md,
+                            end: 0,
+                            child: _MarkerRail(
+                              markers: markers,
+                              current: _currentAsk,
+                              onJump: _jumpToMessage,
+                            ),
+                          ),
                         // A round arrow floating at the list's bottom right, the
                         // way chat apps offer it: a full-width row above the
                         // footer cost a line of the conversation and moved the
@@ -717,15 +977,24 @@ class _ChatTranscriptViewState extends State<ChatTranscriptView>
                           PositionedDirectional(
                             end: Insets.md,
                             bottom: Insets.md,
-                            child: FloatingActionButton.small(
-                              // Several transcripts can be mounted at once; a
-                              // shared hero tag would collide between them.
-                              heroTag: null,
-                              tooltip: 'Jump to latest',
-                              onPressed: _toLatest,
-                              child: const Icon(
-                                AppIcons.arrowDown,
-                                semanticLabel: 'Jump to latest',
+                            // How many messages came in below while away.
+                            child: Badge.count(
+                              count: _unseen,
+                              isLabelVisible: _unseen > 0,
+                              backgroundColor: scheme.primary,
+                              textColor: scheme.onPrimary,
+                              child: FloatingActionButton.small(
+                                // Several transcripts can be mounted at once;
+                                // a shared hero tag would collide between them.
+                                heroTag: null,
+                                tooltip: 'Jump to latest',
+                                onPressed: _toLatest,
+                                child: Icon(
+                                  AppIcons.arrowDown,
+                                  semanticLabel: _unseen == 0
+                                      ? 'Jump to latest'
+                                      : 'Jump to latest, $_unseen new',
+                                ),
                               ),
                             ),
                           ),

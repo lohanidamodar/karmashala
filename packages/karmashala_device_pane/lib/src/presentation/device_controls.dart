@@ -1,3 +1,5 @@
+import 'package:karmashala_ui/icons.dart';
+import 'package:karmashala_ui/dialogs.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -139,7 +141,10 @@ Future<String?> askForDeviceUrl(BuildContext context) {
   return showDialog<String>(
     context: context,
     builder: (context) => AlertDialog(
-      title: const Text('Open a URL'),
+      title: const DesktopDialogTitle(
+        icon: AppIcons.globe,
+        title: 'Open a URL',
+      ),
       content: TextField(
         key: const Key('device-url-field'),
         autofocus: true,

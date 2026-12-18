@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:agent_cli/process.dart';
 import 'package:karmashala_data_protocol/karmashala_data_protocol.dart';
@@ -224,6 +226,37 @@ class HostedRuns {
       final RemoteSession box => box.output,
       _ => const Stream<void>.empty(),
     };
+  }
+
+  /// [runId]'s raw terminal output: at most [recentBytes] of what it wrote
+  /// already, then every chunk from there on, with no gap and no repeat; the
+  /// live stream ends with the output. Null when the session is gone. A run
+  /// on an SSH box gives its screen's bottom rows as text, and nothing live.
+  ({Uint8List recent, Stream<Uint8List> live})? outputBytesOf(
+    String runId, {
+    int recentBytes = 64 * 1024,
+  }) {
+    final session = sessionOf(runId);
+    switch (session) {
+      case null:
+        return null;
+      case final HostSession here:
+        final total = here.backlog.totalBytes;
+        final slice = here.backlog.since(
+          total > recentBytes ? total - recentBytes : 0,
+        );
+        return (
+          recent: slice.bytes,
+          live: here.readFrom(slice.nextOffset).map((chunk) => chunk.bytes),
+        );
+      default:
+        return (
+          recent: Uint8List.fromList(
+            utf8.encode(session.tailText(200).join('\r\n')),
+          ),
+          live: const Stream<Uint8List>.empty(),
+        );
+    }
   }
 
   /// Ends [runId]'s process — stopped, not detached — and keeps its record,

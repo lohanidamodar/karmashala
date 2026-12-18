@@ -1,6 +1,7 @@
 import 'package:karmashala_host/data.dart' show DataService;
 import 'package:karmashala_host/src/mcp/tools/server_tool_context.dart';
 import 'package:karmashala_host/src/mcp/tools/session_archive_tool_set.dart';
+import 'package:karmashala_host/src/mcp/tools/session_liveness.dart';
 import 'package:karmashala_host/src/mcp/tools/session_tool_schemas.dart';
 import 'package:karmashala_session/session.dart';
 import 'package:karmashala_session_engine/store.dart';
@@ -45,11 +46,18 @@ void main() {
     running = {};
     context = ServerToolContext(
       database: database,
-      data: DataService(database, clock: () => t0, runsSession: running.contains),
+      data: DataService(
+        database,
+        clock: () => t0,
+        runsSession: running.contains,
+      ),
       dataDirectory: '/nowhere',
       clock: () => t0,
     );
-    tools = SessionArchiveToolSet(context);
+    tools = SessionArchiveToolSet(
+      context,
+      liveness: SessionLiveness(running.contains),
+    );
     insert('lead', status: SessionStatus.running);
     insert('child', parent: 'lead');
     insert('grandchild', parent: 'child');
@@ -64,7 +72,7 @@ void main() {
 
   test('serves both tools with sessionId required', () {
     final names = {for (final s in tools.schemas) s['name']};
-    expect(names, {'session_archive', 'session_unarchive'});
+    expect(names, {'session_archive', 'session_unarchive', 'session_delete'});
     for (final schema in tools.schemas) {
       final input = schema['inputSchema']! as Map<String, Object?>;
       expect(input['required'], ['sessionId']);
@@ -88,7 +96,11 @@ void main() {
     expect(
       call('session_archive', 'busy', 'lead'),
       throwsA(
-        isA<StateError>().having((e) => e.message, 'message', contains('still running')),
+        isA<StateError>().having(
+          (e) => e.message,
+          'message',
+          contains('still running'),
+        ),
       ),
     );
     expect(row('busy').isArchived, isFalse);
@@ -129,14 +141,17 @@ void main() {
     expect(call('session_archive', 'never', 'lead'), throwsStateError);
   });
 
-  test('unarchive follows the same rules and restores the descendants', () async {
-    await call('session_archive', 'child', 'lead');
-    expect(call('session_unarchive', 'child', 'stranger'), throwsStateError);
+  test(
+    'unarchive follows the same rules and restores the descendants',
+    () async {
+      await call('session_archive', 'child', 'lead');
+      expect(call('session_unarchive', 'child', 'stranger'), throwsStateError);
 
-    final answer = await call('session_unarchive', 'child', 'lead') as Map;
-    expect(answer['unarchived'], ['child', 'grandchild']);
-    expect(row('child').isArchived, isFalse);
-  });
+      final answer = await call('session_unarchive', 'child', 'lead') as Map;
+      expect(answer['unarchived'], ['child', 'grandchild']);
+      expect(row('child').isArchived, isFalse);
+    },
+  );
 
   test('session_end says a parent ends its child once the work is merged or '
       'handed back, then archives it — ending is not archiving', () {
@@ -146,5 +161,93 @@ void main() {
     final description = end['description']! as String;
     expect(description, contains('merged or handed back'));
     expect(description, contains('then archives it with session_archive'));
+  });
+  group('session_delete', () {
+    bool gone(String id) => SessionDao(database).getById(id) == null;
+
+    test(
+      'deletes an ended sub-session it started, and only that row',
+      () async {
+        insert('leaf', parent: 'lead');
+        final answer = await call('session_delete', 'leaf', 'lead') as Map;
+        expect(answer['sessionId'], 'leaf');
+        expect(answer['deleted'], isTrue);
+        expect(gone('leaf'), isTrue);
+        expect(gone('lead'), isFalse);
+        expect(gone('child'), isFalse);
+      },
+    );
+
+    test('a descendant further down counts as the caller\'s own', () async {
+      await call('session_delete', 'grandchild', 'lead');
+      expect(gone('grandchild'), isTrue);
+    });
+
+    test('a sub-session with sub-sessions of its own is refused', () {
+      expect(
+        call('session_delete', 'child', 'lead'),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains('grandchild'), contains('Nothing was done')),
+          ),
+        ),
+      );
+      expect(gone('child'), isFalse);
+    });
+
+    test('a live or unfinished sub-session is refused: end it first', () {
+      insert('waiting', parent: 'lead', status: SessionStatus.created);
+      for (final id in ['busy', 'waiting']) {
+        expect(
+          call('session_delete', id, 'lead'),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              contains('session_end'),
+            ),
+          ),
+          reason: id,
+        );
+        expect(gone(id), isFalse, reason: id);
+      }
+    });
+
+    test('a session the server runs is live whatever its row says', () {
+      running.add('grandchild');
+      expect(call('session_delete', 'grandchild', 'lead'), throwsStateError);
+      expect(gone('grandchild'), isFalse);
+    });
+
+    test('a session that is not the caller\'s is refused', () {
+      expect(
+        call('session_delete', 'stranger', 'lead'),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('not one you started'),
+          ),
+        ),
+      );
+      expect(call('session_delete', 'lead', 'child'), throwsStateError);
+      expect(call('session_delete', 'child', 'child'), throwsStateError);
+      expect(call('session_delete', 'grandchild', null), throwsStateError);
+      expect(
+        tools.call('session_delete', const {}, 'lead'),
+        throwsArgumentError,
+      );
+      expect(gone('stranger'), isFalse);
+      expect(gone('lead'), isFalse);
+    });
+
+    test('says it is permanent', () {
+      final schema = tools.schemas.firstWhere(
+        (s) => s['name'] == 'session_delete',
+      );
+      expect(schema['description'], contains('no undo'));
+    });
   });
 }

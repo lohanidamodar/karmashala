@@ -54,7 +54,9 @@ class ChildArtifactsLink extends ConsumerWidget {
     if (count == 0) return const SizedBox.shrink();
     return TextButton.icon(
       key: ValueKey('child-artifacts-$sessionId'),
-      style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+      style: TextButton.styleFrom(
+        visualDensity: UiDensity.of(context).controlDensity,
+      ),
       icon: const Icon(AppIcons.fileCode),
       label: Text('$count artifact${count == 1 ? '' : 's'}'),
       onPressed: () => showAdaptiveSidePanel<void>(

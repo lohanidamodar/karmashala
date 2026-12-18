@@ -9,7 +9,6 @@ import 'package:karmashala/src/core/server/remote_server_access.dart';
 import 'package:karmashala/src/features/files/data/pick_server.dart';
 import 'package:karmashala/src/features/remote/application/machines_providers.dart';
 import 'package:karmashala/src/features/remote/presentation/machines_section.dart';
-import 'package:karmashala/src/features/remote/presentation/route_switch_sheet.dart';
 import 'package:karmashala/src/features/terminal/application/local_host_providers.dart';
 import 'package:karmashala_remote/client.dart';
 import 'package:karmashala_remote/remote.dart' show CapabilitySet, DeviceId;
@@ -140,12 +139,14 @@ void main() {
         addTearDown(access.close);
         await pump(
           tester,
-          const LinkRouteChip(),
+          const PhoneHostSwitcher(),
           label: 'Office PC',
           active: true,
           access: access,
         );
-        await tester.tap(find.byKey(const ValueKey('link-route-chip')));
+        await tester.tap(find.byKey(const ValueKey('phone-host-switcher')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('phone-machine-route')));
         await tester.pumpAndSettle();
         expect(find.text('Office PC'), findsWidgets);
         await rename(tester, 'Lab PC');

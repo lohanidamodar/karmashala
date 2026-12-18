@@ -17,6 +17,7 @@ import 'package:karmashala_store/database.dart';
 import 'package:sqlite3/sqlite3.dart' show SqliteException;
 
 import '../activity/activity_log.dart';
+import '../mcp_apps/server_mcp_apps.dart' show McpAppsWork;
 import '../artifacts/server_artifacts.dart';
 import '../bot/bot_view.dart';
 import '../pipelines/server_pipelines.dart' show PipelinesWork;
@@ -147,6 +148,12 @@ class DataService {
   FlutterWork? flutterWork;
   BrowserWork? browserWork;
 
+  /// Remote devices (docs/design/remote-devices.md), set by `serve`: this
+  /// machine's devices served to a peer, and the peers this server uses.
+  HostDevicesWork? hostDevicesWork;
+  HostRunsWork? hostRunsWork;
+  DevicePeersWork? devicePeersWork;
+
   /// The live streams a client can open (`DataStreamEnvelope`), by source.
   final streamSources = <String, DataStreamSource>{};
 
@@ -202,6 +209,10 @@ class DataService {
   /// What agents showed in their threads (`artifacts.*`), set by `serve`;
   /// without it that work is refused `unavailable`.
   ArtifactsWork? artifactsWork;
+
+  /// Opens MCP Apps (`mcpApps.open`), set by `serve`; without it that work is
+  /// refused `unavailable`.
+  McpAppsWork? mcpAppsWork;
 
   /// Pipelines and their runs (`pipelines.*`), set by `serve`; without it
   /// that work is refused `unavailable`.
@@ -347,13 +358,15 @@ class DataService {
   /// [admin] it may not rename, grant or revoke devices; without
   /// [sshPrompts] it is neither told nor may answer an SSH question; without
   /// [transcripts] it may not read a session's transcript. A [phone] is also
-  /// refused what [phoneRefusal] names, by its [grants].
+  /// refused what [phoneRefusal] names, by its [grants]. A [deviceHost] link
+  /// is refused all but `hostDevices.*` ([deviceHostRefusal]).
   DataSession open(
     void Function(DataChanges changes) deliver, {
     bool admin = true,
     bool sshPrompts = true,
     bool transcripts = true,
     bool phone = false,
+    bool deviceHost = false,
     CapabilitySet? grants,
     String? device,
   }) {
@@ -364,6 +377,7 @@ class DataService {
       sshPrompts: sshPrompts,
       transcripts: transcripts,
       phone: phone,
+      deviceHost: deviceHost,
       grants: grants,
       device: device,
     );
@@ -676,6 +690,9 @@ class DataService {
         GitWorkRequest() ||
         FlutterWorkRequest() ||
         BrowserWorkRequest() ||
+        HostDevicesRequest() ||
+        HostRunsRequest() ||
+        DevicePeersRequest() ||
         FilesWorkRequest() ||
         TerminalWorkRequest() ||
         ChecksWorkRequest() ||
@@ -684,6 +701,7 @@ class DataService {
         SessionWorkRequest() ||
         SessionTranscriptRequest() ||
         ArtifactsRequest() ||
+        McpAppOpen() ||
         PipelinesRequest() ||
         SessionInputRequest() ||
         SessionSetMode() ||
@@ -860,6 +878,7 @@ class DataSession implements FileWatchLink, TranscriptWatchLink {
     required this.sshPrompts,
     required this.transcripts,
     required this.phone,
+    this.deviceHost = false,
     this.grants,
     this.device,
   });
@@ -877,10 +896,27 @@ class DataSession implements FileWatchLink, TranscriptWatchLink {
   /// The app on a phone (Stage 1): refused what [phoneRefusal] names.
   final bool phone;
 
+  /// Another machine's server using this one's devices (`device_host`
+  /// alone): refused all but what [deviceHostRefusal] lets through.
+  final bool deviceHost;
+
   /// A [phone]'s pairing grants; null grants it every bit.
   final CapabilitySet? grants;
 
   void _refuseForPhone(DataRequest<Object?> request) {
+    // Runs on this machine (P3) are another machine's server's, by its own
+    // grant: never this machine's own socket, a phone's or a desktop's.
+    if (request is HostRunsRequest &&
+        (device == null || !(grants?.has(Capability.deviceRuns) ?? false))) {
+      throw const DataRefused.denied(kDeviceRunsRefusal);
+    }
+    if (deviceHost) {
+      final refusal = deviceHostRefusal(
+        request,
+        runs: grants?.has(Capability.deviceRuns) ?? false,
+      );
+      if (refusal != null) throw DataRefused.denied(refusal);
+    }
     if (!phone) return;
     final refusal = phoneRefusal(request, grants: grants);
     if (refusal != null) throw DataRefused.denied(refusal);
@@ -918,6 +954,9 @@ class DataSession implements FileWatchLink, TranscriptWatchLink {
       request is GitWorkRequest ||
       request is FlutterWorkRequest ||
       request is BrowserWorkRequest ||
+      request is HostDevicesRequest ||
+      request is HostRunsRequest ||
+      request is DevicePeersRequest ||
       request is FilesWorkRequest ||
       request is TerminalWorkRequest ||
       request is ChecksWorkRequest ||
@@ -926,6 +965,7 @@ class DataSession implements FileWatchLink, TranscriptWatchLink {
       request is SessionWorkRequest ||
       request is SessionTranscriptRequest ||
       request is ArtifactsRequest ||
+      request is McpAppOpen ||
       request is PipelinesRequest ||
       request is SessionInputRequest ||
       request is SessionSetMode ||
@@ -1033,6 +1073,33 @@ class DataSession implements FileWatchLink, TranscriptWatchLink {
       final result = await work.handle(asked);
       return DataReply(result as R, _service._revision);
     }
+    if (request case final HostDevicesRequest<Object?> asked) {
+      final work =
+          _service.hostDevicesWork ??
+          (throw const DataRefused.unavailable(
+            'this server shares no devices',
+          ));
+      final result = await work.handle(asked, device: device);
+      return DataReply(result as R, _service._revision);
+    }
+    if (request case final HostRunsRequest<Object?> asked) {
+      final work =
+          _service.hostRunsWork ??
+          (throw const DataRefused.unavailable(
+            'this server runs no apps for other machines',
+          ));
+      final result = await work.handle(asked, device: device);
+      return DataReply(result as R, _service._revision);
+    }
+    if (request case final DevicePeersRequest<Object?> asked) {
+      final work =
+          _service.devicePeersWork ??
+          (throw const DataRefused.unavailable(
+            'this server uses no other machine\'s devices',
+          ));
+      final result = await work.handle(asked);
+      return DataReply(result as R, _service._revision);
+    }
     if (request case final BrowserWorkRequest<Object?> asked) {
       final work =
           _service.browserWork ??
@@ -1088,6 +1155,19 @@ class DataSession implements FileWatchLink, TranscriptWatchLink {
             'this server runs no pipelines',
           ));
       final result = await work.handle(asked);
+      return DataReply(result as R, _service._revision);
+    }
+    if (request case McpAppOpen(:final sessionId, :final callId)) {
+      // Its page is on this machine's loopback, and speaks for the session.
+      if (phone || device != null) {
+        throw const DataRefused.denied(
+          'an app opens only on the computer this server runs on',
+        );
+      }
+      final work =
+          _service.mcpAppsWork ??
+          (throw const DataRefused.unavailable('this server opens no apps'));
+      final result = await work.open(sessionId, callId);
       return DataReply(result as R, _service._revision);
     }
     if (request case final ArtifactsRequest<Object?> asked) {
@@ -1322,6 +1402,29 @@ class DataSession implements FileWatchLink, TranscriptWatchLink {
   }
 }
 
+/// What a link paired with `device_host` alone is told when it asks for
+/// anything but this machine's devices.
+const String kDeviceHostRefusal =
+    'this pairing may only use this machine\'s devices';
+
+/// Why another machine's server, paired with `device_host` alone, may not
+/// ask [request], or null when it may: it uses this machine's devices
+/// (`hostDevices.*`) and nothing else — no subscription, sessions, data or
+/// admin. With [runs] (its pairing also grants `device_runs`, P3) it may
+/// also ask `hostRuns.*`; without, those are refused [kDeviceRunsRefusal].
+String? deviceHostRefusal(DataRequest<Object?> request, {bool runs = false}) =>
+    switch (request) {
+      HostDevicesRequest() => null,
+      HostRunsRequest() => runs ? null : kDeviceRunsRefusal,
+      _ => kDeviceHostRefusal,
+    };
+
+/// What a link without `device_runs` is told when it asks to run an app on
+/// this machine (`hostRuns.*`, or a run's `flutter.logs` / `run.output`).
+const String kDeviceRunsRefusal =
+    'this pairing may not run apps on this machine; pair with --grants '
+    'device_host,device_runs';
+
 /// Why the app on a phone may not ask [request], or null when it may. The
 /// phone tier is a desktop client's minus what rewrites how this server is
 /// secured: the env vault's writes, SSH hosts and known hosts, and agent
@@ -1336,7 +1439,8 @@ class DataSession implements FileWatchLink, TranscriptWatchLink {
 /// [SessionQueueSendAll], [SessionQueuePause]; `start_session` —
 /// [SessionStart], [SessionResume], [SessionFork], [SessionForkFromCheckpoint],
 /// [SessionRewind],
-/// [SessionHandoff], [SessionSwitchAgent]; `send_attachment` — [FilesUploadBegin]; `add_project` —
+/// [SessionHandoff], [SessionSwitchAgent], [SessionSwitchForm];
+/// `send_attachment` — [FilesUploadBegin]; `add_project` —
 /// [ProjectCreate], [ProjectFoldersCreate], [ImportsAdd]; `view_usage` —
 /// [UsageCurrent], [UsageRefresh], [UsageHistory]. `approve` is the host
 /// protocol's prompt answer, and `read_transcript` is `LinkTrust.transcripts`.
@@ -1405,6 +1509,7 @@ String? phoneRefusal(DataRequest<Object?> request, {CapabilitySet? grants}) {
     SessionRewind() ||
     SessionHandoff() ||
     SessionSwitchAgent() ||
+    SessionSwitchForm() ||
     // Who reports to whom is a session's shape, as its start is.
     SessionDetachRequest() ||
     SessionAttachRequest() ||

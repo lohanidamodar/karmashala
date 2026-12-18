@@ -457,14 +457,16 @@ class QuestionScreen {
 QuestionScreen readQuestionScreen(List<String> rows, AgentQuestionSet set) {
   final last = rows.lastIndexWhere(_isHighlighted);
   if (last < 0) return const QuestionScreen();
-  final bar = _tabBar(rows, last);
+  final bar = _tabBar(rows, last, set);
   final answered = bar < 0
       ? null
-      : [
+      : _tabMark.hasMatch(rows[bar])
+      ? [
           for (final m in _tabMark.allMatches(rows[bar]))
             m[0] == '☒' || m[0] == '[×]',
-        ];
-  final h = _highlight(rows);
+        ]
+      : _ticked346(rows[bar], set);
+  final h = _highlight(rows, set);
   if (h == null) return QuestionScreen(answered: answered);
   if (rows.skip(bar + 1).any((row) => row.contains('1. Submit answers'))) {
     return QuestionScreen(answered: answered, review: true);
@@ -487,19 +489,58 @@ QuestionScreen readQuestionScreen(List<String> rows, AgentQuestionSet set) {
 
 bool _isHighlighted(String row) => row.trimLeft().startsWith('❯ ');
 
-/// The tab bar above row [below], or -1.
-int _tabBar(List<String> rows, int below) => rows.lastIndexWhere(
-  (row) => _tabMark.hasMatch(row) && !_numbered.hasMatch(row),
-  below,
-);
+/// The tab bar above row [below], or -1: `←  ☐ A  ☒ B  ✔ Submit  →` up to
+/// 2.1.300, or 2.1.346's `Ask  A ✔   B   Submit` — no boxes, and the tab on
+/// screen marked only in reverse video, which the grid does not keep.
+int _tabBar(List<String> rows, int below, AgentQuestionSet set) =>
+    rows.lastIndexWhere(
+      (row) =>
+          !_numbered.hasMatch(row) &&
+          (_tabMark.hasMatch(row) || _ticked346(row, set) != null),
+      below,
+    );
+
+/// Per question, whether 2.1.346's bar [row] shows its tab answered — a ✔
+/// after its header — or null when [row] is not that bar: it must end in
+/// `Submit` and hold every header, in order.
+List<bool>? _ticked346(String row, AgentQuestionSet set) {
+  final line = row.trim();
+  if (!line.endsWith('Submit') || line.startsWith('│')) return null;
+  final headers = [
+    for (final (i, q) in set.questions.indexed)
+      q.header.trim().isEmpty ? 'Q${i + 1}' : q.header.trim(),
+  ];
+  final starts = <int>[];
+  var from = 0;
+  for (final header in headers) {
+    final at = line.indexOf(header, from);
+    if (at < 0) return null;
+    starts.add(at);
+    from = at + header.length;
+  }
+  return [
+    for (var i = 0; i < headers.length; i++)
+      line
+          .substring(
+            starts[i] + headers[i].length,
+            i + 1 < headers.length ? starts[i + 1] : line.length,
+          )
+          .contains(RegExp('[✔√]')),
+  ];
+}
 
 /// The highlighted row of the question, or null. Two under the tab bar is
 /// a grid that drew a redraw one row off (Claude Code 2.1.300 on Devanagari
 /// measured per cluster): which one Claude means cannot be told, so neither.
-int? _highlight(List<String> rows) {
+int? _highlight(List<String> rows, [AgentQuestionSet? set]) {
   final last = rows.lastIndexWhere(_isHighlighted);
   if (last < 0) return null;
-  final bar = _tabBar(rows, last);
+  final bar = set == null
+      ? rows.lastIndexWhere(
+          (row) => _tabMark.hasMatch(row) && !_numbered.hasMatch(row),
+          last,
+        )
+      : _tabBar(rows, last, set);
   if (bar >= 0 && rows.skip(bar + 1).where(_isHighlighted).length > 1) {
     return null;
   }

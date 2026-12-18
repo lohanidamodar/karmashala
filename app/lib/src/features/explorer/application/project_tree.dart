@@ -239,12 +239,14 @@ final projectSessionLocationsProvider = Provider.autoDispose
     .family<List<SessionLocation>, String>((ref, projectId) {
       // The tree draws each session's name and status under its directory, so
       // almost everything about a row reaches here — but not a permission mode.
+      // Activity too: the tree orders a project's sessions by it.
       ref.watchSessionKinds(const {
         SessionChangeKind.membership,
         SessionChangeKind.title,
         SessionChangeKind.status,
         SessionChangeKind.placement,
         SessionChangeKind.workspace,
+        SessionChangeKind.activity,
       });
       final workspace = ref.read(workspaceDataProvider);
       final sessionDao = ref.read(sessionsDataProvider);

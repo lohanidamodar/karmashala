@@ -82,7 +82,7 @@ class _TodosGlanceBodyState extends ConsumerState<TodosGlanceBody> {
           IconButton(
             key: const ValueKey('todos-glance-add-button'),
             tooltip: 'Add a todo',
-            visualDensity: VisualDensity.compact,
+            visualDensity: UiDensity.of(context).controlDensity,
             iconSize: UiDensity.of(context).iconSmall,
             onPressed: () {
               ref.read(todoComposerFocusProvider.notifier).request();
@@ -142,7 +142,7 @@ class _TodosGlanceBodyState extends ConsumerState<TodosGlanceBody> {
             suffixIcon: IconButton(
               key: const ValueKey('todos-glance-add-button'),
               tooltip: 'Add',
-              visualDensity: VisualDensity.compact,
+              visualDensity: UiDensity.of(context).controlDensity,
               iconSize: UiDensity.of(context).iconSmall,
               onPressed: _add,
               icon: const Icon(AppIcons.plus),

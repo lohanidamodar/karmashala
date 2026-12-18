@@ -188,8 +188,11 @@ class ServerAgentWork implements AgentWork {
     AgentWorkRequest<Object?> request,
   ) async => switch (request) {
     UsageCurrent() => usage.states(),
+    // A client's Refresh is a person asking: an account read only then
+    // (Antigravity) is read too.
     UsageRefresh(:final accountKey) => await usage.refresh(
       accountKey: accountKey,
+      asked: true,
     ),
     AccountsCurrent(:final installationId) => await accounts.current(
       installationId,

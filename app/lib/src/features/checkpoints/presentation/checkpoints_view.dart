@@ -76,7 +76,7 @@ class _CheckpointsViewState extends ConsumerState<CheckpointsView> {
     if (!asked.hasValue && !asked.hasError) {
       return const Center(
         child: InlineSpinner(
-          size: InlineSpinnerSize.medium,
+          size: InlineSpinnerSize.large,
           semanticsLabel: 'Reading checkpoints',
         ),
       );
@@ -385,7 +385,7 @@ class _FileRow extends StatelessWidget {
           ),
           IconButton(
             tooltip: 'Restore this file only',
-            visualDensity: VisualDensity.compact,
+            visualDensity: UiDensity.of(context).controlDensity,
             icon: const Icon(
               AppIcons.arrowCounterClockwise,
               size: Chrome.iconAction,

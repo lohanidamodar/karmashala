@@ -19,7 +19,7 @@ class _RunDetail extends ConsumerWidget {
         PaneSubToolbar(
           leading: IconButton(
             iconSize: Chrome.icon,
-            visualDensity: VisualDensity.compact,
+            visualDensity: UiDensity.of(context).controlDensity,
             tooltip: 'Back to the runs',
             icon: const Icon(AppIcons.arrowLeft),
             onPressed: () =>
@@ -161,14 +161,14 @@ class _RunActionsState extends ConsumerState<_RunActions> {
       else
         IconButton(
           iconSize: Chrome.icon,
-          visualDensity: VisualDensity.compact,
+          visualDensity: UiDensity.of(context).controlDensity,
           tooltip: 'Write the markdown report and copy its path',
           icon: const Icon(AppIcons.article),
           onPressed: _export,
         ),
       IconButton(
         iconSize: Chrome.icon,
-        visualDensity: VisualDensity.compact,
+        visualDensity: UiDensity.of(context).controlDensity,
         tooltip: 'Copy the artifact folder',
         icon: const Icon(AppIcons.copy),
         onPressed: () => Clipboard.setData(
@@ -177,7 +177,7 @@ class _RunActionsState extends ConsumerState<_RunActions> {
       ),
       IconButton(
         iconSize: Chrome.icon,
-        visualDensity: VisualDensity.compact,
+        visualDensity: UiDensity.of(context).controlDensity,
         tooltip: 'Delete this run',
         icon: const Icon(AppIcons.trash),
         onPressed: _delete,

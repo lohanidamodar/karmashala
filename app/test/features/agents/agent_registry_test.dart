@@ -117,57 +117,35 @@ const List<_AgentGolden> _goldens = [
     adapter: CodexAdapter,
     executable: 'codex',
     baseArguments: ['app-server'],
-    defaultSelection: 'approval=on-request;sandbox=workspace-write',
-    // **Two** axes, which is the shape the shared enum could not hold: a
-    // sandbox bounding what may be written and an approval policy deciding
-    // what must be asked. Both reach the command line, sandbox first, and the
-    // canonical string sorts them by axis id.
+    defaultSelection: 'mode=workspace-write',
+    // Codex's own four modes, as its /permissions (0.166.0) and its app's
+    // composer dropdown offer them: Read only, Ask for approval, Approve for
+    // me, Full access. Each is the flags Codex documents for it; Approve for
+    // me is one flag Codex refuses beside --sandbox or --ask-for-approval.
     //
     // Two approval values have been retired out from under this table by the
     // real CLI — `on-failure` (0.145.0) and `untrusted` (0.151.0) — and each
     // time the agent refused to launch. See built_in_agents.dart for both
     // transcripts.
     permissionArguments: {
-      'approval=on-request;sandbox=read-only': [
+      'mode=read-only': [
         '--sandbox',
         'read-only',
         '--ask-for-approval',
         'on-request',
       ],
-      'approval=never;sandbox=read-only': [
-        '--sandbox',
-        'read-only',
-        '--ask-for-approval',
-        'never',
-      ],
-      'approval=on-request;sandbox=workspace-write': [
+      'mode=workspace-write': [
         '--sandbox',
         'workspace-write',
         '--ask-for-approval',
         'on-request',
       ],
-      'approval=never;sandbox=workspace-write': [
-        '--sandbox',
-        'workspace-write',
-        '--ask-for-approval',
-        'never',
-      ],
-      'approval=on-request;sandbox=danger-full-access': [
-        '--sandbox',
-        'danger-full-access',
-        '--ask-for-approval',
-        'on-request',
-      ],
-      'approval=never;sandbox=danger-full-access': [
+      'mode=auto': ['--approve-for-me'],
+      'mode=agent-full-access': [
         '--sandbox',
         'danger-full-access',
         '--ask-for-approval',
         'never',
-      ],
-      // One flag replaces both, so the approval axis contributes nothing and
-      // its two rows collapse into this one — 7 selections for a 4x2 product.
-      'approval=on-request;sandbox=bypass-all': [
-        '--dangerously-bypass-approvals-and-sandbox',
       ],
     },
     resumeArguments: ['--resume', 'sid'],

@@ -20,6 +20,7 @@ export 'src/presentation/device_section_header.dart';
 export 'src/presentation/device_start_options.dart';
 export 'src/presentation/device_stream_status.dart';
 export 'src/presentation/device_touch_surface.dart';
+export 'src/presentation/ios_device_list.dart';
 export 'src/presentation/simulator_list.dart';
 export 'src/presentation/simulator_live_pane.dart';
 export 'src/presentation/simulator_slimming_dialog.dart'

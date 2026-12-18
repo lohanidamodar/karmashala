@@ -237,6 +237,11 @@ class RecordingToolSet extends ServerToolSet {
         await recorder.startScreenRecord(android, service);
       case final SimulatorTarget simulator:
         await recorder.startSimulatorRecording(simulator);
+      case final IosDeviceTarget device:
+        throw StateError(
+          '${device.label} is a physical iPhone, and devicectl cannot record '
+          'its screen. Record an iOS Simulator instead.',
+        );
     }
     final now = recorder.state;
     if (now is! DeviceRecordingActive) {

@@ -49,8 +49,8 @@ class BoundPane {
   /// The conversation the row names today.
   final String conversationId;
 
-  /// Whether this session was started in the directory the hook reports. False
-  /// is not evidence against a pane: an agent's live directory moves.
+  /// Whether the directory the hook reports is the one this session was
+  /// started in, or below it.
   final bool startedHere;
 
   /// When [conversationId] last reported a hook, or null for one that has not
@@ -73,7 +73,14 @@ class BoundPane {
 /// inherits the same id, which is why the pane's own conversation still being
 /// live refuses it.
 ///
-/// Without it, by elimination from [panes]:
+/// Without it, a hook from a folder no pane was started in or below
+/// ([hookFolderKnown] and no pane [BoundPane.startedHere]) moves nothing. Every
+/// pane the app launches carries its id, so such a hook came from an agent run
+/// outside Karmashala — Codex Desktop, or a CLI in a plain terminal — whose
+/// hooks fire all the same. Handing its conversation to an idle pane cost the
+/// owner two sessions on 2026-12-15.
+///
+/// Otherwise, by elimination from [panes]:
 ///
 /// 1. A pane whose conversation reported **after** the unknown one first did
 ///    ([firstHeardAt]) is not it: both are alive at once.
@@ -90,6 +97,7 @@ String? sessionToRebind({
   required DateTime now,
   DateTime? firstHeardAt,
   String? claimedBy,
+  bool hookFolderKnown = false,
   Duration quietFor = kRebindQuietFor,
 }) {
   bool quiet(BoundPane pane) =>
@@ -105,6 +113,8 @@ String? sessionToRebind({
     final pane = claimed.single;
     return pane.ended || quiet(pane) ? pane.sessionId : null;
   }
+
+  if (hookFolderKnown && !panes.any((pane) => pane.startedHere)) return null;
 
   final since = firstHeardAt ?? now;
   final notConcurrent = [

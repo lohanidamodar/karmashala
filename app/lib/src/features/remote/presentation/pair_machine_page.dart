@@ -108,7 +108,9 @@ class PairMachinePage extends StatelessWidget {
           body: SafeArea(
             child: Center(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 640),
+                constraints: const BoxConstraints(
+                  maxWidth: Chrome.formPageWidth,
+                ),
                 child: Padding(
                   padding: const EdgeInsets.all(Insets.xl),
                   child: PairMachinePage(
@@ -161,18 +163,16 @@ class PairMachinePage extends StatelessWidget {
             key: const Key('pair-machine-paste'),
             icon: const Icon(AppIcons.clipboardText),
             label: const Text('Paste the code instead'),
-            onPressed: () => open(
-              PairMachineCodeScreen(pairer: pairer, byAddress: false),
-            ),
+            onPressed: () =>
+                open(PairMachineCodeScreen(pairer: pairer, byAddress: false)),
           ),
           const SizedBox(height: Insets.sm),
           OutlinedButton.icon(
             key: const Key('pair-machine-address'),
             icon: const Icon(AppIcons.globe),
             label: const Text('Add a machine by address'),
-            onPressed: () => open(
-              PairMachineCodeScreen(pairer: pairer, byAddress: true),
-            ),
+            onPressed: () =>
+                open(PairMachineCodeScreen(pairer: pairer, byAddress: true)),
           ),
         ],
       ),

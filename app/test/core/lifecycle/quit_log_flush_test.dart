@@ -96,4 +96,24 @@ void main() {
       );
     },
   );
+
+  test('the settle and the last lines are on disk before the window goes, '
+      'where the process ends on Windows', () async {
+    final ended = Completer<void>();
+    String? atDestroy;
+    final natives = FakeNatives()
+      ..window.onDestroy = () => atDestroy = logOnDisk();
+    final service = await AppLifecycle(container).startSystemIntegration(
+      adapters: natives.adapters,
+      registerOsQuit: (_) {},
+      endProcess: ended.complete,
+    );
+    service.onWindowClose();
+    await ended.future;
+
+    expect(atDestroy, contains('destroying the window'));
+    if (Platform.isWindows) {
+      expect(atDestroy, contains('unix sockets at exit'));
+    }
+  });
 }

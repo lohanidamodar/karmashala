@@ -361,6 +361,9 @@ extension TerminalTabVerbs on TerminalSessionsController {
 
   TerminalTab? _tabContaining(String paneId) => _tabById(_paneOwner[paneId]);
 
+  /// Whether some tab holds [paneId].
+  bool hasTabFor(String paneId) => _tabContaining(paneId) != null;
+
   /// Puts [paneId] on screen wherever it lives: focused in its own tab, or
   /// — for one with no tab — in a tab of its own.
   String _showPane(String paneId, {OpenBehind? behind}) {

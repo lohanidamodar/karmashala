@@ -14,6 +14,9 @@ class FakeRunsWork {
   /// The browser as the server holds it; [setBrowser] tells every window.
   var browser = const BrowserState();
 
+  /// What `FlutterRunConfigs` answers, for any project.
+  var runConfigs = <FlutterRunConfiguration>[];
+
   /// Every Flutter and browser request asked, in order.
   final asked = <DataRequest<Object?>>[];
 
@@ -64,7 +67,54 @@ class FakeRunsWork {
   /// Whether a window follows app [appId]'s console now.
   bool following(String appId) => _consoles.containsKey(appId);
 
+  /// Sends [text] (as UTF-8 [bytes] when given) on the remote run
+  /// [paneId]'s `run.output`, as one batch of `{"b": base64}` items; with
+  /// [ended] the run stops there. Held until a window opens it — its recent
+  /// output, as the server's first batch is.
+  void runOutput(
+    String paneId, {
+    String? text,
+    List<List<int>>? chunks,
+    String? ended,
+  }) {
+    final items = <Object?>[
+      if (text != null) {'b': base64Encode(utf8.encode(text))},
+      for (final chunk in chunks ?? const <List<int>>[])
+        {'b': base64Encode(chunk)},
+    ];
+    final batch = DataStreamItems(0, items, ended: ended);
+    final open = _runOutputs[paneId];
+    if (open == null) {
+      (_runOutputBacklog[paneId] ??= []).add(batch);
+      return;
+    }
+    open.add(batch);
+    if (ended != null) unawaited(open.close());
+  }
+
+  /// Whether a window follows the remote run [paneId]'s output now.
+  bool followingRun(String paneId) => _runOutputs.containsKey(paneId);
+
+  final _runOutputs = <String, StreamController<DataStreamItems>>{};
+  final _runOutputBacklog = <String, List<DataStreamItems>>{};
+
+  Stream<DataStreamItems> _openRunOutput(String key) {
+    late final StreamController<DataStreamItems> controller;
+    controller = StreamController<DataStreamItems>(
+      onListen: () {
+        _runOutputs[key] = controller;
+        for (final batch in _runOutputBacklog.remove(key) ?? const []) {
+          controller.add(batch);
+          if (batch.ended != null) unawaited(controller.close());
+        }
+      },
+      onCancel: () => _runOutputs.remove(key),
+    );
+    return controller.stream;
+  }
+
   Stream<DataStreamItems> _open(String source, String key) {
+    if (source == kRunOutputStream) return _openRunOutput(key);
     late final StreamController<DataStreamItems> controller;
     final id = ++_streamIds;
     controller = StreamController<DataStreamItems>(
@@ -108,9 +158,15 @@ class FakeRunsWork {
         executable: 'flutter',
         version: '3.41.0',
       ),
-      FlutterRunConfigs() => const <FlutterRunConfiguration>[],
+      FlutterRunConfigs() => [...runConfigs],
       FlutterRunConfigSave(:final configuration) => configuration,
       FlutterRunConfigDelete() => const DataAck(),
+      // Another machine's device: the server syncs and runs there, and
+      // answers with that machine's pane behind its peer id.
+      FlutterRunStart(:final deviceId?)
+          when splitRemoteDeviceId(deviceId) != null =>
+        'flutter run is starting on $deviceId in session '
+            '${splitRemoteDeviceId(deviceId)!.peerId}/hosted-1.',
       FlutterRunStart() => 'flutter run is running in session hosted-1.',
     };
   }

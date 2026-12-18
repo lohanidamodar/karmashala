@@ -46,7 +46,6 @@ export 'src/agents/acp/antigravity_acp_descriptor.dart';
 export 'src/agents/acp/grok_descriptor.dart';
 export 'src/agents/antigravity/antigravity_adapter.dart';
 export 'src/agents/antigravity/antigravity_descriptor.dart';
-export 'src/agents/antigravity/antigravity_model_list.dart';
 export 'src/agents/antigravity/antigravity_store.dart';
 export 'src/agents/claude_code/claude_code_adapter.dart';
 export 'src/agents/claude_code/claude_code_descriptor.dart';

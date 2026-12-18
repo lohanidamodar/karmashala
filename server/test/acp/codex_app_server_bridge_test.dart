@@ -40,7 +40,7 @@ const _spec = AcpLaunchSpec(
     PermissionRisk.readOnly: ['read-only', 'plan'],
     PermissionRisk.ask: ['workspace-write'],
     PermissionRisk.acceptEdits: ['workspace-write'],
-    PermissionRisk.autoRun: ['agent', 'auto'],
+    PermissionRisk.autoRun: ['auto'],
     PermissionRisk.bypass: ['agent-full-access'],
   },
   screenedModes: {'auto'},
@@ -130,6 +130,12 @@ void main() {
     expect(codex.callsTo('initialize').single['capabilities'], {
       'experimentalApi': true,
       'requestAttestation': false,
+      // MCP servers are told their apps can be shown.
+      'extensions': {
+        'io.modelcontextprotocol/ui': {
+          'mimeTypes': ['text/html;profile=mcp-app'],
+        },
+      },
     });
     expect(codex.notifications, contains('initialized'));
 
@@ -267,8 +273,16 @@ void main() {
         'read-only',
         'workspace-write',
         'auto',
-        'agent',
         'agent-full-access',
+      ]);
+      // Codex's own names: its app's composer dropdown and 0.166.0's
+      // /permissions.
+      expect(modes.availableModes.map((m) => m.name), [
+        'Plan',
+        'Read only',
+        'Ask for approval',
+        'Approve for me',
+        'Full access',
       ]);
       // The thread opened in workspace-write; the session's rung moved it.
       expect(modes.currentModeId, 'read-only');
@@ -314,13 +328,13 @@ void main() {
     expect(effort.choices.map((c) => c.value), ['high', 'xhigh']);
     expect(effort.currentValue, 'high');
     await runtime.setConfigOption('reasoning_effort', 'xhigh');
-    await runtime.setMode('agent');
+    await runtime.setMode('auto');
     await runtime.send('Go deep');
     await runtime.awaitTurn();
     final turn = codex.callsTo('turn/start').single;
     expect(turn['model'], 'gpt-deep');
     expect(turn['effort'], 'xhigh');
-    expect(turn['approvalPolicy'], 'never');
+    expect(turn['approvalPolicy'], 'on-request');
     expect((turn['sandboxPolicy']! as Map)['writableRoots'], ['/extra']);
     await runtime.stop();
   });
@@ -499,12 +513,11 @@ void main() {
       expect(ask.options.map((o) => (o.id, o.kind)), [
         ('workspace-write', 'allow_once'),
         ('auto', 'allow_once'),
-        ('agent', 'allow_once'),
         ('agent-full-access', 'allow_once'),
         ('plan', 'reject_once'),
       ]);
       final answer = await runtime.answerPermission(approve: true);
-      expect(answer.answered, contains('Workspace write'));
+      expect(answer.answered, contains('Ask for approval'));
       expect(await runtime.awaitTurn(), StopReason.endTurn);
       final turns = codex.callsTo('turn/start');
       expect(turns, hasLength(2));
@@ -591,6 +604,24 @@ void main() {
     await runtime.stop();
   });
 
+  test("a thread the Codex app put under its guardian_subagent reviewer "
+      'shows Approve for me', () async {
+    final codex = FakeCodexAppServer();
+    final runtime = runtimeOver(codex);
+    await runtime.start();
+    addTearDown(runtime.stop);
+    codex.notify('thread/settings/updated', {
+      'threadId': 'thr-new',
+      'threadSettings': {
+        'approvalPolicy': 'on-request',
+        'approvalsReviewer': 'guardian_subagent',
+        'sandboxPolicy': {'type': 'workspaceWrite'},
+      },
+    });
+    await pump(40);
+    expect(runtime.modes!.currentModeId, 'auto');
+  });
+
   test('a model and effort picked mid-turn survive settings and rerouting '
       'from the old turn', () async {
     final finish = Completer<void>();
@@ -639,13 +670,13 @@ void main() {
     final runtime = runtimeOver(codex);
     await runtime.start();
     addTearDown(runtime.stop);
-    await runtime.setMode('agent');
+    await runtime.setMode('auto');
     codex.notify('thread/settings/updated', {
       'threadId': 'thr-new',
       'threadSettings': {'model': 'gpt-fast', 'effort': 'low'},
     });
     await pump(40);
-    expect(runtime.modes!.currentModeId, 'agent');
+    expect(runtime.modes!.currentModeId, 'auto');
 
     codex.notify('thread/settings/updated', {
       'threadId': 'thr-new',
@@ -1268,6 +1299,23 @@ void main() {
     await codex.die(0);
   });
 
+  for (final message in [
+    'Model not found',
+    'Working directory does not exist',
+    'Method not found: thread/resume',
+  ]) {
+    test('resume preserves the thread when Codex reports "$message"', () async {
+      final codex = FakeCodexAppServer()..resumeFailure = message;
+      final runtime = runtimeOver(codex, resumeSessionId: 'thr-old');
+      addTearDown(runtime.stop);
+      await expectLater(
+        runtime.start(),
+        throwsA(predicate((e) => e.toString().contains(message))),
+      );
+      expect(codex.callsTo('thread/start'), isEmpty);
+    });
+  }
+
   test('a session the old adapter started, which Codex does not hold, goes '
       'on as a fresh thread and says so', () async {
     final codex = FakeCodexAppServer();
@@ -1681,6 +1729,41 @@ void main() {
     await runtime.stop();
   });
 
+  test('repeated question text keeps each answer with its Codex ID', () async {
+    late Future<Object?> answered;
+    final codex = asking([
+      for (final id in ['frontend', 'backend'])
+        {
+          ...question(id, 'Which region?', ['east', 'west']),
+          'header': id,
+        },
+    ], (a) => answered = a);
+    final runtime = runtimeOver(codex);
+    addTearDown(runtime.stop);
+    await runtime.start();
+    await runtime.send('Deploy both');
+    await pump(40);
+    final result = await runtime.answerQuestion(
+      toolUseId: runtime.openQuestion!.toolUseId,
+      answers: const [
+        AgentQuestionAnswer.option(0),
+        AgentQuestionAnswer.option(1),
+      ],
+    );
+    expect(await answered, {
+      'answers': {
+        'frontend': {
+          'answers': ['east'],
+        },
+        'backend': {
+          'answers': ['west'],
+        },
+      },
+    });
+    expect(result.answered, 'east; west');
+    await runtime.awaitTurn();
+  });
+
   test('a non-blocking question says Codex carries on, and closes when '
       'Codex resolves it itself', () async {
     late Future<Object?> answered;
@@ -1919,6 +2002,40 @@ void main() {
       await runtime.awaitTurn();
       await runtime.stop();
     });
+
+    test(
+      'a non-finite number cancels the form and leaves Codex connected',
+      () async {
+        late Future<Object?> answered;
+        final codex = eliciting({
+          'mode': 'form',
+          'message': 'Estimate',
+          'requestedSchema': {
+            'type': 'object',
+            'properties': {
+              'hours': {'type': 'number'},
+            },
+          },
+        }, (a) => answered = a);
+        final runtime = runtimeOver(codex);
+        addTearDown(runtime.stop);
+        await runtime.start();
+        for (final input in ['1e999', 'NaN', '-Infinity', '1.5']) {
+          await runtime.send('Estimate');
+          await pump(40);
+          await runtime.answerQuestion(
+            toolUseId: runtime.openQuestion!.toolUseId,
+            answers: [AgentQuestionAnswer.text(input)],
+          );
+          expect(await answered, {
+            'action': input == '1.5' ? 'accept' : 'cancel',
+            'content': input == '1.5' ? {'hours': 1.5} : null,
+            '_meta': null,
+          });
+          await runtime.awaitTurn();
+        }
+      },
+    );
 
     for (final (what, request) in <(String, JsonMap)>[
       (

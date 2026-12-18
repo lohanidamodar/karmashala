@@ -121,24 +121,33 @@ final class AgentCapabilities {
     this.mcpCapabilities = const McpCapabilities(),
     this.supportsLogout = false,
     this.additionalDirectories = false,
+    this.resumeSession = false,
+    this.closeSession = false,
+    this.listSessions = false,
     this.raw = const {},
   });
 
-  factory AgentCapabilities.fromJson(JsonMap json) => AgentCapabilities(
-    loadSession: json.boolean('loadSession') ?? false,
-    promptCapabilities: PromptCapabilities.fromJson(
-      json.object('promptCapabilities') ?? const {},
-    ),
-    mcpCapabilities: McpCapabilities.fromJson(
-      json.object('mcpCapabilities') ?? const {},
-    ),
-    // `auth.logout` is `{}` when supported, absent or null when not.
-    supportsLogout: json.object('auth')?.object('logout') != null,
-    additionalDirectories:
-        json.object('sessionCapabilities')?.object('additionalDirectories') !=
-        null,
-    raw: json,
-  );
+  factory AgentCapabilities.fromJson(JsonMap json) {
+    // Each session capability is `{}` when offered, absent or null when not.
+    final session = json.object('sessionCapabilities');
+    bool offers(String name) => session?.object(name) != null;
+    return AgentCapabilities(
+      loadSession: json.boolean('loadSession') ?? false,
+      promptCapabilities: PromptCapabilities.fromJson(
+        json.object('promptCapabilities') ?? const {},
+      ),
+      mcpCapabilities: McpCapabilities.fromJson(
+        json.object('mcpCapabilities') ?? const {},
+      ),
+      // `auth.logout` is `{}` when supported, absent or null when not.
+      supportsLogout: json.object('auth')?.object('logout') != null,
+      additionalDirectories: offers('additionalDirectories'),
+      resumeSession: offers('resume'),
+      closeSession: offers('close'),
+      listSessions: offers('list'),
+      raw: json,
+    );
+  }
 
   final bool loadSession;
   final PromptCapabilities promptCapabilities;
@@ -150,6 +159,16 @@ final class AgentCapabilities {
   /// Whether `session/new` and `session/load` take `additionalDirectories`
   /// (`sessionCapabilities.additionalDirectories` is `{}`).
   final bool additionalDirectories;
+
+  /// Whether the agent answers `session/resume`, which reopens a session
+  /// without replaying it (`sessionCapabilities.resume`).
+  final bool resumeSession;
+
+  /// Whether the agent answers `session/close` (`sessionCapabilities.close`).
+  final bool closeSession;
+
+  /// Whether the agent answers `session/list` (`sessionCapabilities.list`).
+  final bool listSessions;
   final JsonMap raw;
 
   JsonMap toJson() => {

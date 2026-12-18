@@ -4,6 +4,7 @@ library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:karmashala_device_pane/ports.dart' show simulatorPreviewId;
 import 'package:karmashala_device_pane/providers.dart' show AndroidDevice;
 import 'package:karmashala_terminal_core/geometry.dart';
 
@@ -41,15 +42,52 @@ void activateTerminalTab(WidgetRef ref, String tabId) {
 /// stream of the same phone. A new one opens **on the side** — beside the
 /// work, in the group other previews are in — so the phone is watched next
 /// to what drives it, not instead of it (owner, 2026-10-01).
-void openDevicePreviewTab(WidgetRef ref, AndroidDevice device) {
+void openDevicePreviewTab(WidgetRef ref, AndroidDevice device) =>
+    openRemoteDevicePreviewTab(ref, device.serial);
+
+/// [openDevicePreviewTab] for an iOS Simulator: its tab is keyed by
+/// [simulatorPreviewId], beside the Android previews.
+void openSimulatorPreviewTab(WidgetRef ref, String udid) =>
+    openRemoteDevicePreviewTab(ref, simulatorPreviewId(udid));
+
+/// Whether a preview tab for [id] — a serial or a simulator's preview id —
+/// is still open in the workbench.
+bool Function(String id) devicePreviewTabOpen(Ref ref) =>
+    (id) => ref
+        .read(terminalSessionsControllerProvider.notifier)
+        .hasTabFor(devicePreviewPaneId(id));
+
+/// [openDevicePreviewTab] by id alone — for a device on another machine
+/// (`<peerId>/<localId>`), whose tab shows its "slow live" screen.
+void openRemoteDevicePreviewTab(WidgetRef ref, String deviceId) {
   final tabId = ref
       .read(terminalSessionsControllerProvider.notifier)
       .openDocumentBeside(
-        devicePreviewPaneId(device.serial),
+        devicePreviewPaneId(deviceId),
         sharesGroup: isDevicePreviewPane,
       );
   activateTerminalTab(ref, tabId);
 }
+
+/// Opens the output of a run on another machine — [remotePaneId] is
+/// `<peerId>/<paneId>` — as a read-only tab beside the work, or brings the
+/// one already open forward.
+void openRemoteRunTab(WidgetRef ref, String remotePaneId) {
+  final tabId = ref
+      .read(terminalSessionsControllerProvider.notifier)
+      .openDocumentBeside(
+        remoteRunPaneId(remotePaneId),
+        sharesGroup: isRemoteRunPane,
+      );
+  activateTerminalTab(ref, tabId);
+}
+
+/// What the run bar opens a remote run's output with: [openRemoteRunTab],
+/// unless a test watches the call instead.
+final remoteRunOpenerProvider =
+    Provider<void Function(WidgetRef ref, String remotePaneId)>(
+      (ref) => openRemoteRunTab,
+    );
 
 /// Opens the file browser on [leftEnvironmentId] and [rightEnvironmentId], or
 /// brings forward the one already open on that pair. The two machines and the

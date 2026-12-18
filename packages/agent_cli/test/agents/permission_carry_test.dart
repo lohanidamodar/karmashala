@@ -166,7 +166,7 @@ void main() {
       expect(carried.fit, PermissionModeFit.approximate);
       expect(carried.changed, isTrue);
       expect(carried.risk, PermissionRisk.readOnly);
-      expect(carried.selection.valueFor('sandbox'), 'read-only');
+      expect(carried.selection.valueFor('mode'), 'read-only');
       expect(carried.summary, contains('no more permissive'));
     });
 

@@ -229,6 +229,58 @@ void main() {
     });
   });
 
+  group('a parent and its own sub-sessions', () {
+    // kid is me's child and ran alone in kidTree; sib ran in sharedTree too.
+    const parents = {'kid': 'me'};
+    const ranIn = {
+      'kidTree': ['kid'],
+      'sharedTree': ['kid', 'sib'],
+    };
+
+    setUp(() {
+      tools = _Recording(['session_end', 'worktree_remove']);
+      relay = McpToolRelay(
+        tools: ServerTools([tools]),
+        operatorGranted: granted.contains,
+        toolAccess: McpToolAccessLookup(
+          policy: () => McpToolAccessPolicy.defaults,
+          projectOf: (_) => 'p1',
+          parentOf: (id) => parents[id],
+          sessionsIn: (id) => ranIn[id],
+        ),
+      );
+    });
+
+    test('ends its child and removes the worktree only it ran in, without '
+        'the grant or a group', () async {
+      expect(
+        await relay.call('session_end', {'sessionId': 'kid'}, 'me'),
+        'ran',
+      );
+      expect(
+        await relay.call('worktree_remove', {'repositoryId': 'kidTree'}, 'me'),
+        'ran',
+      );
+    });
+
+    test('a session that is not its child, and a shared worktree, stay '
+        'refused', () async {
+      await expectLater(
+        relay.call('session_end', {'sessionId': 'sib'}, 'me'),
+        refused('session_end'),
+      );
+      await expectLater(
+        relay.call('worktree_remove', {'repositoryId': 'sharedTree'}, 'me'),
+        refused('worktree_remove'),
+      );
+      await expectLater(
+        relay.call('session_end', {'sessionId': 'me'}, 'kid'),
+        refused('session_end'),
+      );
+      expect(tools.ran, isEmpty);
+    });
+  });
+
   group('with an @ask: grant', () {
     const projects = {'me': 'p1', 'far': 'p2', 'other': 'p3'};
     late Set<(String, String)> mentioned;

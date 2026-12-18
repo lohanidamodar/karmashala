@@ -60,3 +60,43 @@ class DeviceSectionAction extends StatelessWidget {
   Widget build(BuildContext context) =>
       ExplorerRowAction(tooltip: tooltip, icon: icon, onPressed: onPressed);
 }
+
+/// The heading over one machine's devices, when the list holds more than this
+/// machine's: its name, and how its link stands under it ("offline — …").
+/// Above the group labels, so a host reads as the larger grouping.
+class DeviceHostHeader extends StatelessWidget {
+  const DeviceHostHeader({required this.title, this.subtitle, super.key});
+
+  final String title;
+
+  /// One line under the name — how it is reached, or why it is not.
+  final String? subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        DeviceListMetrics.inset,
+        DeviceListMetrics.sectionGap,
+        DeviceListMetrics.inset,
+        0,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.titleSmall,
+          ),
+          if (subtitle != null) ...[
+            const SizedBox(height: Insets.xxs),
+            Text(subtitle!, style: UiDensity.of(context).muted(theme)),
+          ],
+        ],
+      ),
+    );
+  }
+}

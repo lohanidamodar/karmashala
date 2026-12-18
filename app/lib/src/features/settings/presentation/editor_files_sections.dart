@@ -1,3 +1,4 @@
+import 'package:karmashala_ui/primitives.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -137,23 +138,21 @@ class FileBrowsingSection extends ConsumerWidget {
               label: 'File picker',
               help: _blurbFor(inApp),
               controlMaxWidth: 280,
-              control: SegmentedButton<bool>(
+              control: CompactSegmented<bool>(
                 segments: const [
                   ButtonSegment(
                     value: true,
-                    icon: Icon(AppIcons.folderOpen, size: Chrome.icon),
+                    icon: Icon(AppIcons.folderOpen, size: Chrome.iconAction),
                     label: Text('Karmashala'),
                   ),
                   ButtonSegment(
                     value: false,
-                    icon: Icon(AppIcons.stack, size: Chrome.icon),
+                    icon: Icon(AppIcons.stack, size: Chrome.iconAction),
                     label: Text('System dialog'),
                   ),
                 ],
-                selected: {inApp},
-                onSelectionChanged: (values) =>
-                    controller.setUseInAppFilePicker(values.first),
-                showSelectedIcon: false,
+                selected: inApp,
+                onChanged: controller.setUseInAppFilePicker,
               ),
             ),
           if (chosen != null && !FilePickerChoice.isPhone)

@@ -418,4 +418,55 @@ void main() {
     expect(update, isA<UnknownUpdate>());
     expect((update as UnknownUpdate).raw['mood'], 'calm');
   });
+
+  test('sessionCapabilities resume, close and list are read off initialize, '
+      'and each is called', () async {
+    agent = FakeAcpAgent(
+      supportsResume: true,
+      supportsClose: true,
+      supportsList: true,
+      listedSessions: [
+        AcpSessionInfo(
+          sessionId: 'c1',
+          cwd: '/work',
+          title: 'Fix the cart',
+          updatedAt: DateTime.utc(2026, 12, 2, 1),
+        ),
+      ],
+      loadReplay: const [AgentMessageChunk(ContentBlock.text('old'))],
+    );
+    client = AcpAgentClient(agent.clientPeer(), handler: RecordingHandler());
+    final init = await client.initialize(clientInfo: clientInfo);
+    final capabilities = init.agentCapabilities;
+    expect(capabilities.resumeSession, isTrue);
+    expect(capabilities.closeSession, isTrue);
+    expect(capabilities.listSessions, isTrue);
+
+    final replayed = <SessionUpdateEvent>[];
+    final listening = client.updates.listen(replayed.add);
+    await client.resumeSession(sessionId: 'c1', cwd: '/work');
+    expect(agent.resumeSessionParams.single['sessionId'], 'c1');
+    expect(replayed, isEmpty, reason: 'a resume replays nothing');
+    await listening.cancel();
+
+    final listed = await client.listSessions();
+    expect(listed.sessions.single.sessionId, 'c1');
+    expect(listed.sessions.single.title, 'Fix the cart');
+    expect(listed.sessions.single.updatedAt, DateTime.utc(2026, 12, 2, 1));
+    expect(listed.nextCursor, isNull);
+
+    await client.closeSession('c1');
+    expect(agent.closedSessions, ['c1']);
+  });
+
+  test('an agent that advertises none of them reads as offering none', () {
+    final capabilities = AgentCapabilities.fromJson(const {
+      'loadSession': true,
+      'sessionCapabilities': {'additionalDirectories': <String, Object?>{}},
+    });
+    expect(capabilities.additionalDirectories, isTrue);
+    expect(capabilities.resumeSession, isFalse);
+    expect(capabilities.closeSession, isFalse);
+    expect(capabilities.listSessions, isFalse);
+  });
 }

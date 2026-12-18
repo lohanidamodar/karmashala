@@ -13,3 +13,4 @@ export 'src/client/lan_path.dart';
 export 'src/client/relay_candidates.dart';
 export 'src/client/relay_dial.dart';
 export 'src/client/route_pin.dart';
+export 'src/client/server_code_pairing.dart';

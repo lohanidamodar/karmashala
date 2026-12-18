@@ -1,3 +1,4 @@
+import 'package:karmashala_ui/icons.dart';
 import 'package:flutter/material.dart';
 
 import 'package:karmashala_ui/dialogs.dart';
@@ -44,7 +45,10 @@ class _PullRequestDialogState extends State<PullRequestDialog> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return AlertDialog(
-      title: const Text('Open a pull request'),
+      title: const DesktopDialogTitle(
+        icon: AppIcons.gitBranch,
+        title: 'Open a pull request',
+      ),
       content: BoundedDialogContent(
         width: DialogWidth.narrow,
         child: Column(

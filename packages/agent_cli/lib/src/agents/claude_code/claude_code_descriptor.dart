@@ -929,6 +929,13 @@ const claudeCodeDescriptor = AgentDescriptor(
     // Its composer is `────` / `❯ …` / `────`; above it, each message sent
     // is echoed `❯ …` (read off a live session, 2026-11-18).
     ruledInputBox: true,
+    // Newer mode labels omit the cycle hint. Only trust these under a box.
+    inputBoxHints: [
+      'auto mode on',
+      'accept edits on',
+      'plan mode on',
+      '? for shortcuts',
+    ],
   ),
   // Claude Code reads a picture off a path a prompt names — measured in this
   // repo rather than read off `--help`: `SessionMediaOrigin.read` exists

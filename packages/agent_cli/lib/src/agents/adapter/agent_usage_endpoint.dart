@@ -1,15 +1,22 @@
 import 'package:path/path.dart' as p;
 
+import '../../process/command_runner.dart' show CommandResult;
 import '../../util/clock.dart';
 import '../claude_code/claude_auth_service.dart' show ClaudeKeychainCache;
 import '../data/auth_file_io.dart';
 import '../data/usage_http.dart';
 import '../domain/agent_usage.dart';
 
-/// Runs the installation's executable with [arguments] in its environment and
-/// returns whether it exited cleanly. Used by endpoints whose CLI refreshes its
-/// own short-lived OAuth token on disk (such as `agy models`).
-typedef UsageExecutableRunner = Future<bool> Function(List<String> arguments);
+/// Runs the installation's executable — the bare program, without the
+/// arguments a protocol launch leads with — with [arguments] in its
+/// environment, giving up after [timeout]. Answers what it printed and how it
+/// exited, or null when it could not be run at all. Used by endpoints whose
+/// CLI reports its own usage in a headless mode (`agy -p "/usage"`).
+typedef UsageExecutableRunner =
+    Future<CommandResult?> Function(
+      List<String> arguments, {
+      required Duration timeout,
+    });
 
 /// Everything one usage reading may need from the host.
 class UsageReadContext {
@@ -23,6 +30,7 @@ class UsageReadContext {
     required this.io,
     this.homeFromVariable = false,
     this.executablePath,
+    this.executableVersion,
     this.runExecutable,
   });
 
@@ -49,6 +57,9 @@ class UsageReadContext {
 
   /// The installation's executable path, when known.
   final String? executablePath;
+
+  /// The version discovery read off [executablePath], when it read one.
+  final String? executableVersion;
 
   /// Runs [executablePath] in the installation's environment, when available.
   final UsageExecutableRunner? runExecutable;

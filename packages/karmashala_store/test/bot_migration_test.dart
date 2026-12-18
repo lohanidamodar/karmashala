@@ -9,7 +9,7 @@ void main() {
   setUp(() => db = AppDatabase.memory());
   tearDown(() => db.close());
 
-  test('the head is 95', () => expect(db.schemaVersion, 95));
+  test('the head is 97', () => expect(db.schemaVersion, 97));
 
   test('v95 adds a nullable role to sessions', () {
     final role = db

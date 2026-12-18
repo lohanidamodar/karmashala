@@ -111,12 +111,13 @@ void main() {
     String conversationId, {
     String? paneSessionId,
     String event = 'UserPromptSubmit',
+    String cwd = r'C:\src\demo\app',
   }) => rebindSessionFromHook(
     container,
     agentId: AgentIds.claudeCode,
     conversationId: conversationId,
     event: event,
-    body: jsonEncode({'session_id': conversationId, 'cwd': r'C:\src\demo\app'}),
+    body: jsonEncode({'session_id': conversationId, 'cwd': cwd}),
     paneSessionId: paneSessionId,
   );
 
@@ -133,6 +134,44 @@ void main() {
       expect(sessions().getById('s1')!.title, 'Work');
     },
   );
+
+  group('a hook from outside Karmashala (2026-12-15)', () {
+    // The owner's machine: Codex Desktop ran a conversation in another
+    // project. Its hooks named no pane, the one Codex pane here was quiet,
+    // and that pane's row was moved onto the stranger's conversation. The
+    // row then resumed a conversation it never had, and its own came back
+    // as a second, imported session with the same title.
+    test('names no pane and comes from a folder no pane was started in, so '
+        'nothing moves', () async {
+      launched('s1', paneId: 'pane-1');
+      final container = await containerWith(['pane-1']);
+
+      expect(rebind(container, 'cli-new', cwd: r'C:\src\elsewhere'), isNull);
+      expect(sessions().getById('s1')!.externalSessionId, 'cli-s1');
+    });
+
+    test('a folder below the pane\'s own is still that pane\'s', () async {
+      launched('s1', paneId: 'pane-1');
+      final container = await containerWith(['pane-1']);
+
+      expect(rebind(container, 'cli-new', cwd: r'C:\src\demo\app\lib'), 's1');
+    });
+
+    test('a pane naming itself is believed wherever it reports from', () async {
+      launched('s1', paneId: 'pane-1');
+      final container = await containerWith(['pane-1']);
+
+      expect(
+        rebind(
+          container,
+          'cli-new',
+          paneSessionId: 's1',
+          cwd: r'C:\src\elsewhere',
+        ),
+        's1',
+      );
+    });
+  });
 
   test('a pane still reporting keeps its conversation', () async {
     launched('s1', paneId: 'pane-1');

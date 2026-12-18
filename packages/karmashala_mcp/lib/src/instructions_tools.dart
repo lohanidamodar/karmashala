@@ -115,9 +115,13 @@ worktrees** and **Type into panes** (`snippet_insert`, killing a terminal). A
 refused call does nothing, and its error names the tool, its group and the
 two ways in: the group turned on in Settings → Permissions → Tool access (or
 for the project), or Operate Karmashala for this session. Only the person can
-do either. Your own session stays yours to act on. This is not a sandbox:
-devices, the browser, builds, terminals and your shell do not depend on it,
-and they can have effects outside Karmashala.
+do either. Your own session stays yours to act on, and so do your own sub-sessions
+— your children and their descendants: `session_archive`, `session_unarchive`
+and `session_delete` take them whatever is set, and `session_end` on one, or
+`worktree_remove` on a worktree only they ran in, needs neither unless the
+person switched that tool or its group off. This is not a sandbox: devices, the
+browser, builds, terminals and your shell do not depend on it, and they can
+have effects outside Karmashala.
 
 **A successful `session_send` means the text was delivered, and nothing else.**
 
@@ -221,7 +225,9 @@ either for you. It takes only your own children and their
 descendants, and only once they have ended — anything else is refused with the
 reason. Archiving hides and nothing more: the transcript, files and worktree
 stay, its ended descendants go with it (live ones are left and named in
-`leftLive`), and `session_unarchive` brings it back.
+`leftLive`), and `session_unarchive` brings it back. `session_delete` removes
+one for good — there is no undo — and takes only an ended sub-session with no
+sub-sessions of its own; its worktree stays for `worktree_remove`.
 
 **`session_fork_from_checkpoint` delivers two halves, and only one is a
 rewind.** The files go back to the checkpoint you named; the conversation is

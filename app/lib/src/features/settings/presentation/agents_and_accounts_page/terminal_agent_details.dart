@@ -169,16 +169,14 @@ class _AgentBehaviour extends ConsumerWidget {
                 'Also chosen on each New Session card; a session keeps the '
                 'form it started in.',
             stackedFit: SettingsControlFit.start,
-            control: SegmentedButton<AgentRunForm>(
+            control: CompactSegmented<AgentRunForm>(
               key: ValueKey('run-form:$id'),
-              showSelectedIcon: false,
               segments: [
                 for (final form in AgentRunForm.values)
                   ButtonSegment(value: form, label: Text(form.label)),
               ],
-              selected: {settings.runFormFor(id)},
-              onSelectionChanged: (picked) =>
-                  controller.setAgentRunForm(id, picked.first),
+              selected: settings.runFormFor(id),
+              onChanged: (picked) => controller.setAgentRunForm(id, picked),
             ),
           ),
         if (modelKnown)

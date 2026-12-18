@@ -56,6 +56,68 @@ void main() {
     expect(wire.queueState, QueuedState.sent);
   });
 
+  /// A subagent's report reaches the transcript the way a mid-turn prompt
+  /// does — queued, then a `queued_command` — and was drawn as the person's
+  /// message (owner, 2026-12-10). Its `origin` says who sent it.
+  test('a subagent\'s report is a notice, never the person\'s', () async {
+    const report =
+        '<agent-message from="a1b2">\n[Subagent hand-back] The text below '
+        'is the final report.\n  URLs read:\n  - https://example.com\n'
+        '</agent-message>';
+    final file = File('${dir.path}/peer.jsonl')
+      ..writeAsStringSync(
+        [
+          {
+            'type': 'queue-operation',
+            'operation': 'enqueue',
+            'timestamp': '2026-12-10T12:03:30.000Z',
+            'content': report,
+          },
+          {
+            'type': 'queue-operation',
+            'operation': 'remove',
+            'timestamp': '2026-12-10T12:03:34.000Z',
+            'content': report,
+          },
+          {
+            'type': 'attachment',
+            'attachment': {
+              'type': 'queued_command',
+              'prompt': report,
+              'commandMode': 'prompt',
+              'origin': {
+                'kind': 'peer',
+                'from': 'a1b2',
+                'name': 'web-fetch',
+                'handback': true,
+              },
+            },
+          },
+          {
+            'type': 'attachment',
+            'attachment': {
+              'type': 'queued_command',
+              'prompt': 'they claim wild things',
+              'commandMode': 'prompt',
+              'origin': {'kind': 'human'},
+              'humanTurn': true,
+            },
+          },
+        ].map(jsonEncode).join('\n'),
+      );
+
+    final messages = await readCliTranscript(file.path, AgentIds.claudeCode);
+
+    final drawn = [
+      for (final m in messages)
+        if (m.queueState != QueuedState.retired) '${m.role}:${m.text}',
+    ];
+    expect(drawn, [
+      '$kTranscriptNoticeRole:web-fetch reported back',
+      'user:they claim wild things',
+    ]);
+  });
+
   /// Claude Code's own queue: `queue-operation` records, written the moment a
   /// mid-turn message enters it and again when it leaves.
   group('a message waiting in Claude Code\'s own queue', () {

@@ -68,9 +68,7 @@ class ArtifactCard extends ConsumerWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final note = artifactSourceNote(live);
-    final inline =
-        live.kind != ArtifactKind.pdf &&
-        live.size <= _inlineBytes;
+    final inline = live.kind != ArtifactKind.pdf && live.size <= _inlineBytes;
     return Container(
       key: ValueKey('artifact-card-${live.id}'),
       margin: const EdgeInsets.only(top: Insets.sm),
@@ -97,7 +95,7 @@ class ArtifactCard extends ConsumerWidget {
                 children: [
                   Icon(
                     artifactKindIcon(live.kind),
-                    size: 18,
+                    size: Chrome.iconTitle,
                     color: scheme.primary,
                   ),
                   const SizedBox(width: Insets.sm),
@@ -148,7 +146,7 @@ class ArtifactCard extends ConsumerWidget {
                 children: [
                   Icon(
                     AppIcons.warningCircle,
-                    size: 14,
+                    size: Chrome.iconAction,
                     color: scheme.onSurfaceVariant,
                   ),
                   const SizedBox(width: Insets.xs),

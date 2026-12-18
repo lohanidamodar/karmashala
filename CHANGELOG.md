@@ -17,6 +17,80 @@ installs claim the same version name.
 
 ---
 
+## 1.34.37 — 2026-12-17 (build 104)
+
+- **A simulator's live view opens in a tab of its own, with Stop.** An Android device's live view opened as a tab, while an iOS Simulator's took over the Devices pane with no way to stop it. The simulator row's live view now opens a tab named for the simulator, beside the Android previews, with the same Live view / Stop / Restart toolbar. Switching to another tab leaves it running, since WebDriverAgent takes about 20 seconds to come back; closing the tab stops it. One simulator streams at a time: starting a second one's tab takes the picture, and the first says its live view is off.
+
+Checked by widget tests with a faked live view; not yet tried against a running simulator in the app.
+
+## 1.34.36 — 2026-12-17 (build 103)
+
+- **The machine switcher is back on the phone's top bar.** Over a relay, the route's name, the usage button, the bot, search and the needs-you count took the whole bar, and the machine's name, the way to switch machines, was squeezed to nothing. The route is now the switcher's own icon (a globe on a relay, Wi-Fi on your network), and the Machines sheet opens with a Route row for changing it.
+
+Checked by widget tests at 360 px, at text sizes 1.0 and 1.6, with a relay, two usage accounts and sessions waiting; not yet seen on a phone.
+
+## 1.34.35 — 2026-12-16 (build 102)
+
+- **The iOS Simulator live view is back in the macOS release.** Its WebDriverAgent runner is not in the repository, and the CI build did not fetch it, so a simulator row offered only the power button. The release now fetches the pinned runner and refuses to build without it.
+- **Check for updates from the command palette.** It runs the check at once and says what it found: up to date, why the check failed, or the newer release with Update on the message. Settings › About's entry of the same name only went to the button.
+- **Phones keep their link to a server over the hosted relay.** A busy server no longer drops a suspended phone's link within seconds; a slow download no longer hangs up its own link; a phone that changed network redials at once instead of waiting out the relay's dead socket; coming back to the app resumes at once; a link that ended while suspended still answers a returning phone; and a phone's last frames before a drop no longer end the held link. Both ends now log what happens to each relay connection.
+- **Chat can answer Claude Code's questions again.** Claude Code 2.1.346 changed its question tab bar, and every answer from Chat was refused with "never saw any of its questions on screen".
+
+The live view fix is proven only once this release's macOS build passes its new check; the palette command was tested with a faked update controller, not in the running app.
+
+## 1.34.34 — 2026-12-16 (build 101)
+
+- **Sessions no longer turn into duplicates when Codex runs outside Karmashala.** Codex Desktop and a CLI in a plain terminal fire the same hooks Karmashala installs. A conversation Karmashala did not know, from a folder none of its panes was in, could be handed to an idle Codex pane: the session then resumed a conversation it never had, and its own came back as a second, imported session with the same title. Such a hook now moves nothing. Sessions already affected keep their wrong conversation; resume the imported copy and archive the broken one.
+- **Move a session between its terminal and Chat.** "Move to Chat" and "Move to Terminal" in every session menu and the session bar's ··· menu relaunch the same session in the agent's other form on the same conversation: same title, worktree and history. A working session is refused, a running one asks first, and the menu says why when a move is not possible. If the other form cannot start, the session goes back to where it was rather than opening a fresh conversation.
+- **Reply to a message in Chat.** Reply on any message puts a quote above the message box; the agent gets the quote as text, and the sent message shows it, tappable to jump to the original.
+- **Side questions.** Ask something on the side without disturbing the conversation: it forks the session and answers in a side panel (a sheet on phones). Terminal Claude Code and Codex sessions can fork; other agents say they cannot.
+- **Mark up an image before sending.** Annotate on any attached picture opens an editor with numbered pins and notes, boxes, a pen, undo and zoom. Saving attaches the marked-up picture and adds the pins' notes to the message.
+- **MCP Apps open in the browser.** When a Claude Code or Codex tool comes with an interactive page, Chat shows an "Open app" card under its result; the page opens in your browser, served by Karmashala, and anything it tries to do (a tool call, a message) asks you first. Phones and remote clients show the plain result. Known gap: a page can still make WebRTC connections from a nested frame, so a hostile page could send out what its own tool server gave it.
+- **UI consistency across the app.** Eleven dialogs that overflowed on phones, at large text or with the keyboard up now scroll and use the shared dialog sizes and title bar; hand-made segmented pickers and search fields use the shared components; empty, error and loading states match their neighbours; small buttons follow the touch density on phones.
+
+The terminal–Chat move and MCP Apps were verified with fakes and, for MCP Apps, one live Claude Code and Codex turn each; the full flows have not been tried in the running app.
+
+## 1.34.33 — 2026-12-15 (build 100)
+
+- **A project's sessions read most recently used first.** In the Projects panel, each row's age is now the time it is ordered by: a stopped session no longer shows the day it was created while sorted by its last use. A session nothing was observed of is placed by its creation instead of under every other row, and a parent ranks by its most recent sub-session. Quick Open and the Recent section use the same order.
+- **Chat no longer claims an approval the terminal does not show.** Codex, Claude Code and Antigravity menus left higher up the terminal were read as a live prompt and blocked sending; the terminal's state is now read again before a message is sent, so a closed prompt stops blocking at once and a new one reaches Chat.
+- **Real approvals stay in Chat.** A chat agent's pending permission stays visible while it works in the background, a cancelled one clears promptly, and one open Chat view can no longer hide another's approval.
+- **The Media panel shows Codex screenshots in more places.** Pictures returned by Codex custom tools and function output are listed, including in Codex Chat sessions.
+- **Codex Chat keeps its thread** when a resume fails for an unrelated reason, rejects a non-numeric form answer without disconnecting, and keeps separate answers when a question repeats.
+- **Claude Code:** foreground subagent calls complete, subagent tasks stay out of the parent's plan, and replies or thinking are no longer dropped in mixed messages.
+- **Antigravity:** tool results match their calls and record when they finished, run errors are shown, images opened with `view_file` reach the Media panel, a shared folder is no longer claimed by the wrong conversation, and conversation times are read when its database file is missing.
+
+These agent fixes were verified with recorded transcripts, terminal screens and fake agents, not yet in live sessions.
+
+## 1.34.32 — 2026-12-12 (build 99)
+
+- **Recent sessions come first, stopped and archived ones included.** Every session list ordered by the server's live status, which only covers sessions it is watching now, so one used an hour ago and then stopped or archived sorted by the day it was created. The server now keeps when each session was last active on the session itself (schema v97), and the sessions pane, Quick Open and the dashboard order by it. Sessions get that time the next time they are active; one stopped before this release still sorts by its creation date until then.
+- **A Recent section in the sessions pane.** Open under Pinned: the 8 most recently active sessions, from any project, running or stopped. Fold, move or delete it like any section; "New section" offers it again.
+- **Quick Open lists sessions by recency.** With nothing typed, recency alone orders them; being in the repository on screen now only helps a typed search.
+- **Typing never runs dashboard shortcuts.** The message box was switched off while a message sent, and while an agent was asking something, and gave up the keyboard: the next letters went to the dashboard, where S stops a turn and A and D answer an approval. It now keeps the keys — open while sending (what you type then is your next message), read-only while a question holds it.
+- **The Media panel shows Codex conversations' pictures.** Screenshots a Codex tool or script returned are listed, by the tool that took them.
+- **Remote devices (new, not yet tried on a real Mac).** Use another machine's Android emulators, iOS simulators and iPhones through a Karmashala host paired with it (`karmashala_host pair --grants runs`): list them, take screenshots, install, watch the screen live and touch it, and `flutter run` on them from this machine, with the checkout synced over and the VM service tunnelled back. The server README says how to set up a Mac for a Windows PC. Tested end to end between two servers with fake devices only; expect rough edges on real hardware.
+
+## 1.34.31 — 2026-12-10 (build 98)
+
+- **Jump between your own messages.** A rail of markers down the chat's right edge, one per message you sent, the one in view marked; hover it for the list by first line and time, and click to land that message at the top of the view. Alt+↑ / Alt+↓ step between them from anywhere in the chat, the message box included. On a phone, a button opens the same list as a sheet.
+- **Chats open on the newest message, at once.** Opening a chat no longer flashes its older messages and slides down for most of a second: the newest message is on the first frame drawn (2 frames to rest, was 45, in a 400-turn benchmark).
+- **Streaming is lighter.** Each streamed chunk no longer scans every tool output in the conversation for pictures: 30 ms a chunk at 2,000 turns, was 152 ms.
+- **Sending a message no longer pulls Karmashala to the front.** Switching to another app right after Send left you there for a second, then the window came back over it; the message box now waits for you to return before taking the keys.
+- **A subagent's report is no longer shown as your message.** Claude Code delivers it the way it delivers a message you send mid-turn; it now shows as one line, "web-fetch reported back".
+- **The side panel follows the dashboard.** With the Agent dashboard in front, Media, Artifacts, Plan, Checkpoints, Files and Changes describe the card you have open (peeked, or the one the keyboard is on), not whatever tab was in front before.
+
+## 1.34.30 — 2026-12-02 (build 97)
+
+- **Antigravity runs only through its supported routes: ACP and `agy -p`.** Usage is read with `agy -p /usage` in JSON, and only when you press Refresh, never on a timer. The internal quota API, the `agy models` list and the terminal (TUI) form are gone; a terminal Antigravity session says so and offers Switch agent to Antigravity · Chat. Antigravity chats are reopened with ACP `session/resume`, closed with `session/close` and listed with `session/list` (agy 1.5.15 and later) instead of by reading its private files.
+- **Codex's permissions match the Codex app.** Read only, Ask for approval (the default), Approve for me (`--approve-for-me`) and Full access replace the old sandbox × approval grid, in the terminal and ACP forms alike; sessions and settings saved with the old choices read as the matching new one.
+
+## 1.34.29 — 2026-12-01 (build 96)
+
+- **Idle agents can be put to sleep.** Settings › Sessions › Session limits › "Put idle agents to sleep" (off by default, or after 30 minutes to 8 hours) stops an agent that has sat idle that long, freeing its memory — 350–550 MB each. Its conversation is kept: the session reads Asleep, with a moon, and your next message wakes it on the same conversation. An agent that is working, asking, has messages waiting, has children still running, or has no conversation to resume is never put to sleep.
+- **No more leftover processes in WSL.** A one-shot agent command or an ACP agent in WSL now takes everything it started with it when it ends or is killed. Antigravity's MCP servers had been left behind on every timed-out run: 130 of them, about 1.7 GB, over nine days.
+- **Less git for idle sessions.** A checkout nobody is looking at and no agent is working in has its delivery read every 15 minutes instead of every 2; a turn ending or a git write still reads it at once.
+
 ## 1.34.28 — 2026-11-23 (build 95)
 
 - **Updates from GitHub releases.** The app checks for a newer release shortly after launch and every six hours (Settings › About can turn that off, and has "Check for updates"). A notice offers Update, What's new, Skip this version and Later. On Windows the installer downloads, is checked against GitHub's digest, runs silently and restarts the app; an AppImage replaces itself; macOS opens the new DMG; a portable zip, the Linux tarball and a sideloaded APK open the download. A Play install keeps Play's own update.

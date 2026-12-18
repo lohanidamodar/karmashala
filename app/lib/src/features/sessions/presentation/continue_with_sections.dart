@@ -232,7 +232,7 @@ class ContinuePermissionRow extends StatelessWidget {
           children: [
             Text('Runs under', style: theme.textTheme.bodySmall),
             const SizedBox(width: Insets.sm),
-            // Flexible: Codex's label is a pair ("Workspace · On request"),
+            // Flexible: a label can be a pair ("Build · Approve for me"),
             // which is wider than three short words.
             Flexible(
               child: PermissionModePicker(

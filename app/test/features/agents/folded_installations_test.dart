@@ -50,4 +50,25 @@ void main() {
     // Not installed in that form there: unchanged.
     expect(inChosenForm(wslClaude, all, registry, chatChosen), wslClaude);
   });
+
+  test('terminal Antigravity, which Karmashala no longer starts, gives way '
+      'to its chat form, even when chosen', () {
+    final agy = agentInstallation(id: 'g', agentId: AgentIds.antigravity);
+    final agyChat = agentInstallation(
+      id: 'gc',
+      agentId: AgentIds.antigravityAcp,
+    );
+    const none = Settings();
+    final terminalChosen = none.withAgentRunForm(
+      AgentIds.antigravity,
+      AgentRunForm.terminal,
+    );
+    expect(inChosenForm(agy, [agy, agyChat], registry, none), agyChat);
+    expect(
+      inChosenForm(agy, [agy, agyChat], registry, terminalChosen),
+      agyChat,
+    );
+    // Alone, it stays: its launch is refused in words.
+    expect(inChosenForm(agy, [agy], registry, none), agy);
+  });
 }

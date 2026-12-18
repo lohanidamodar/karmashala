@@ -70,6 +70,10 @@ const claudeAcpDescriptor = AgentDescriptor(
       'stdio',
       '--allow-dangerously-skip-permissions',
     ],
+    // MCP servers offer their apps only to a client that can show them;
+    // read live from 2.1.346, which advertised the extension with this set
+    // and not without.
+    environment: {'CLAUDE_CODE_MCP_APPS_HOST': '1'},
     // Hook runs, so a hook's failure or message reaches the chat as a note.
     versionedArguments: [
       AcpVersionedArgument(

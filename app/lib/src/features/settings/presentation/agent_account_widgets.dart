@@ -65,7 +65,7 @@ class AgentAccountCardFrame extends StatelessWidget {
               else
                 IconButton(
                   tooltip: refreshTooltip,
-                  visualDensity: VisualDensity.compact,
+                  visualDensity: UiDensity.of(context).controlDensity,
                   onPressed: onRefresh,
                   icon: const Icon(AppIcons.arrowsClockwise),
                 ),
@@ -231,7 +231,7 @@ class SavedAccountRow extends StatelessWidget {
           ),
           IconButton(
             tooltip: forgetTooltip,
-            visualDensity: VisualDensity.compact,
+            visualDensity: UiDensity.of(context).controlDensity,
             onPressed: onForget,
             icon: const Icon(AppIcons.trash, size: Chrome.iconAction),
           ),

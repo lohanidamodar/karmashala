@@ -3,13 +3,14 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:karmashala/src/app/shell/phone_top_bar.dart';
 import 'package:karmashala/src/core/server/machines.dart';
 import 'package:karmashala/src/core/server/remote_server_access.dart';
 import 'package:karmashala/src/features/remote/application/machines_providers.dart';
-import 'package:karmashala/src/features/remote/presentation/route_switch_sheet.dart';
 import 'package:karmashala/src/features/terminal/application/local_host_providers.dart';
 import 'package:karmashala_remote/client.dart';
 import 'package:karmashala_remote/remote.dart' show CapabilitySet, DeviceId;
+import 'package:karmashala_ui/icons.dart';
 
 const _hostId = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 final _hosted = Uri.parse('wss://relay.example.test');
@@ -114,12 +115,15 @@ void main() {
               serverAccessProvider.overrideWithValue(access),
             ],
             child: const MaterialApp(
-              home: Scaffold(body: Center(child: LinkRouteChip())),
+              home: Scaffold(body: Center(child: PhoneHostSwitcher())),
             ),
           ),
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const ValueKey('link-route-chip')));
+        // The route is chosen from the machine switcher's sheet.
+        await tester.tap(find.byKey(const ValueKey('phone-host-switcher')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('phone-machine-route')));
         await tester.pumpAndSettle();
       }
 
@@ -170,7 +174,8 @@ void main() {
         expect(access.obeyed, [CompanionRoutePin.auto]);
       });
 
-      testWidgets('the chip names the route by host alone', (tester) async {
+      testWidgets('the switcher shows the route as its icon, by host alone in '
+          'its sheet', (tester) async {
         CompanionConnections.debugResetMutations();
         tester.view.physicalSize = size;
         tester.view.devicePixelRatio = 1;
@@ -188,14 +193,41 @@ void main() {
               activeMachineProvider.overrideWithValue(machine),
               serverAccessProvider.overrideWithValue(access),
             ],
-            child: const MaterialApp(home: Scaffold(body: LinkRouteChip())),
+            child: const MaterialApp(home: Scaffold(body: PhoneHostSwitcher())),
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text('198.51.100.7:8787'), findsOneWidget);
+        final switcher = find.byKey(const ValueKey('phone-host-switcher'));
+        // A globe on a relay, in place of the caret; the route said aloud.
+        expect(
+          find.descendant(of: switcher, matching: find.byIcon(AppIcons.globe)),
+          findsOneWidget,
+        );
+        expect(find.byIcon(AppIcons.caretDown), findsNothing);
+        expect(
+          find.bySemanticsLabel(RegExp('route: 198\\.51\\.100\\.7:8787')),
+          findsOneWidget,
+        );
+        await tester.tap(switcher);
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('phone-machine-route')),
+            matching: find.text('198.51.100.7:8787'),
+          ),
+          findsOneWidget,
+        );
+        Navigator.of(tester.element(switcher)).pop();
+        await tester.pumpAndSettle();
         access.debugSetRoute(const LiveLinkRoute(null));
         await tester.pumpAndSettle();
-        expect(find.text('LAN'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: switcher,
+            matching: find.byIcon(AppIcons.wifiHigh),
+          ),
+          findsOneWidget,
+        );
       });
     });
   }

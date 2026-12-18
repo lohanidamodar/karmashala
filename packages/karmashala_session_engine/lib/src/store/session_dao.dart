@@ -157,10 +157,38 @@ class SessionDao implements SessionStatusStore {
   /// Updates only the [status] of session [id].
   @override
   void updateStatus(String id, SessionStatus status) {
-    _db.execute('UPDATE sessions SET status = ? WHERE id = ?;', [
-      status.name,
+    // A row that runs again is awake: every start writes a live status here.
+    _db.execute(
+      status.claimsLive
+          ? 'UPDATE sessions SET status = ?, asleep_at = NULL WHERE id = ?;'
+          : 'UPDATE sessions SET status = ? WHERE id = ?;',
+      [status.name, id],
+    );
+  }
+
+  /// Records that the server put this session's idle agent to sleep at [at]
+  /// ([Session.asleepAt]); its next start clears it ([updateStatus]).
+  void markAsleep(String id, DateTime at) {
+    _db.execute('UPDATE sessions SET asleep_at = ? WHERE id = ?;', [
+      isoFromDate(at),
       id,
     ]);
+  }
+
+  /// Records that session [id]'s agent was seen active at [at]
+  /// ([Session.lastActiveAt]). Only ever forward: an older reading — a source
+  /// that lags, a status replayed after a restart — leaves the row alone.
+  /// Whether the row moved.
+  bool recordLastActive(String id, DateTime at) {
+    final current = getById(id);
+    if (current == null) return false;
+    final known = current.lastActiveAt;
+    if (known != null && !at.isAfter(known)) return false;
+    _db.execute('UPDATE sessions SET last_active_at = ? WHERE id = ?;', [
+      isoFromDate(at),
+      id,
+    ]);
+    return true;
   }
 
   /// Records which pane a session's PTY is in. Separate from [update] because
@@ -567,6 +595,10 @@ class SessionDao implements SessionStatusStore {
       titleByUser: boolFromInt(row['title_by_user']),
       operatorGranted: ((row['operator_granted'] as int?) ?? 0) != 0,
       role: row['role'] as String?,
+      asleepAt: row['asleep_at'] == null ? null : dateFromIso(row['asleep_at']),
+      lastActiveAt: row['last_active_at'] == null
+          ? null
+          : dateFromIso(row['last_active_at']),
     );
   }
 }

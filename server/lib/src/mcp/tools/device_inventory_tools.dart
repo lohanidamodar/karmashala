@@ -32,10 +32,11 @@ class DeviceInventoryTools extends DeviceToolFamily {
     final fleet = await deviceFleet();
     // Three probes awaited together: they share no state, and serialising them
     // only added the slower ones to the wait (simctl 214ms against adb's 41ms).
-    final (android, simulators, avds) = await (
+    final (android, simulators, avds, iosDevices) = await (
       fleet.androidTargets(),
       fleet.simulatorTargets(),
       fleet.avds(),
+      fleet.iosDeviceTargets(),
     ).wait;
 
     final booted = [
@@ -120,6 +121,22 @@ class DeviceInventoryTools extends DeviceToolFamily {
               // a runner inside the simulator. device_ui_dump reports it.
               'coordinateSpace': CoordinateSpace.points.label,
             },
+          },
+      ],
+      // Physical iPhones and iPads (devicectl, macOS only): install, launch
+      // and stop apps, and `flutter run -d <udid>`; no screen, input or logs.
+      'iosDevices': [
+        for (final target in iosDevices)
+          {
+            'udid': target.id,
+            'name': target.device.name,
+            'platform': 'ios',
+            'model': ?target.device.model,
+            'osVersion': ?target.device.osVersion,
+            'connection': ?target.device.connection?.name,
+            'state': target.device.state.name,
+            'ready': target.isReady,
+            'missingReason': target.notReadyReason ?? kIosDeviceLimits,
           },
       ],
       if (bootable.length > shown.length)
@@ -228,6 +245,10 @@ class DeviceInventoryTools extends DeviceToolFamily {
         'note': '${target.label} was already shut down.',
       };
     }
+    // A physical phone is refused before it is claimed: nothing changes on it.
+    if (!driver.can(DeviceCapability.powerOff)) {
+      throw DeviceRefusal(driver.missingReason(DeviceCapability.powerOff)!);
+    }
     // Claimed here rather than at the top of `device_stop_emulator`: an AVD name
     // is not the id a driver holds, and the two branches above change nothing.
     claims.claim(
@@ -259,7 +280,10 @@ const Map<String, Object?> listDevicesSchema = {
       'passed to every other device_* tool. Devices that are not usable '
       '(unauthorized, offline, no installed runtime) are included and marked '
       'so you can explain the problem rather than reporting no devices. '
-      'Coordinates: Android is device pixels, a simulator is points.',
+      'Coordinates: Android is device pixels, a simulator is points. On a '
+      'Mac, physical iPhones and iPads are under "iosDevices" keyed by udid: '
+      'install, launch and stop apps and flutter_run on them, but no '
+      'screenshot, input, UI dump or logs — "missingReason" says why.',
   'inputSchema': {
     'type': 'object',
     'properties': {

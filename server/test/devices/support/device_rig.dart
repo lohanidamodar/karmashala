@@ -39,6 +39,7 @@ class DeviceRig {
     bool simulators = true,
     Clock? clock,
     Duration sdkDiscovery = Duration.zero,
+    DevicectlService? devicectl,
   }) : harness = harness ?? ToolHarness() {
     final at = clock ?? const SystemClock();
     claims = ServerDeviceClaims(
@@ -52,6 +53,9 @@ class DeviceRig {
       runners: FakeCommandRunnerFactory(fallback: runner),
       canRunSimulators: simulators,
       backendFor: (_, _) => backend,
+      // Physical iPhones only when a test scripts devicectl: otherwise the
+      // rig's own runner would be asked for them on every listing.
+      devicectlFor: (_) => devicectl,
       findSdk: (_) async {
         if (sdkDiscovery > Duration.zero) {
           await Future<void>.delayed(sdkDiscovery);

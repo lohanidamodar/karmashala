@@ -180,7 +180,7 @@ class _SecretAskState extends ConsumerState<_SecretAsk> {
               ],
             )
           else
-            Wrap(spacing: Insets.sm, runSpacing: 6, children: buttons),
+            Wrap(spacing: Insets.sm, runSpacing: Insets.xsm, children: buttons),
         ],
       ),
     );

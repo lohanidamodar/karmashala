@@ -127,6 +127,23 @@ class AgentRegistry {
         : id;
   }
 
+  /// A chat form can use its paired form's media reader for a shared store.
+  String mediaRecordAgentOf(String id) {
+    final own = adapterFor(id);
+    final home = own?.descriptor.store;
+    final pairedId = own?.descriptor.chatFormOf;
+    if (own?.media != null || home == null || pairedId == null) return id;
+
+    final paired = adapterFor(pairedId);
+    final pairedHome = paired?.descriptor.store;
+    if (paired?.media != null &&
+        pairedHome?.homeDirectoryName == home.homeDirectoryName &&
+        pairedHome?.homeVariable == home.homeVariable) {
+      return pairedId;
+    }
+    return id;
+  }
+
   /// [installation]'s agent installed as [form] on the same machine, among
   /// [installations]; null when that form is not installed there.
   AgentInstallation? inForm(
@@ -143,6 +160,28 @@ class AgentRegistry {
               i.agentId == id && i.environmentId == installation.environmentId,
         )
         .firstOrNull;
+  }
+
+  /// Whether [a] and [b] are forms of one agent on one machine that read one
+  /// conversation store, so a conversation either keeps resumes in the other.
+  bool shareConversations(AgentInstallation a, AgentInstallation b) {
+    if (a.environmentId != b.environmentId) return false;
+    if (foldedIdOf(a.agentId) != foldedIdOf(b.agentId)) return false;
+    final home = _conversationHomeOf(a);
+    return home != null && home == _conversationHomeOf(b);
+  }
+
+  /// A chat run by the terminal CLI's own subcommand keeps its conversations
+  /// in that CLI's store, not the standalone adapter's.
+  String? _conversationHomeOf(AgentInstallation installation) {
+    final own = byId(installation.agentId);
+    final terminal = own?.chatFormOf;
+    final store =
+        terminal != null &&
+            (own?.acp?.isCliSubcommand(installation.leadingArguments) ?? false)
+        ? byId(terminal)?.store
+        : own?.store;
+    return store?.homeDirectoryName;
   }
 
   /// Every agent once, its forms folded together, in registry order.

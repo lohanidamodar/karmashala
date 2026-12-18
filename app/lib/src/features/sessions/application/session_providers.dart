@@ -160,6 +160,7 @@ SessionChange? sessionChangeOf(ReplicaChange<Session> change) {
         before.modelId != after.modelId ||
         before.view != after.view)
       SessionChangeKind.settings,
+    if (before.lastActiveAt != after.lastActiveAt) SessionChangeKind.activity,
   };
   return kinds.isEmpty
       ? null

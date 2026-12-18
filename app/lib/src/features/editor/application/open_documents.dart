@@ -177,7 +177,8 @@ class OpenDocuments extends Notifier<Map<String, SourceDocument>> {
           '${document.name} changed on disk since it was opened.',
         );
       }
-      document = state[hostPath] ?? document;
+      // A session closed meanwhile still writes what it had.
+      if (ref.mounted) document = state[hostPath] ?? document;
     }
     if (document.text == document.savedText &&
         document.disk != DiskState.deleted) {
@@ -204,6 +205,9 @@ class OpenDocuments extends Notifier<Map<String, SourceDocument>> {
     } finally {
       _writing.remove(hostPath);
     }
+    // The file is written. A session closed meanwhile has no buffer to mark,
+    // and the write was still a save.
+    if (!ref.mounted) return const SaveOutcome(SaveResult.saved);
     var saved = document.asSaved(stamp);
     final typedMeanwhile = state[hostPath]?.text;
     if (typedMeanwhile != null && typedMeanwhile != document.text) {
@@ -230,6 +234,7 @@ class OpenDocuments extends Notifier<Map<String, SourceDocument>> {
 
   /// The environment did not answer: the buffer says so and keeps its text.
   void _noteUnreachable(String hostPath, String reason) {
+    if (!ref.mounted) return;
     final now = state[hostPath];
     if (now == null || !_stillWanted(hostPath)) return;
     if (now.unreachable == reason) return;
@@ -309,6 +314,7 @@ class OpenDocuments extends Notifier<Map<String, SourceDocument>> {
   /// A refused save saw the disk before any check did: the buffer says so as a
   /// check would have, so the bar shows whether or not a dialog also asks.
   void _noteStale(String hostPath, FileStamp? onDisk) {
+    if (!ref.mounted) return;
     final now = state[hostPath];
     if (now == null || !now.isReadable || !_stillWanted(hostPath)) return;
     if (_sameFile(now.knownDiskStamp, onDisk)) return;

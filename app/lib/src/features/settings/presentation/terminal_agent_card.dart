@@ -62,7 +62,7 @@ class _TerminalAgentCardState extends ConsumerState<TerminalAgentCard> {
               _open ? AppIcons.caretUp : AppIcons.caretDown,
               size: Chrome.iconAction,
             ),
-            visualDensity: VisualDensity.compact,
+            visualDensity: UiDensity.of(context).controlDensity,
             onPressed: () => setState(() => _open = !_open),
           ),
         ),

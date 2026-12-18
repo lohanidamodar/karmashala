@@ -17,6 +17,13 @@ abstract interface class FlutterDeviceClaims {
   });
 }
 
+/// The holder of a claim another machine's server takes on this one's
+/// devices (`hostDevices.call`): `peer:<paired device id>`.
+const String kPeerDeviceHolderPrefix = 'peer:';
+
+/// How such a holder is named where a session's title would be.
+const String kPeerDeviceHolderTitle = 'another machine using these devices';
+
 /// **The one claims registry** on the server's machine (slice 4a): the agent
 /// device tools, `flutter run` and — through [DeviceClaimsChanged] — a pane
 /// on this machine all answer to it. A holder is named from the sessions
@@ -37,6 +44,11 @@ class ServerDeviceClaims implements FlutterDeviceClaims {
       clock: clock,
       lapsesAfter: lapsesAfter,
       holder: (sessionId) {
+        // Another machine's server driving this one's devices: no session
+        // here, so it holds until its claim lapses.
+        if (sessionId.startsWith(kPeerDeviceHolderPrefix)) {
+          return kPeerDeviceHolderTitle;
+        }
         final session = sessions.getById(sessionId);
         if (session == null || session.isOver) return null;
         return session.title;

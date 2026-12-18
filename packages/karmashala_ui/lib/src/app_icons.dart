@@ -10,6 +10,14 @@ abstract final class AppIcons {
     fontPackage: 'picons',
     matchTextDirection: true,
   );
+
+  /// Replying to one message.
+  static const IconData arrowBendUpLeft = IconData(
+    0xe024,
+    fontFamily: 'PhosphorRegular',
+    fontPackage: 'picons',
+    matchTextDirection: true,
+  );
   static const IconData arrowDown = IconData(
     0xe03e,
     fontFamily: 'PhosphorRegular',
@@ -114,6 +122,14 @@ abstract final class AppIcons {
   );
   static const IconData chatCircle = IconData(
     0xe168,
+    fontFamily: 'PhosphorRegular',
+    fontPackage: 'picons',
+    matchTextDirection: true,
+  );
+
+  /// A conversation beside another.
+  static const IconData chatsCircle = IconData(
+    0xe17e,
     fontFamily: 'PhosphorRegular',
     fontPackage: 'picons',
     matchTextDirection: true,
@@ -559,6 +575,14 @@ abstract final class AppIcons {
   );
   static const IconData power = IconData(
     0xe3da,
+    fontFamily: 'PhosphorRegular',
+    fontPackage: 'picons',
+    matchTextDirection: true,
+  );
+
+  /// Marking up a picture.
+  static const IconData scribble = IconData(
+    0xe806,
     fontFamily: 'PhosphorRegular',
     fontPackage: 'picons',
     matchTextDirection: true,

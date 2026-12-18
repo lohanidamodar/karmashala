@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:karmashala_session/session.dart' show Session;
 import 'package:karmashala_ui/icons.dart';
 import 'package:karmashala_ui/tokens.dart';
 
@@ -8,6 +9,7 @@ import '../../features/sessions/application/session_providers.dart';
 import '../../features/sessions/application/session_signals.dart';
 import '../../core/capabilities/capabilities.dart';
 import '../../features/sessions/presentation/detach_session_action.dart';
+import '../../features/sessions/presentation/move_session_form_action.dart';
 import '../../features/sessions/presentation/new_session_dialog.dart';
 import '../../features/sessions/presentation/operator_chip.dart';
 import '../../features/automations/presentation/session_origin_label.dart';
@@ -48,6 +50,12 @@ class _SessionMoreButtonState extends ConsumerState<SessionMoreButton> {
   void _letOperate() {
     _controller.close();
     setOperatorGrant(context, ref, widget.sessionId, granted: true);
+  }
+
+  /// As [_letOperate]: its confirm dialog closes the card.
+  void _moveForm(Session session) {
+    _controller.close();
+    moveSessionFormFromUi(context, ref, session);
   }
 
   @override
@@ -116,6 +124,10 @@ class _SessionMoreButtonState extends ConsumerState<SessionMoreButton> {
                         label: const Text(sessionDetailsTitle),
                       ),
                       SessionStatsButton(sessionId: widget.sessionId),
+                      MoveSessionFormButton(
+                        sessionId: widget.sessionId,
+                        onMove: _moveForm,
+                      ),
                       if (!operating)
                         TextButton.icon(
                           key: const ValueKey('session-more-operator'),

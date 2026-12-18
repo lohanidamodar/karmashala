@@ -13,6 +13,8 @@ import 'package:karmashala_ui/tokens.dart';
 import '../../../app/shell/phone_shell.dart' show phoneWorkbenchOpener;
 import '../../../core/util/clock_provider.dart';
 import '../../explorer/application/explorer_actions.dart';
+import '../../explorer/application/session_context.dart'
+    show DashboardSessionController, dashboardSessionIdProvider;
 import '../../projects/application/projects_controller.dart';
 import '../../sessions/application/session_chat_source.dart'
     show composersHoldingTextProvider;

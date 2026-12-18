@@ -1,5 +1,6 @@
 import 'package:karmashala/src/features/explorer/domain/explorer_section.dart';
 import 'package:karmashala_git/github.dart';
+import 'package:karmashala_session/resume.dart';
 import 'package:karmashala_session/session.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -262,6 +263,70 @@ void main() {
 
     test('no sections is an empty answer rather than a crash', () {
       expect(assignSections(const [], [facts()]), isEmpty);
+    });
+  });
+
+  /// Recent (owner, 2026-12-12: "I want to be able to find and resume recent
+  /// sessions first"): a rank, not a test of one row.
+  group('Recent', () {
+    final t0 = DateTime.utc(2026, 12, 1);
+    SectionFacts at(
+      String id,
+      int hoursAfter, {
+      SessionStatus status = SessionStatus.cancelled,
+      ChecksState? checks,
+    }) => SectionFacts(
+      id: id,
+      title: id,
+      imported: false,
+      status: status,
+      checks: checks,
+      lastActive: (
+        lastActive: SessionLastActive(
+          at: t0.add(Duration(hours: hoursAfter)),
+          source: LastActiveSource.agent,
+        ),
+        // Made in the opposite order, so creation cannot be what sorts them.
+        createdAt: t0.subtract(Duration(hours: hoursAfter)),
+      ),
+    );
+
+    test('holds the newest few, newest first, stopped ones included', () {
+      final sections = [section('recent', const RecentRule(), position: 0)];
+      final rows = [for (var i = 0; i < 12; i++) at('s$i', i)];
+      final recent = assignSections(sections, rows)['recent']!;
+      expect(recent.map((f) => f.id), [
+        for (var i = 11; i > 11 - RecentRule.count; i--) 's$i',
+      ]);
+    });
+
+    test('a session never seen active is not recent', () {
+      final sections = [section('recent', const RecentRule(), position: 0)];
+      expect(assignSections(sections, [facts()])['recent'], isEmpty);
+    });
+
+    test('a section above it keeps its rows; a rule below it gets only what '
+        'Recent left', () {
+      final sections = [
+        section('pinned', const PinnedRule(), position: 0),
+        section('recent', const RecentRule(), position: 1),
+        section('red', const ChecksFailingRule(), position: 2),
+      ];
+      final rows = [
+        at('pinned-new', 100),
+        at('red-new', 90, checks: ChecksState.failing),
+        for (var i = 0; i < RecentRule.count; i++) at('s$i', i + 10),
+        at('red-old', 1, checks: ChecksState.failing),
+      ];
+      final assignment = assignSections(
+        sections,
+        rows,
+        pinnedIds: {'pinned-new'},
+      );
+      expect(assignment['pinned']!.map((f) => f.id), ['pinned-new']);
+      expect(assignment['recent']!.first.id, 'red-new');
+      expect(assignment['recent'], hasLength(RecentRule.count));
+      expect(assignment['red']!.map((f) => f.id), ['red-old']);
     });
   });
 }

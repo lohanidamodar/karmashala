@@ -9,6 +9,7 @@ import 'dart:typed_data';
 import 'package:karmashala_relay_protocol/karmashala_relay_protocol.dart';
 
 import '../protocol.dart';
+import 'relay_link_log.dart';
 import 'remote_transport.dart';
 
 /// How often the client pings the relay, so a dead link is noticed rather than
@@ -44,6 +45,7 @@ class RelayTransport extends ReconnectingTransport {
     super.maxQueuedFrames,
     super.maxQueuedBytes,
     super.stableAfter,
+    this.onLink,
     void Function(String message)? onLog,
   }) : super(
          // Every line this transport or its base writes: a failed dial's
@@ -60,6 +62,7 @@ class RelayTransport extends ReconnectingTransport {
     bool keepAlive = false,
     Backoff? backoff,
     int maxQueuedFrames = 256,
+    void Function(RelayLinkEvent event)? onLink,
     void Function(String message)? onLog,
   }) => RelayTransport(
     endpoint: endpointFor(relay, rendezvous),
@@ -68,6 +71,7 @@ class RelayTransport extends ReconnectingTransport {
     keepAlive: keepAlive,
     backoff: backoff,
     maxQueuedFrames: maxQueuedFrames,
+    onLink: onLink,
     onLog: onLog,
   )..start();
 
@@ -89,6 +93,43 @@ class RelayTransport extends ReconnectingTransport {
 
   /// How often a listener pings.
   final Duration keepAliveInterval;
+
+  /// Hears each connection lost, each dial that failed, and the connection
+  /// that ended a run of failures — for a [RelayLinkLog].
+  final void Function(RelayLinkEvent event)? onLink;
+
+  /// Dials failed in a row, since the last connection.
+  int _failures = 0;
+
+  /// What the connection that just ended was, or null when the dial failed.
+  RelayLinkEvent Function(Duration wait)? _ended;
+  String? _dialError;
+
+  /// Whether [abort] ended the current connection.
+  bool _hungUp = false;
+
+  @override
+  void onRetry(Duration wait) {
+    final ended = _ended;
+    _ended = null;
+    if (ended == null) _failures++;
+    onLink?.call(
+      ended?.call(wait) ??
+          RelayLinkEvent(
+            relay: endpoint.host,
+            kind: RelayLinkEventKind.failed,
+            error: _dialError ?? 'unknown',
+            failures: _failures,
+            retryIn: wait,
+          ),
+    );
+  }
+
+  /// One line of why a dial failed, with nothing a log may not hold.
+  static String _shortError(Object error) {
+    final line = scrubRelayLog('$error').split('\n').first;
+    return line.length <= 200 ? line : '${line.substring(0, 200)}…';
+  }
 
   /// The live socket. `dart:io`'s [WebSocket] rather than a `WebSocketChannel`
   /// wrapper: closing the wrapper's sink does **not** close the socket, and a
@@ -114,8 +155,26 @@ class RelayTransport extends ReconnectingTransport {
   int? get lastCloseCode => _lastCloseCode;
   int? _lastCloseCode;
 
+  /// Whether the last attempt found the rendezvous already holding two
+  /// sockets. For an end that dials its peer that is usually its own last
+  /// socket, dead without the relay having noticed: asking here again is
+  /// refused until it does, which can take minutes.
+  bool get rendezvousBusy => _rendezvousBusy;
+  bool _rendezvousBusy = false;
+
   @override
   Future<void> connectOnce() async {
+    try {
+      await _connect();
+    } on Object catch (error) {
+      _dialError = _shortError(error);
+      rethrow;
+    }
+  }
+
+  Future<void> _connect() async {
+    _rendezvousBusy = false;
+    _hungUp = false;
     // `.timeout()` cancels nothing: a socket that opens after it fired would
     // hold the rendezvous generation for a transport that has moved on.
     final pending = WebSocket.connect(endpoint.toString());
@@ -130,6 +189,9 @@ class RelayTransport extends ReconnectingTransport {
         ),
       );
       rethrow;
+    } on WebSocketException catch (error) {
+      _rendezvousBusy = error.httpStatusCode == RelayStatus.rendezvousBusy;
+      rethrow;
     }
     socket.pingInterval = heartbeat;
     // Closed while this dial was in flight: `abort()` had no socket to close,
@@ -141,6 +203,19 @@ class RelayTransport extends ReconnectingTransport {
     }
     _socket = socket;
     onConnected();
+    if (_failures > 0) {
+      onLink?.call(
+        RelayLinkEvent(
+          relay: endpoint.host,
+          kind: RelayLinkEventKind.recovered,
+          failures: _failures,
+        ),
+      );
+      _failures = 0;
+    }
+    final up = Stopwatch()..start();
+    var heardAt = Duration.zero;
+    var heardPeer = false;
 
     // The relay heartbeat, for a listener. A relay that predates it answers
     // nothing and holds the ping as a frame for the peer, so the first one
@@ -172,7 +247,13 @@ class RelayTransport extends ReconnectingTransport {
     final ended = Completer<void>();
     final subscription = socket.listen(
       (Object? message) {
+        // Anything that arrives is proof of life. `dart:io` counts only the
+        // pong, and on a slow link that waits behind all the relay is still
+        // sending: without this a long download hangs its own link up.
+        socket.pingInterval = heartbeat;
+        heardAt = up.elapsed;
         if (message is List<int>) {
+          heardPeer = true;
           onFrame(Uint8List.fromList(message));
         } else if (message == kRelayPong) {
           answered = true;
@@ -198,6 +279,20 @@ class RelayTransport extends ReconnectingTransport {
     await subscription.cancel();
     _socket = null;
     _lastCloseCode = socket.closeCode;
+    _rendezvousBusy = socket.closeCode == kCloseBusy;
+    final silence = up.elapsed - heardAt;
+    final held = up.elapsed;
+    final hungUp = _hungUp;
+    _ended = (wait) => RelayLinkEvent(
+      relay: endpoint.host,
+      kind: RelayLinkEventKind.closed,
+      heardPeer: heardPeer,
+      hungUp: hungUp,
+      closeCode: socket.closeCode,
+      held: held,
+      silence: silence >= heartbeat ? silence : null,
+      retryIn: wait,
+    );
     onLog?.call('relay closed the connection (${socket.closeCode})');
   }
 
@@ -215,6 +310,7 @@ class RelayTransport extends ReconnectingTransport {
   Future<void> abort() async {
     final socket = _socket;
     _socket = null;
+    _hungUp = true;
     await socket?.close(WebSocketStatus.goingAway, 'closing');
   }
 }

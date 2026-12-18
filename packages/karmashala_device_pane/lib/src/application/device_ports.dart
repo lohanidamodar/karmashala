@@ -9,6 +9,7 @@ import 'package:agent_cli/process.dart';
 import 'package:karmashala_core/util.dart';
 import 'package:karmashala_media/media.dart';
 import 'package:path/path.dart' as p;
+import 'package:flutter/widgets.dart' show WidgetBuilder;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:karmashala_devices/karmashala_devices.dart';
@@ -181,7 +182,60 @@ final devicePreviewOpenerProvider =
       (ref) => null,
     );
 
+/// Opens an iOS Simulator's live view as a tab of its own, as
+/// [devicePreviewOpenerProvider] does for an Android device: the tab is the
+/// preview of [simulatorPreviewId]. Null — the default — is a host with no
+/// tabs, where the Devices pane shows the simulator's picture itself.
+final simulatorPreviewOpenerProvider =
+    Provider<void Function(WidgetRef ref, String udid)?>((ref) => null);
+
+/// Whether the host still has a preview tab open for [id] — a device serial
+/// or a [simulatorPreviewId]. A simulator's tab, put out of sight, keeps its
+/// live view (WebDriverAgent takes ~20 s to come back); closed, it stops it.
+/// The default, a host with no tabs, has none.
+final devicePreviewTabOpenProvider = Provider<bool Function(String id)>(
+  (ref) =>
+      (_) => false,
+);
+
+const _simulatorPreviewPrefix = 'ios-simulator:';
+
+/// The id a simulator's preview tab carries in place of a device serial.
+String simulatorPreviewId(String udid) => '$_simulatorPreviewPrefix$udid';
+
+/// The simulator a preview id names, or null for an Android device's.
+String? simulatorPreviewUdid(String id) =>
+    id.startsWith(_simulatorPreviewPrefix)
+    ? id.substring(_simulatorPreviewPrefix.length)
+    : null;
+
 /// How a device file or recording is shown in the host's file manager.
 final devicePathRevealerProvider = Provider<DevicePathRevealer>(
   (ref) => const NoPathRevealer(),
+);
+
+/// Devices on other machines — a Mac's simulators reached through its own
+/// Karmashala (remote devices, P1). The host fills it when its server uses
+/// any; null, the default, is a pane of this machine's devices alone.
+class DeviceOtherHosts {
+  const DeviceOtherHosts({
+    required this.present,
+    required this.section,
+    required this.refresh,
+  });
+
+  /// Whether any machine is listed: the pane then groups its list by host,
+  /// this machine first.
+  final bool present;
+
+  /// The other machines' groups, drawn under this machine's.
+  final WidgetBuilder section;
+
+  /// Reads them again — what the list's Refresh also does.
+  final void Function() refresh;
+}
+
+/// Disposed with the pane, so nothing reads the other machines unwatched.
+final deviceOtherHostsProvider = Provider.autoDispose<DeviceOtherHosts?>(
+  (ref) => null,
 );

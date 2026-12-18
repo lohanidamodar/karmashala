@@ -144,7 +144,7 @@ class PaneNoticeBar extends StatelessWidget {
                   if (onDismiss != null)
                     IconButton(
                       tooltip: dismissTooltip,
-                      visualDensity: VisualDensity.compact,
+                      visualDensity: UiDensity.of(context).controlDensity,
                       iconSize: density.isTouch
                           ? Touch.icon
                           : Chrome.iconAction,

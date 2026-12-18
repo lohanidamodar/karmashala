@@ -101,6 +101,7 @@ class _RecordingService extends SessionHandoffService {
     bool intoNewWorktree = false,
     PermissionSelection? permissionMode,
     HandoffSourceBrief? sourceBrief,
+    bool openTab = true,
   }) async {
     forks.add(sessionId);
     return SessionLaunchResult(session: session());

@@ -116,6 +116,11 @@ class SessionLifecycleRecorder {
   /// What [facts] say of [row], with `unknown` put to the resolver.
   SessionStatus _derived(Session row, SessionFacts? facts) {
     final derived = lifecycleStatusFrom(facts);
+    // Put to sleep by the server: a clean end, never a person's cancel —
+    // which would cancel the very message that wakes it.
+    if (row.isAsleep && derived != SessionStatus.running) {
+      return SessionStatus.completed;
+    }
     if (derived != SessionStatus.unknown) return derived;
     return _resolveUnknown?.call(row, facts) ?? derived;
   }

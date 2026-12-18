@@ -1,3 +1,4 @@
+import 'package:karmashala_ui/panes.dart';
 import '../application/session_active_model_providers.dart';
 import '../../workspaces/data/workspace_data.dart';
 import 'dart:async';
@@ -22,7 +23,12 @@ import 'package:karmashala_checkpoints/checkpoints.dart' show Checkpoint;
 import '../../checkpoints/application/checkpoint_providers.dart';
 import '../application/session_handoff_service.dart';
 import '../application/turn_forks.dart';
+import '../application/file_preview_loader.dart';
+import '../application/side_questions.dart';
+import '../application/transcript_image_reads.dart';
 import '../application/turn_rewinds.dart';
+import '../domain/message_reply.dart';
+import 'side_question_panel.dart';
 import 'rewind_dialog.dart';
 import 'hunk_review.dart';
 import 'package:karmashala_ui/primitives.dart';
@@ -48,6 +54,7 @@ import '../../files/data/pick_server.dart';
 import '../../files/presentation/take_photo.dart';
 import 'package:karmashala_ui/picking.dart' show PickServer;
 import 'package:karmashala_files/values.dart' show FileStat;
+import '../../mcp_apps/presentation/mcp_app_card.dart';
 import '../../notes/application/composer_draft.dart';
 import '../../notes/application/notes_providers.dart';
 import '../../terminal/application/system_terminal_providers.dart';
@@ -65,6 +72,7 @@ import '../application/session_chat_view_providers.dart';
 import '../application/session_engine_provider.dart';
 import '../application/session_input.dart';
 import '../application/session_providers.dart';
+import '../application/session_signals.dart';
 import '../application/session_status_providers.dart';
 import '../application/session_turn_interrupt.dart';
 import '../application/session_turn_stop.dart';
@@ -73,7 +81,7 @@ import 'package:agent_cli/descriptors.dart'
 import '../application/session_ui_providers.dart';
 import '../../bot/application/bot_providers.dart';
 import '../../media/application/session_media_providers.dart'
-    show sessionImageFetchProvider;
+    show sessionImageFetchProvider, sessionMediaSourceProvider;
 import '../data/server_transcripts.dart';
 import '../../../core/capabilities/capabilities.dart';
 import '../../../core/file_drop/file_drop_router.dart';
@@ -173,6 +181,8 @@ class _SessionTranscriptViewState extends ConsumerState<SessionTranscriptView>
         _TranscriptTurnActions,
         _TranscriptFooter,
         _TranscriptPlaces {
+  final _asks = ChatAsks();
+
   /// The most of the conversation's height the recap may take.
   static const _recapShare = 0.3;
 
@@ -193,6 +203,50 @@ class _SessionTranscriptViewState extends ConsumerState<SessionTranscriptView>
   /// The box's files, parked with its text.
   @override
   final _composerFiles = ComposerFilesController();
+
+  /// The message the box is answering, kept and parked with its words.
+  @override
+  final _reply = ValueNotifier<MessageReply?>(null);
+
+  /// Answers one message: quoted over the box, which takes the keyboard.
+  void _replyTo(MessageReply reply) {
+    _reply.value = reply;
+    _composerFocus.value++;
+  }
+
+  /// Whether a question can be asked beside this conversation: in its own
+  /// tab, where the panel beside it has room to answer.
+  @override
+  bool _asksAside(WidgetRef ref) =>
+      !widget.bot &&
+      !widget.resumesInBackground &&
+      ref.watch(capabilitiesProvider).mayStart;
+
+  void _askAbout(MessageReply about) => _openAside(about: about);
+
+  /// The box's words, and the message they answer, asked on the side. They
+  /// stay in the box where the agent cannot fork: the panel only says so.
+  @override
+  void _askBoxAside() {
+    if (ref
+        .read(sessionHandoffServiceProvider)
+        .forkPlanFor(widget.sessionId)
+        .isRefused) {
+      return _openAside();
+    }
+    final words = _composer.text;
+    final about = _reply.value;
+    _composer.clear();
+    _reply.value = null;
+    _openAside(words: words, about: about);
+  }
+
+  void _openAside({String words = '', MessageReply? about}) {
+    ref
+        .read(sideQuestionsProvider.notifier)
+        .begin(widget.sessionId, words: words, about: about);
+    unawaited(showSideQuestion(context, widget.sessionId));
+  }
 
   /// Files dropped on the conversation, for the composer to attach.
   @override
@@ -293,8 +347,14 @@ class _SessionTranscriptViewState extends ConsumerState<SessionTranscriptView>
     if (old.holdForPrompt != widget.holdForPrompt) _footer = null;
     if (old.sessionId != widget.sessionId) {
       // Text typed for the last session is kept for it, never sent to this.
-      _parked.park(old.sessionId, _composer.text, files: _composerFiles.take());
+      _parked.park(
+        old.sessionId,
+        _composer.text,
+        files: _composerFiles.take(),
+        reply: _reply.value,
+      );
       _composer.clear();
+      _reply.value = null;
       _restoreDue = true;
       _footer = null;
       _resolver = null;
@@ -315,13 +375,16 @@ class _SessionTranscriptViewState extends ConsumerState<SessionTranscriptView>
       widget.sessionId,
       _composer.text,
       files: _composerFiles.take(),
+      reply: _reply.value,
     );
     _composer.removeListener(_tellHolding);
     if (_heldFor case final id? when _held) {
       final tell = _holding;
       Future.microtask(() => tell.mark(id, holding: false));
     }
+    _asks.dispose();
     _composer.dispose();
+    _reply.dispose();
     unawaited(_dropped.close());
     _filesQueued.dispose();
     _sentInTranscript.dispose();
@@ -354,9 +417,13 @@ class _SessionTranscriptViewState extends ConsumerState<SessionTranscriptView>
   /// where its card hangs, then the card itself wholly in view.
   @override
   void _showAsk() {
-    _toLatest.value++;
-    ref.read(chatAskRevealsProvider.notifier).request(widget.sessionId);
+    _followLatest();
+    _asks.reveal(widget.sessionId);
   }
+
+  /// Takes the list to its newest message and has it follow from there.
+  @override
+  void _followLatest() => _toLatest.value++;
 
   void _onFilesDropped(List<String> paths) {
     // No composer while the transcript is still loading or failed to.
@@ -394,6 +461,7 @@ class _SessionTranscriptViewState extends ConsumerState<SessionTranscriptView>
       selection: TextSelection.collapsed(offset: text.length),
     );
     _composerFiles.put(parked.files);
+    _reply.value ??= parked.reply;
   }
 
   /// A queued message that failed, back in the box to send again — appended
@@ -401,6 +469,12 @@ class _SessionTranscriptViewState extends ConsumerState<SessionTranscriptView>
   @override
   void _backToComposer(String text) {
     if (_leaving) return;
+    // A reply goes back as one, unless the box already answers another.
+    if (_reply.value == null) {
+      final (:reply, :rest) = splitReply(text);
+      _reply.value = reply;
+      text = rest;
+    }
     final existing = _composer.text.trimRight();
     _composer.text = existing.isEmpty ? text : '$existing\n\n$text';
     _composer.selection = TextSelection.collapsed(
@@ -682,7 +756,10 @@ class _SessionTranscriptViewState extends ConsumerState<SessionTranscriptView>
             child: TranscriptInlineImages(
               place: _placeImage,
               onOpen: _openImage,
-              child: ChatTargetMenuScope(menu: _targetMenu, child: body),
+              child: ChatAskScope(
+                notifier: _asks,
+                child: ChatTargetMenuScope(menu: _targetMenu, child: body),
+              ),
             ),
           ),
         ),
@@ -717,7 +794,10 @@ class _SessionTranscriptViewState extends ConsumerState<SessionTranscriptView>
     return transcript.when(
       loading: () =>
           const Center(child: InlineSpinner(size: InlineSpinnerSize.large)),
-      error: (e, _) => Center(child: Text('$e')),
+      error: (e, _) => PanePlaceholder(
+        message: 'Could not read this session: $e',
+        icon: AppIcons.warningCircle,
+      ),
       data: (messages) {
         final detail = _detailWithArtifacts(messages, artifacts, visuals);
         final unplaced = _placement.unplaced;
@@ -752,6 +832,8 @@ class _SessionTranscriptViewState extends ConsumerState<SessionTranscriptView>
             agentId: _agentId(),
             turn: turn,
             turnActions: _turnActionsFor(messages, turn, active: active),
+            onReply: _canSend(active: active) ? _replyTo : null,
+            onAskAside: _asksAside(ref) ? _askAbout : null,
             resolveHostPath: resolveHostPath,
             // Paths in the conversation are clickable, and a click reveals
             // rather than opens — see [_openPath].

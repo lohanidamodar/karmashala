@@ -21,7 +21,7 @@ class _StepTile extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SizedBox(
-            width: 22,
+            width: MediaQuery.textScalerOf(context).scale(LabelColumn.ordinal),
             child: Text(
               '${step.ordinal}',
               textAlign: TextAlign.right,

@@ -361,6 +361,30 @@ class FakeSessionWork {
         );
         final row = _server.sessionRows.getById(r.sessionId)!;
         return SessionStarted(session: row, launch: _launchOf(row));
+      case final SessionSwitchForm r:
+        formSwitches.add(r);
+        if (formSwitchRefusesWith case final why?) {
+          throw DataRefused.invalid(why);
+        }
+        const registry = AgentRegistry.builtIn;
+        final before = _server.sessionRows.getById(r.sessionId)!;
+        final installs = _server.installationRows.getAll();
+        final target = registry.inForm(
+          installs.firstWhere((i) => i.id == before.agentInstallationId),
+          installs,
+          r.form,
+        )!;
+        _server.sessionRows.put(
+          before.copyWith(
+            agentInstallationId: target.id,
+            status: SessionStatus.running,
+          ),
+        );
+        final row = _server.sessionRows.getById(r.sessionId)!;
+        return SessionStarted(
+          session: row,
+          launch: r.form == AgentRunForm.chat ? null : _launchOf(row),
+        );
       case SessionForkFromCheckpoint():
         throw const DataRefused.invalid('not scripted');
       case final SessionRewind r:
@@ -380,6 +404,10 @@ class FakeSessionWork {
 
   /// Every switch asked of the server, in order.
   final switches = <SessionSwitchAgent>[];
+
+  /// Every move to another form asked of the server, and why it refuses.
+  final formSwitches = <SessionSwitchForm>[];
+  String? formSwitchRefusesWith;
 
   /// Every `sessions.rewind`, in order, and what a preview and a rewind
   /// answer.

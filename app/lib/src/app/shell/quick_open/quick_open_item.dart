@@ -89,6 +89,7 @@ class QuickOpenItem {
     this.detail,
     this.keywords = const [],
     this.weight = 0,
+    this.browseWeight,
     this.opensTab = false,
     this.onlyWhenSearched = false,
     this.leading,
@@ -119,6 +120,12 @@ class QuickOpenItem {
   /// A per-item prior, added to the match score. Recency and "you are already
   /// here" live here; nothing about the *query* does.
   final double weight;
+
+  /// The rank on an empty box, when it is not [weight]. A session row's is
+  /// its recency alone: browsing is "what was I just in", and a boost for
+  /// the repository on screen put an hour-old session elsewhere under a
+  /// week-old one here (owner, 2026-12-12).
+  final double? browseWeight;
 
   /// Whether [onSelect] lands in a workbench tab — a session, a file, a
   /// Settings page — and so can be opened **to the side** (Ctrl+Enter, or the
@@ -247,7 +254,7 @@ List<QuickOpenSection> rankQuickOpen(
     final result = query.isEmpty
         ? QuickOpenResult(
             item: item,
-            score: item.weight,
+            score: item.browseWeight ?? item.weight,
             titlePositions: const [],
           )
         : scoreItem(query.text, item);

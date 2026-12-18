@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert' show base64Encode, utf8;
+import 'dart:io' show ZLibEncoder;
 import 'dart:typed_data';
 
 import 'package:karmashala_automations/karmashala_automations.dart';
@@ -80,6 +82,7 @@ import 'package:agent_cli/descriptors.dart'
         AgentStatusReport,
         AgentStatusSource,
         AgentRegistry,
+        AgentRunForm,
         AgentWaitKind;
 import 'package:agent_cli/discovery.dart';
 import 'package:karmashala_notifications/attention.dart';
@@ -122,6 +125,7 @@ part 'fake_pairings.dart';
 part 'fake_worktrees.dart';
 part 'fake_automations.dart';
 part 'fake_conversations.dart';
+part 'fake_remote_devices.dart';
 part 'fake_agent_work.dart';
 part 'fake_ssh_work.dart';
 part 'fake_git_work.dart';
@@ -172,6 +176,9 @@ class FakeDataServer {
   /// The activity log a range is read from.
   final activity = <ActivityEntry>[];
   final preferences = <String, String>{};
+
+  /// The page each call's MCP App is served at, by call id.
+  final mcpApps = <String, Uri>{};
 
   /// The folders pinned to every file browser.
   List<QuickAccessPin> quickAccessPins = [];
@@ -376,6 +383,9 @@ class FakeDataServer {
 
   /// The paired devices, keys and push tokens kept as the store keeps them.
   late final deviceRows = FakeDeviceRows._(this);
+
+  /// The machines this server uses devices on, and their devices' answers.
+  final remoteDevices = FakeRemoteDevices._();
 
   /// The conversation index: turns a test seeds, found by plain words.
   final conversations = FakeConversations._();
@@ -901,6 +911,14 @@ class FakeDataServer {
       this.focusedPaneId = focusedPaneId;
       return DataReply(const DataAck() as R, revision, const []);
     }
+    if (request is HostRunsRequest) {
+      throw const DataRefused.unavailable(
+        'no runs for other machines in this fake',
+      );
+    }
+    if (request is HostDevicesRequest || request is DevicePeersRequest) {
+      return DataReply(remoteDevices._handle(request) as R, revision, const []);
+    }
     if (request case final FlutterWorkRequest<Object?> work) {
       return DataReply(runs._flutter(work) as R, revision, const []);
     }
@@ -1100,6 +1118,9 @@ class FakeDataServer {
       AgentWorkRequest() ||
       FlutterWorkRequest() ||
       BrowserWorkRequest() ||
+      HostDevicesRequest() ||
+      HostRunsRequest() ||
+      DevicePeersRequest() ||
       SshWorkRequest() ||
       TerminalWorkRequest() ||
       AttentionRequest() ||
@@ -1118,6 +1139,11 @@ class FakeDataServer {
       ),
       final BotRequest<Object?> r => bot._handle(r, origin),
       final ArtifactsRequest<Object?> r => _handleArtifacts(r),
+      McpAppOpen(:final callId) =>
+        mcpApps[callId] ??
+            (throw const DataRefused.unavailable(
+              'This app is no longer held. Ask the agent to run the tool again.',
+            )),
       final PipelinesRequest<Object?> r => pipelineRows._handle(r, changes),
       final SessionInputRequest<Object?> r => sessionWork._input(r),
       SessionSetMode() ||
@@ -1717,7 +1743,9 @@ class FakeDataLink implements DataEndpoint {
 
   @override
   Stream<DataStreamItems> openStream(String source, String key) =>
-      _server.runs._open(source, key);
+      source == kDeviceScreenStream
+      ? _server.remoteDevices._openScreen(key)
+      : _server.runs._open(source, key);
 
   @override
   Future<void> get done => _done.future;

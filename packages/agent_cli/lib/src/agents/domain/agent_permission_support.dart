@@ -194,8 +194,11 @@ class AgentPermissionSupport {
   /// for an agent with no cycle. Empty when there is none.
   final String pickerCommand;
 
-  /// The three shared modes this agent's rows were written with before v35,
-  /// each mapped to the selection that sends the same flags.
+  /// Stored strings this agent no longer declares, each mapped to the
+  /// selection that now means the same: the three shared modes rows were
+  /// written with before v35, and any canonical selection of a since-replaced
+  /// vocabulary (Codex's sandbox × approval pairs). [normalise] reads the
+  /// latter wherever it arrives from.
   ///
   /// The v35 migration rewrites the *session* rows; this table is what reads a
   /// **settings file**, which no SQL migration touches. The two must agree, and
@@ -236,11 +239,14 @@ class AgentPermissionSupport {
     if (selection != null && selection.isEmpty) {
       return PermissionSelection.empty;
     }
+    // A selection in a shape this agent has since replaced reads as the one
+    // its aliases name, whichever path it arrived by.
+    final alias = selection == null ? null : legacyAliases[selection.canonical];
+    final read = alias == null ? selection : PermissionSelection.parse(alias);
     final chosen = <String, String>{
       for (final axis in axes)
         axis.id:
-            axis.valueFor(selection?.valueFor(axis.id))?.id ??
-            axis.defaultValue.id,
+            axis.valueFor(read?.valueFor(axis.id))?.id ?? axis.defaultValue.id,
     };
     final superseded = supersededBy(PermissionSelection(chosen));
     for (final axis in axes) {
@@ -368,6 +374,7 @@ class AgentPermissionSupport {
   /// so the fact is exposed and the controls say it.
   List<String> unknownAxes(PermissionSelection? selection) {
     if (!isKnown || selection == null) return const [];
+    if (legacyAliases.containsKey(selection.canonical)) return const [];
     return [
       for (final axis in axes)
         if (selection.valueFor(axis.id) != null &&

@@ -123,7 +123,7 @@ class _PairMachineCodeScreenState extends State<PairMachineCodeScreen> {
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 640),
+            constraints: const BoxConstraints(maxWidth: Chrome.formPageWidth),
             child: ListView(
               padding: const EdgeInsets.all(Insets.xl),
               children: [

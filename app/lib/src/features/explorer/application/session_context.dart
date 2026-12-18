@@ -1,4 +1,5 @@
 import 'package:agent_cli/process.dart';
+import 'package:karmashala_terminal_core/geometry.dart' show isOverviewPane;
 import 'package:riverpod/riverpod.dart';
 
 import '../../git/application/changes_providers.dart';
@@ -35,8 +36,41 @@ final onScreenSessionIdProvider = Provider<String?>((ref) {
           null) {
     return selected;
   }
-  return ref.watch(activePaneSessionIdProvider);
+  return ref.watch(activePaneSessionIdProvider) ??
+      ref.watch(dashboardOnScreenSessionIdProvider);
 });
+
+/// The dashboard's open session while the dashboard's tab is the one in
+/// front; null under any other tab.
+final dashboardOnScreenSessionIdProvider = Provider<String?>((ref) {
+  final dashboardInFront = ref.watch(
+    terminalSessionsControllerProvider.select(
+      (s) => s.activeTab?.layout.panes.any(isOverviewPane) ?? false,
+    ),
+  );
+  return dashboardInFront ? ref.watch(dashboardSessionIdProvider) : null;
+});
+
+/// The session the Agent dashboard has open — the card peeked, or else the
+/// one the keyboard is on — while the dashboard is drawn; null otherwise. Its
+/// tab holds no session pane, so without this the side panel described
+/// whatever was in front before (owner, 2026-12-02). The dashboard is the only
+/// writer.
+class DashboardSessionController extends Notifier<String?> {
+  @override
+  String? build() => null;
+
+  void show(String? sessionId) {
+    // A dashboard leaving as the app closes outlives the container.
+    if (!ref.mounted) return;
+    if (state != sessionId) state = sessionId;
+  }
+}
+
+final dashboardSessionIdProvider =
+    NotifierProvider<DashboardSessionController, String?>(
+      DashboardSessionController.new,
+    );
 
 /// The session a context-panel surface describes: the one **on screen**, and
 /// the one last clicked in the Explorer only when no pane holds one.

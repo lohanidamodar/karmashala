@@ -1,3 +1,4 @@
+import 'package:karmashala_ui/dialogs.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:karmashala_ui/primitives.dart';
@@ -46,7 +47,10 @@ class _ChooseApplicationDialogState
     final applications = ref.watch(installedApplicationsProvider);
 
     return AlertDialog(
-      title: Text('Choose ${widget.what}'),
+      title: DesktopDialogTitle(
+        icon: AppIcons.terminalWindow,
+        title: 'Choose ${widget.what}',
+      ),
       content: SizedBox(
         width: DialogWidth.regular,
         height: _listHeight,
@@ -56,9 +60,7 @@ class _ChooseApplicationDialogState
             SearchField(
               controller: _query,
               autofocus: true,
-              decoration: const InputDecoration(
-                isDense: true,
-                prefixIcon: Icon(AppIcons.magnifyingGlass, size: Chrome.icon),
+              decoration: compactSearchDecoration(
                 hintText: 'Search installed applications',
               ),
               onChanged: (_) => setState(() {}),

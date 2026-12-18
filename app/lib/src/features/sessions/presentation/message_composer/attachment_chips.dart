@@ -11,7 +11,14 @@ class _AttachmentStrip extends StatelessWidget {
     required this.uploading,
     required this.asImages,
     required this.onRemove,
+    required this.canAnnotate,
+    required this.onAnnotate,
   });
+
+  final bool Function(_Attachment attachment) canAnnotate;
+
+  /// Null while the composer is sending.
+  final ValueChanged<int>? onAnnotate;
 
   final List<_Attachment> attachments;
 
@@ -35,6 +42,11 @@ class _AttachmentStrip extends StatelessWidget {
             where: attachments[i].whereFor(asImage: asImages),
             image: attachments[i].image,
             preview: attachments[i].preview,
+            onAnnotate: switch (onAnnotate) {
+              final annotate? when canAnnotate(attachments[i]) =>
+                () => annotate(i),
+              _ => null,
+            },
             onRemove: () => onRemove(i),
           ),
         for (var i = 0; i < uploading; i++)
@@ -53,9 +65,12 @@ class _AttachmentChip extends StatelessWidget {
     required this.where,
     this.image = false,
     this.preview,
+    this.onAnnotate,
     this.onRemove,
   });
 
+  /// Marks the picture up; null offers no such thing.
+  final VoidCallback? onAnnotate;
   final String name;
   final String where;
   final bool image;
@@ -90,12 +105,29 @@ class _AttachmentChip extends StatelessWidget {
     );
   }
 
+  Widget _button(
+    String tooltip,
+    IconData icon,
+    Color muted,
+    VoidCallback onPressed,
+  ) => IconButton(
+    tooltip: tooltip,
+    iconSize: Chrome.iconSmall,
+    visualDensity: VisualDensity.compact,
+    constraints: const BoxConstraints(minWidth: height, minHeight: height),
+    padding: EdgeInsets.zero,
+    color: muted,
+    icon: Icon(icon),
+    onPressed: onPressed,
+  );
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final muted = scheme.onSurfaceVariant;
     final onRemove = this.onRemove;
+    final onAnnotate = this.onAnnotate;
     return Tooltip(
       message: where,
       child: Container(
@@ -120,25 +152,15 @@ class _AttachmentChip extends StatelessWidget {
                 style: theme.textTheme.bodySmall?.copyWith(color: muted),
               ),
             ),
+            if (onAnnotate != null)
+              _button('Annotate', AppIcons.scribble, muted, onAnnotate),
             if (onRemove == null)
               const SizedBox.square(
                 dimension: height,
                 child: Center(child: InlineSpinner()),
               )
             else
-              IconButton(
-                tooltip: 'Remove',
-                iconSize: Chrome.iconSmall,
-                visualDensity: VisualDensity.compact,
-                constraints: const BoxConstraints(
-                  minWidth: height,
-                  minHeight: height,
-                ),
-                padding: EdgeInsets.zero,
-                color: muted,
-                icon: const Icon(AppIcons.x),
-                onPressed: onRemove,
-              ),
+              _button('Remove', AppIcons.x, muted, onRemove),
           ],
         ),
       ),
@@ -155,6 +177,9 @@ class _TouchAttachmentList extends StatelessWidget {
     required this.attachments,
     required this.uploads,
     required this.onRemove,
+    required this.canAnnotate,
+    required this.onAnnotate,
+    required this.onAnnotateUpload,
     required this.onCancel,
     required this.onRetry,
   });
@@ -164,12 +189,18 @@ class _TouchAttachmentList extends StatelessWidget {
 
   /// Null while the composer is sending.
   final ValueChanged<int>? onRemove;
+  final bool Function(_Attachment attachment) canAnnotate;
+
+  /// Null while the composer is sending.
+  final ValueChanged<int>? onAnnotate;
+  final ValueChanged<_Upload>? onAnnotateUpload;
   final ValueChanged<_Upload> onCancel;
   final ValueChanged<_Upload> onRetry;
 
   @override
   Widget build(BuildContext context) {
     final onRemove = this.onRemove;
+    final onAnnotate = this.onAnnotate;
     return Padding(
       padding: const EdgeInsets.fromLTRB(Insets.sm, Insets.sm, Insets.xs, 0),
       child: Column(
@@ -183,6 +214,12 @@ class _TouchAttachmentList extends StatelessWidget {
               image: attachments[i].image,
               preview: attachments[i].preview,
               actions: [
+                if (canAnnotate(attachments[i]))
+                  _RowAction(
+                    tooltip: 'Annotate',
+                    icon: AppIcons.scribble,
+                    onPressed: onAnnotate == null ? null : () => onAnnotate(i),
+                  ),
                 _RowAction(
                   tooltip: 'Remove',
                   icon: AppIcons.x,
@@ -229,6 +266,14 @@ class _TouchAttachmentList extends StatelessWidget {
         image: upload.image,
         preview: upload.preview,
         actions: [
+          if (upload.image)
+            _RowAction(
+              tooltip: 'Annotate',
+              icon: AppIcons.scribble,
+              onPressed: onAnnotateUpload == null
+                  ? null
+                  : () => onAnnotateUpload!(upload),
+            ),
           _RowAction(
             tooltip: 'Remove',
             icon: AppIcons.x,

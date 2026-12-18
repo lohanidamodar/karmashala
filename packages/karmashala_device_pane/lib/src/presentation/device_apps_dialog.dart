@@ -1,3 +1,5 @@
+import 'package:karmashala_ui/icons.dart';
+import 'package:karmashala_ui/dialogs.dart';
 import 'package:flutter/material.dart';
 
 import 'package:karmashala_devices/karmashala_devices.dart';
@@ -21,7 +23,10 @@ class DeviceAppsDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: Text('Apps on ${device.displayName}'),
+    title: DesktopDialogTitle(
+      icon: AppIcons.squaresFour,
+      title: 'Apps on ${device.displayName}',
+    ),
     contentPadding: EdgeInsets.zero,
     content: SizedBox(
       width: DialogWidth.regular,

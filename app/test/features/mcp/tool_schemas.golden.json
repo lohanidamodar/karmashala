@@ -3427,6 +3427,44 @@
       }
     },
     {
+      "name": "session_delete",
+      "description": "Permanently delete a session you started — your child or one of its descendants — once it has ended: its row, transcript events, links and recap leave Karmashala for good. There is no undo; to only hide it, use session_archive. Its worktree and branch stay (worktree_remove takes a worktree away), and so do the agent's own transcript files. Refused for a session that is not yours, one that has not ended (end it first with session_end), and one with sub-sessions of its own (delete those first).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "description": "The sub-session to delete. Never defaults to you."
+          }
+        },
+        "required": [
+          "sessionId"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string"
+          },
+          "deleted": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "sessionId",
+          "deleted"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": false,
+        "movesAttentionHint": false
+      }
+    },
+    {
       "name": "open_new_session",
       "description": "Start a NEW agent session (not a resume), as a terminal tab in Karmashala. In a project when projectId is given; without one, or with scratch, in a scratch folder of its own with no project — the new agent attaches whatever repositories it needs. Choose the agent with agentInstallationId (from list_agents) or cli (\"claude\"/\"codex\"); omit both to use the configured default. repositoryId is optional (defaults to the project's first repository). The agent must be installed in the session's environment. Sessions you start this way are recorded as your children, and nesting is capped: if the call is refused for depth, do the work yourself instead of delegating it further.",
       "inputSchema": {
@@ -3846,7 +3884,7 @@
     },
     {
       "name": "get_usage",
-      "description": "An agent account's usage against its limits, read live. cli is \"claude\", \"codex\" or \"antigravity\"; environmentId is optional (defaults to the first matching installation). Each window carries a label and, when the agent reported one, a \"percent\" used and a \"resetsAt\". A window with no \"percent\" was not measured — that absence means unknown, never zero. \"fetchedAt\" is when the reading was taken.",
+      "description": "An agent account's usage against its limits, read live. cli is \"claude\", \"codex\" or \"antigravity\"; environmentId is optional (defaults to the first matching installation). Each window carries a label and, when the agent reported one, a \"percent\" used and a \"resetsAt\". A window with no \"percent\" was not measured — that absence means unknown, never zero. \"fetchedAt\" is when the reading was taken. Antigravity is read only when refresh is true; otherwise its last reading is answered.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -3855,6 +3893,10 @@
           },
           "environmentId": {
             "type": "string"
+          },
+          "refresh": {
+            "type": "boolean",
+            "description": "Read Antigravity now. Only when a person asked for it; never on a schedule."
           }
         },
         "required": [
@@ -4948,7 +4990,7 @@
     },
     {
       "name": "list_devices",
-      "description": "List everything this machine can drive: connected Android devices and running emulators, plus iOS Simulators (every booted one, and the bootable ones newest-runtime-first). Android devices appear under \"devices\" keyed by serial; simulators under \"simulators\" keyed by udid, with \"running\" saying which are up. Either identifier can be passed to every other device_* tool. Devices that are not usable (unauthorized, offline, no installed runtime) are included and marked so you can explain the problem rather than reporting no devices. Coordinates: Android is device pixels, a simulator is points.",
+      "description": "List everything this machine can drive: connected Android devices and running emulators, plus iOS Simulators (every booted one, and the bootable ones newest-runtime-first). Android devices appear under \"devices\" keyed by serial; simulators under \"simulators\" keyed by udid, with \"running\" saying which are up. Either identifier can be passed to every other device_* tool. Devices that are not usable (unauthorized, offline, no installed runtime) are included and marked so you can explain the problem rather than reporting no devices. Coordinates: Android is device pixels, a simulator is points. On a Mac, physical iPhones and iPads are under \"iosDevices\" keyed by udid: install, launch and stop apps and flutter_run on them, but no screenshot, input, UI dump or logs — \"missingReason\" says why.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -6757,6 +6799,10 @@
     "session_unarchive": {
       "category": "sessions",
       "summary": "Bring back a session you archived."
+    },
+    "session_delete": {
+      "category": "sessions",
+      "summary": "Delete an ended session you started, for good; there is no undo."
     },
     "open_new_session": {
       "category": "sessions",

@@ -103,6 +103,9 @@ jobs:
           dart tool/sync_host_version.dart
           dart build cli -t server/bin/karmashala_host.dart -o build/host-windows
           Copy-Item -Recurse -Force build/host-windows/bundle app/build/windows/x64/runner/Release/host
+          # An Android live screen for another machine (remote devices P2)
+          # pushes scrcpy's server jar, found at lib\scrcpy-server in the bundle.
+          Copy-Item -Force app/assets/scrcpy/scrcpy-server app/build/windows/x64/runner/Release/host/lib/scrcpy-server
       # The Linux hosts the `build-host-linux` job built, into the install
       # folder: without them the server answers `noBinary` to every SSH box.
       - uses: actions/download-artifact@v4
@@ -208,6 +211,10 @@ jobs:
               -t server/bin/karmashala_host.dart \
               --target-os=linux --target-arch="$arch" \
               -o "build/host-linux-$arch"
+            # An Android live screen (remote devices P2) pushes scrcpy's server
+            # jar, which the host finds at lib/scrcpy-server in its bundle.
+            mkdir -p "build/host-linux-$arch/bundle/lib"
+            cp app/assets/scrcpy/scrcpy-server "build/host-linux-$arch/bundle/lib/scrcpy-server"
             tar -czf "build/artifacts/karmashala_host-$VERSION-linux-$arch.tar.gz" \
               -C "build/host-linux-$arch/bundle" .
           done
@@ -250,6 +257,14 @@ jobs:
         run: |
           dart tool/sync_host_version.dart
           dart build cli -t server/bin/karmashala_host.dart -o build/host
+      # An Android live screen for another machine (remote devices P2) pushes
+      # scrcpy's server jar, which the host finds at lib/scrcpy-server in its
+      # bundle. Bash on every runner, Git Bash on Windows.
+      - name: Add scrcpy-server to the bundle
+        shell: bash
+        run: |
+          mkdir -p build/host/bundle/lib
+          cp app/assets/scrcpy/scrcpy-server build/host/bundle/lib/scrcpy-server
       - name: Package it (macOS)
         if: matrix.platform == 'macos'
         run: |

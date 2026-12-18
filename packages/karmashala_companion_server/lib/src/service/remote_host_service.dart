@@ -21,9 +21,9 @@ part 'remote_host_service/device_runtime.dart';
 const int kHostRelayListenWindow = 3;
 
 /// How many desktop links one server keeps suspended for a `link.resume` at
-/// once. Each holds its retain window (at most `kHostLinkRetainBytes`) and its
-/// client's write tokens for up to the grace; past the cap a drop is today's
-/// teardown.
+/// once. Each holds its retain window and what it withholds (at most
+/// `kHostLinkRetainBytes` each) and its client's write tokens for up to the
+/// grace; past the cap a drop is today's teardown.
 const int kMaxSuspendedHostLinks = 8;
 
 /// Builds the relay listener for one rendezvous — a seam tests point at an
@@ -59,7 +59,7 @@ class RemoteHostService {
   }) : knownRelays = knownRelays ?? KnownRelays.popupBits,
        relay = (knownRelays ?? KnownRelays.popupBits).upgrade(relay),
        _now = now ?? DateTime.now,
-       _relayFactory = relayFactory ?? _defaultRelayFactory,
+       _relayFactory = relayFactory ?? _listenerFactory(onLog),
        // ignore: prefer_initializing_formals — private fields, named for callers.
        _localRelayUrl = localRelayUrl,
        // ignore: prefer_initializing_formals — same.
@@ -69,15 +69,20 @@ class RemoteHostService {
        _pushPost = pushPost;
 
   /// Every relay socket the host opens is a listener: it waits for a phone
-  /// that may be hours away, so it pings the relay to be left waiting.
-  static RemoteTransport _defaultRelayFactory(
-    Uri relay,
-    RendezvousId rendezvous,
-  ) => RelayTransport.connect(
-    relay: relay,
-    rendezvous: rendezvous,
-    keepAlive: true,
-  );
+  /// that may be hours away, so it pings the relay to be left waiting. They
+  /// share one log, which says what happens to them without saying it once
+  /// per listener.
+  static RelayTransportFactory _listenerFactory(
+    void Function(String message)? onLog,
+  ) {
+    final log = onLog == null ? null : RelayLinkLog(onLog);
+    return (relay, rendezvous) => RelayTransport.connect(
+      relay: relay,
+      rendezvous: rendezvous,
+      keepAlive: true,
+      onLink: log?.note,
+    );
+  }
 
   final PairedDeviceStore devices;
   final DeviceId hostId;

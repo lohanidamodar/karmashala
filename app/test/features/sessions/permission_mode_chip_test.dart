@@ -16,7 +16,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:agent_cli/read.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:karmashala_data_protocol/karmashala_data_protocol.dart' show SessionResume;
+import 'package:karmashala_data_protocol/karmashala_data_protocol.dart'
+    show SessionResume;
 import 'package:karmashala/src/features/cli_detection/application/cli_detection_providers.dart';
 
 import '../../support/fake_data_server.dart';
@@ -42,6 +43,73 @@ const _unestablished = AgentDescriptor(
   displayName: 'Unestablished CLI',
   binaries: AgentBinaries(windows: ['u'], posix: ['u']),
   launch: AgentLaunchSpec(),
+);
+
+const _twoAxes = AgentDescriptor(
+  id: 'two-axes',
+  displayName: 'Two axes',
+  binaries: AgentBinaries(windows: ['t'], posix: ['t']),
+  launch: AgentLaunchSpec(
+    permission: AgentPermissionSupport.axes(
+      evidence: 'synthetic',
+      axes: [
+        AgentPermissionAxis(
+          id: 'sandbox',
+          label: 'Sandbox',
+          description: '',
+          defaultValueId: 'workspace-write',
+          values: [
+            AgentPermissionValue(
+              id: 'workspace-write',
+              label: 'Write in the workspace',
+              shortLabel: 'Workspace',
+              description: 'Writes in the tree.',
+              arguments: ['--sandbox', 'workspace-write'],
+              permits: PermissionRisk.acceptEdits,
+              evidence: 'synthetic',
+            ),
+            AgentPermissionValue(
+              id: 'bypass-all',
+              label: 'Bypass approvals and sandbox',
+              shortLabel: 'Bypass',
+              description: 'Skips everything.',
+              arguments: ['--bypass'],
+              permits: PermissionRisk.bypass,
+              isDangerous: true,
+              supersedes: ['approval'],
+              evidence: 'synthetic',
+            ),
+          ],
+        ),
+        AgentPermissionAxis(
+          id: 'approval',
+          label: 'Approval policy',
+          description: '',
+          defaultValueId: 'on-request',
+          values: [
+            AgentPermissionValue(
+              id: 'on-request',
+              label: 'Asks when it decides',
+              shortLabel: 'On request',
+              description: 'The model decides.',
+              arguments: ['--ask', 'on-request'],
+              permits: PermissionRisk.bypass,
+              evidence: 'synthetic',
+            ),
+            AgentPermissionValue(
+              id: 'never',
+              label: 'Never ask',
+              shortLabel: 'Never',
+              description: 'Never asks.',
+              arguments: ['--ask', 'never'],
+              permits: PermissionRisk.bypass,
+              evidence: 'synthetic',
+            ),
+          ],
+        ),
+      ],
+    ),
+  ),
 );
 
 // Claude Code's own ids, which is what a session row holds after v35.
@@ -196,21 +264,31 @@ void main() {
     expect(find.text('Plan'), findsOneWidget);
   });
 
-  testWidgets('draws both of Codex\'s axes on the chip', (tester) async {
-    // The old chip said "Accept edits · approximate" here, because a shared
-    // three-value mode had to stand in for two independent flags. There is no
-    // approximation left to mark: the chip names what Codex will actually be
-    // told, on both axes.
+  testWidgets("names Codex's own mode on the chip, for a session stored as "
+      'its old sandbox and approval pair too', (tester) async {
+    // Rows written before Codex's own modes were adopted hold the two-axis
+    // form; the chip reads it as the mode it now is, with nothing marked
+    // approximate or unknown.
     final h = await harness(
       agentId: AgentIds.codex,
       mode: 'approval=on-request;sandbox=workspace-write',
     );
     await tester.pumpWidget(h.app);
 
-    // Two axes, so the CLI's own words are bracketed behind the one borrowed
-    // name — the reader can tell which word came from where.
-    expect(find.text('Build (Workspace · On request)'), findsOneWidget);
+    expect(find.text('Build · Ask'), findsOneWidget);
     expect(find.textContaining('approximate'), findsNothing);
+    expect(find.text('· unrecognised'), findsNothing);
+
+    await tester.tap(find.byType(PermissionModeChip));
+    await tester.pumpAndSettle();
+    for (final label in [
+      'Plan · Read only',
+      'Build · Ask for approval',
+      'Build · Approve for me',
+      'Full access',
+    ]) {
+      expect(find.text(label), findsOneWidget, reason: label);
+    }
   });
 
   testWidgets('says so when the agent\'s modes are not established', (
@@ -254,11 +332,13 @@ void main() {
   testWidgets('a superseded axis is listed, disabled, and says why', (
     tester,
   ) async {
-    // Codex's bypass flag replaces the approval policy outright, so those rows
-    // are shown greyed rather than hidden — the same rule, now doing its work
-    // on an axis instead of on a mode the CLI never had.
+    // A bypass flag that replaces the approval policy outright greys those
+    // rows rather than hiding them — the same rule, doing its work on an axis
+    // instead of on a mode the CLI never had. No shipped agent has two axes
+    // now, so a synthetic one shaped like Codex's old flags stands in.
     final h = await harness(
-      agentId: AgentIds.codex,
+      agentId: _twoAxes.id,
+      registry: const AgentRegistry([DataOnlyAgentAdapter(_twoAxes)]),
       mode: 'approval=on-request;sandbox=bypass-all',
     );
     await tester.pumpWidget(h.app);

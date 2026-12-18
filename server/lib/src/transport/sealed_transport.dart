@@ -24,6 +24,7 @@ class SealedHostConnection implements HostConnection {
         _link.capabilities.has(Capability.readTranscript) ||
         _link.capabilities.attachTier == AttachTier.desktop,
     phone: _link.capabilities.attachTier == AttachTier.phone,
+    deviceHost: _link.capabilities.attachTier == AttachTier.deviceHost,
     grants: _link.capabilities,
     label: _link.deviceName,
     deviceId: _link.deviceId,

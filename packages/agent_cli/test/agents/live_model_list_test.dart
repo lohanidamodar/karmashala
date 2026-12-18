@@ -1,81 +1,16 @@
 import 'package:agent_cli/descriptors.dart';
 import 'package:test/test.dart';
 
-/// The live model lists: Antigravity's `agy models`, and how a live list and
-/// the curated one merge into what the picker offers.
+/// The live model lists, and how a live list and the curated one merge into
+/// what the picker offers.
 void main() {
-  group('agy models', () {
-    // agy 1.3.3 in WSL, 2026-10-12, stdout as captured (the spinner is on
-    // stderr), trimmed to rows that matter, plus an id nobody has seen.
-    const captured =
-        'gemini-3.8-flash-high\tGemini 3.8 Flash (High)\n'
-        'gemini-3.7-flash-low\tGemini 3.7 Flash (Low)\n'
-        'gemini-flash-demo\tGemini 3.7 Flash\n'
-        'agy-demo-low\tGemini 4 Argon (Low)\n'
-        'agy-demo-high\tGemini 4 Argon (High)\n'
-        'claude-sonnet-4-6\tClaude Sonnet 4.6 (Thinking)\n'
-        'gpt-oss-120b-medium\tGPT-OSS 120B (Medium)\n'
-        'argon-4\n';
-
-    test('reads each row as id and label, in its order', () {
-      final models = parseAgyModels(captured)!;
-      expect(models.map((m) => m.id), [
-        'gemini-3.8-flash-high',
-        'gemini-3.7-flash-low',
-        'gemini-flash-demo',
-        'agy-demo-low',
-        'agy-demo-high',
-        'claude-sonnet-4-6',
-        'gpt-oss-120b-medium',
-        'argon-4',
-      ]);
-      expect(models[3].label, 'Gemini 4 Argon (Low)');
-      // An id with no label of its own keeps the id; the merge names it.
-      expect(models.last.label, 'argon-4');
-    });
-
-    test('a spinner, a notice or a stray escape is not a model', () {
-      final models = parseAgyModels(
-        '\x1B[2K⠋ Fetching available models...\n'
-        'Fetching available models...\n'
-        'Usage: agy models [flags]\n'
-        '\x1B[Kagy-demo-medium\tGemini 4 Argon (Medium)\n'
-        'agy-demo-medium\tdup\n',
-      )!;
-      expect(models.map((m) => m.id), ['agy-demo-medium']);
-    });
-
-    test('output naming nothing is no list', () {
-      expect(parseAgyModels(''), isNull);
-      expect(parseAgyModels('Fetching available models...\n'), isNull);
-    });
-
-    test(
-      'the lister runs `agy models` in the environment it is given',
-      () async {
-        final asked = <List<String>>[];
-        final found = await const AntigravityModelLister().list(
-          ModelListContext(
-            hostEnvironment: const {},
-            hostIsWindows: false,
-            runLocalCli:
-                (arguments, {stdinText, timeout = Duration.zero}) async {
-                  asked.add(arguments);
-                  return captured;
-                },
-          ),
-        );
-        expect(asked, [
-          ['models'],
-        ]);
-        expect(found, hasLength(8));
-      },
-    );
-
-    test('Antigravity declares the lister, and says where it reads', () {
-      final adapter = AgentRegistry.builtIn.adapterFor(AgentIds.antigravity)!;
-      expect(adapter.modelLister, isA<AntigravityModelLister>());
-      expect(adapter.modelLister!.source, 'agy models');
+  group('Antigravity', () {
+    // `agy models` is neither ACP nor `--print`, the only ways Antigravity's
+    // makers allow a program to drive agy, so nothing here runs it.
+    test('declares no lister: agy models is never run', () {
+      for (final id in [AgentIds.antigravity, AgentIds.antigravityAcp]) {
+        expect(AgentRegistry.builtIn.adapterFor(id)!.modelLister, isNull);
+      }
     });
 
     test('the curated fallback carries Argon 4, as listed on 2026-11-22', () {

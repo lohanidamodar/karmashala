@@ -7,6 +7,7 @@ import '../../cli_detection/domain/conversation_presence.dart';
 import '../../util/sqlite_rows.dart';
 import '../adapter/agent_store.dart';
 import '../adapter/agent_store_editor.dart';
+import 'antigravity_acp_session_list.dart';
 import 'antigravity_store_editor.dart';
 import 'antigravity_store_reader.dart';
 import 'antigravity_store_sessions.dart';
@@ -29,6 +30,9 @@ class AntigravityStore implements AgentStore {
     SqliteRowReader readRows = noSqliteBinding,
   }) => AntigravityStoreSessions(
     reader: AntigravityStoreReader(countSteps: false, readRows: readRows),
+    // agy's own session/list first, where a new enough agy is installed;
+    // the store is the read-only fallback.
+    acpList: AntigravityAcpSessionList(),
   );
 
   /// One directory listing; there is nothing to narrow.

@@ -47,12 +47,21 @@ class _DeviceEmptyState extends ConsumerWidget {
         (ref.watch(avdsProvider).asData?.value.isNotEmpty ?? false) ||
         (ref.watch(hostCanRunSimulatorsProvider) &&
             (ref.watch(startableSimulatorsProvider).isNotEmpty ||
-                ref.watch(bootedSimulatorsProvider).isNotEmpty));
+                ref.watch(bootedSimulatorsProvider).isNotEmpty ||
+                (ref
+                        .watch(physicalIosDevicesProvider)
+                        .asData
+                        ?.value
+                        .isNotEmpty ??
+                    false)));
     // With nothing to list the message is the whole pane, centred as every
     // other empty pane is.
     final icon = failed ? AppIcons.warning : AppIcons.deviceMobile;
     final iconColor = failed ? Theme.of(context).colorScheme.error : null;
-    if (!anything) {
+    // Devices on other machines: the list is grouped by host, this one first.
+    final others = ref.watch(deviceOtherHostsProvider);
+    final grouped = others != null && others.present;
+    if (!anything && !grouped) {
       return PanePlaceholder(
         icon: icon,
         iconColor: iconColor,
@@ -71,6 +80,7 @@ class _DeviceEmptyState extends ConsumerWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (grouped) const DeviceHostHeader(title: 'This computer'),
               // One line, not a hero: the lists under it are the pane.
               PanePlaceholder.inline(
                 icon: icon,
@@ -81,9 +91,12 @@ class _DeviceEmptyState extends ConsumerWidget {
               // Below the Android sections and independent of them: a Mac
               // with no SDK still has simulators to start.
               const SimulatorList(),
+              // Physical iPhones on this Mac: their state, no screen.
+              const IosDeviceList(),
               // Under both lists, because it governs both: inside Emulators,
               // a Mac with Xcode and no Android SDK never saw it.
               const DeviceStartOptions(),
+              if (grouped) others.section(context),
               const SizedBox(height: Insets.md),
             ],
           ),
@@ -163,9 +176,27 @@ class _DeviceList extends ConsumerWidget {
                     icon: AppIcons.eye,
                     tooltip: _liveView,
                     busy: busySimulators.contains(simulator.udid),
-                    onPressed: () async => ref
-                        .read(simulatorLiveViewProvider.notifier)
-                        .start(simulator.udid),
+                    onPressed: () async {
+                      final open = ref.read(simulatorPreviewOpenerProvider);
+                      final live = ref.read(simulatorLiveViewProvider);
+                      final showing = switch (live) {
+                        SimulatorLiveViewRunning(:final view) =>
+                          view.udid == simulator.udid,
+                        SimulatorLiveViewStarting(:final udid) =>
+                          udid == simulator.udid,
+                        _ => false,
+                      };
+                      // Its picture opens in a tab of its own, as an Android
+                      // device's does; a tab already showing it is only
+                      // brought forward, not restarted.
+                      final starting = showing
+                          ? null
+                          : ref
+                                .read(simulatorLiveViewProvider.notifier)
+                                .start(simulator.udid);
+                      if (open != null) open(ref, simulator.udid);
+                      await starting;
+                    },
                   ),
                 if (simulator.state.isReady)
                   DeviceRowAction(

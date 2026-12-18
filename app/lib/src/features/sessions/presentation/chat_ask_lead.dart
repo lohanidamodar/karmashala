@@ -8,7 +8,7 @@ import '../../../app/shell/workbench.dart' show CompactWorkbenchScope;
 import '../application/secret_requests.dart';
 import '../application/session_status_providers.dart';
 import 'approval_request_card.dart';
-import 'chat_cards/chat_tool_ask.dart' show chatInlineAsksProvider;
+import 'chat_cards/chat_tool_ask.dart' show ChatAskScope;
 
 /// The share of the chat's footer this may take against the strips beside
 /// it, which take one each. A column splits its free room by share whether a
@@ -23,16 +23,11 @@ const double _askMinBounded = 200;
 /// Whether the chat's dock has anything to draw for [String] session: a
 /// secret asked for, or a prompt or question no card under its call in the
 /// chat answers already — what [ApprovalRequestCard] docked draws.
-final chatAskShownProvider = Provider.autoDispose.family<bool, String>((
-  ref,
-  sessionId,
-) {
+bool chatAskShown(BuildContext context, WidgetRef ref, String sessionId) {
   if (ref.watch(sessionSecretRequestsProvider(sessionId)).isNotEmpty) {
     return true;
   }
-  if (ref.watch(chatInlineAsksProvider.select((s) => s.contains(sessionId)))) {
-    return false;
-  }
+  if (ChatAskScope.inline(context, sessionId)) return false;
   return ref.watch(
     agentSessionStatusProvider(sessionId).select((s) {
       final report = s.asData?.value;
@@ -42,7 +37,7 @@ final chatAskShownProvider = Provider.autoDispose.family<bool, String>((
               report.waiting == AgentWaitKind.question);
     }),
   );
-});
+}
 
 /// **What the session waits on, over its box** (owner, 2026-11-03): a secret
 /// it asks for and the prompt it holds — Codex's, read only off the screen,
@@ -56,7 +51,7 @@ class ChatAskLead extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    if (!ref.watch(chatAskShownProvider(sessionId))) {
+    if (!chatAskShown(context, ref, sessionId)) {
       return const SizedBox.shrink();
     }
     final touch =

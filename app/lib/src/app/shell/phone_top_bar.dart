@@ -20,14 +20,14 @@ import '../../features/remote/presentation/machine_route.dart'
     show machineRouteLine;
 import '../../features/remote/presentation/machine_switch.dart';
 import '../../features/remote/presentation/route_switch_sheet.dart'
-    show LinkRouteChip;
+    show LinkRouteWatch, linkRouteIcon, linkRouteLabel, showRouteSwitch;
 import '../widgets/adaptive_modal.dart';
 import 'phone_shell.dart';
 import 'quick_open/quick_open.dart';
 
-/// The phone's top bar: which server this is (and a switch to another), the
-/// route it is reached by (and a switch to another), each account's usage,
-/// search, and how many sessions need you.
+/// The phone's top bar: which server this is and the route it is reached by
+/// (and a switch to either), each account's usage, the bot, search, and how
+/// many sessions need you.
 class PhoneTopBar extends StatelessWidget implements PreferredSizeWidget {
   const PhoneTopBar({super.key});
 
@@ -39,7 +39,6 @@ class PhoneTopBar extends StatelessWidget implements PreferredSizeWidget {
     titleSpacing: Insets.xs,
     title: const PhoneHostSwitcher(),
     actions: [
-      const LinkRouteChip(),
       // Each account's usage, as the desktop's toolbar shows it.
       const PhoneUsageButton(),
       const BotButton(touch: true),
@@ -97,8 +96,15 @@ final class _AddMachine extends _HostPick {
   const _AddMachine();
 }
 
+final class _ChangeRoute extends _HostPick {
+  const _ChangeRoute();
+}
+
 /// `▾ <server name>`: the machines to use, and adding one. A switch runs in
-/// process ([ServerSwitcher]), as Settings › Machines does.
+/// process ([ServerSwitcher]), as Settings › Machines does. Where the machine
+/// in use has a route to choose, the route's icon — a globe on a relay, Wi-Fi
+/// on this network — stands in for the ▾, and the sheet offers *Route*: one
+/// control, so the bar keeps room for the name.
 class PhoneHostSwitcher extends ConsumerWidget {
   const PhoneHostSwitcher({super.key});
 
@@ -108,37 +114,43 @@ class PhoneHostSwitcher extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final name = nameOf(ref.watch(machineInUseProvider));
     final theme = Theme.of(context);
-    return Align(
-      alignment: AlignmentDirectional.centerStart,
-      child: Semantics(
-        button: true,
-        label: 'Server: $name. Switch or add a machine',
-        excludeSemantics: true,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(Radii.sm),
-          onTap: () => _open(context, ref),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 48),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: Insets.sm),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    AppIcons.caretDown,
-                    size: Chrome.iconSmall,
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                  const SizedBox(width: Insets.xs),
-                  Flexible(
-                    child: Text(
-                      name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleMedium,
+    return LinkRouteWatch(
+      builder: (context, live, {required choosable}) => Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: Semantics(
+          button: true,
+          label: choosable
+              ? 'Server: $name, route: ${linkRouteLabel(live)}. '
+                    'Switch machine or route'
+              : 'Server: $name. Switch or add a machine',
+          excludeSemantics: true,
+          child: InkWell(
+            key: const ValueKey('phone-host-switcher'),
+            borderRadius: BorderRadius.circular(Radii.sm),
+            onTap: () => _open(context, ref),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: Touch.target),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: Insets.sm),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      choosable ? linkRouteIcon(live) : AppIcons.caretDown,
+                      size: Chrome.iconSmall,
+                      color: theme.colorScheme.onSurfaceVariant,
                     ),
-                  ),
-                ],
+                    const SizedBox(width: Insets.xs),
+                    Flexible(
+                      child: Text(
+                        name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleMedium,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -159,14 +171,17 @@ class PhoneHostSwitcher extends ConsumerWidget {
         await useMachine(context, ref, machine);
       case _AddMachine():
         await addMachine(context, ref);
+      case _ChangeRoute():
+        await showRouteSwitch(context, ref);
       case null:
         break;
     }
   }
 }
 
-/// The switcher's list: this computer where it hosts a server, every paired
-/// machine, then Add a machine. Pops with a [_HostPick].
+/// The switcher's list: the route the machine in use is reached by, where
+/// there is one to choose; this computer where it hosts a server; every paired
+/// machine; then Add a machine. Pops with a [_HostPick].
 class _HostList extends ConsumerWidget {
   const _HostList();
 
@@ -196,6 +211,18 @@ class _HostList extends ConsumerWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        LinkRouteWatch(
+          builder: (context, live, {required choosable}) => !choosable
+              ? const SizedBox.shrink()
+              : ListTile(
+                  key: const ValueKey('phone-machine-route'),
+                  leading: Icon(linkRouteIcon(live)),
+                  title: const Text('Route'),
+                  subtitle: Text(linkRouteLabel(live)),
+                  trailing: const Icon(AppIcons.caretRight),
+                  onTap: () => pop(const _ChangeRoute()),
+                ),
+        ),
         if (hostsServer) row(null, 'Its own Karmashala server.'),
         for (final machine in paired.value ?? const <CompanionPairing>[])
           row(
@@ -260,7 +287,10 @@ class _NeedsYouCount extends ConsumerWidget {
             ref.read(phoneTabProvider.notifier).select(PhoneTab.dashboard);
           },
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            constraints: const BoxConstraints(
+              minWidth: Touch.target,
+              minHeight: Touch.target,
+            ),
             child: Center(
               child: Container(
                 padding: const EdgeInsets.symmetric(

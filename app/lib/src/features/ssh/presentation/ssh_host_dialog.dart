@@ -222,9 +222,12 @@ class _SshHostDialogState extends ConsumerState<SshHostDialog> {
             'A remote POSIX machine to run agents on. No password or '
             'passphrase is stored.',
       ),
-      content: SizedBox(
-        width: 560,
-        child: SingleChildScrollView(
+      // The title scrolls with the body: at large text it and the buttons
+      // leave a phone no room between them.
+      scrollable: true,
+      content: FocusRevealGroup(
+        child: SizedBox(
+          width: DialogWidth.wide,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -348,7 +351,7 @@ class _AuthFields extends StatelessWidget {
       children: [
         Text('AUTHENTICATION', style: theme.textTheme.labelSmall),
         const SizedBox(height: Insets.sm),
-        SegmentedButton<SshAuthMethod>(
+        CompactSegmented<SshAuthMethod>(
           segments: const [
             ButtonSegment(
               value: SshAuthMethod.privateKey,
@@ -359,8 +362,8 @@ class _AuthFields extends StatelessWidget {
               label: Text('Password'),
             ),
           ],
-          selected: {method},
-          onSelectionChanged: (s) => onMethodChanged(s.first),
+          selected: method,
+          onChanged: onMethodChanged,
         ),
         if (method == SshAuthMethod.privateKey) ...[
           const SizedBox(height: Insets.md),

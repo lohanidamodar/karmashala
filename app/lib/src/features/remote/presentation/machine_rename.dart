@@ -1,3 +1,6 @@
+import 'package:karmashala_ui/tokens.dart';
+import 'package:karmashala_ui/icons.dart';
+import 'package:karmashala_ui/dialogs.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -67,9 +70,12 @@ class _RenameDialogState extends State<_RenameDialog> {
         ? 'the server'
         : widget.machine.hostName;
     return AlertDialog(
-      title: const Text('Rename machine'),
-      content: SizedBox(
-        width: 360,
+      title: const DesktopDialogTitle(
+        icon: AppIcons.pencilSimple,
+        title: 'Rename machine',
+      ),
+      content: BoundedDialogContent(
+        width: DialogWidth.narrow,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,

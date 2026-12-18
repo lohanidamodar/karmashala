@@ -232,6 +232,9 @@ class SessionAdoption {
   }
 
   void _arm(PaneFacts pane, String agentId) {
+    // A form Karmashala no longer drives is never taken over: its row would
+    // be typed into.
+    if (_withdrawn(agentId)) return;
     _armed[pane.paneId] = _Candidate(
       paneId: pane.paneId,
       agentId: agentId,
@@ -239,6 +242,9 @@ class SessionAdoption {
       armedAt: clock.nowUtc(),
     );
   }
+
+  bool _withdrawn(String agentId) =>
+      agents.byId(agentId)?.launch.isWithdrawn ?? false;
 
   void _forget(String paneId, {bool keepSeen = false}) {
     _armed.remove(paneId);
@@ -327,6 +333,7 @@ class SessionAdoption {
     required String conversationId,
     String? title,
   }) {
+    if (_withdrawn(candidate.agentId)) return null;
     final key = '${candidate.agentId}/$conversationId';
     final existing = rows.sessions.getAllByExternalSessionId(conversationId);
     if (existing.isNotEmpty) {

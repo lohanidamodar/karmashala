@@ -1,3 +1,4 @@
+import 'package:karmashala_ui/primitives.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -100,17 +101,15 @@ class ChildReportSection extends ConsumerWidget {
         help:
             'What a session hears of one it starts: a final report, the end '
             'of every turn, or nothing. The agent can choose per session.',
-        control: SegmentedButton<String>(
+        control: CompactSegmented<String>(
           key: const ValueKey('child-report-mode'),
-          showSelectedIcon: false,
           segments: const [
             ButtonSegment(value: 'final', label: Text('Final')),
             ButtonSegment(value: 'each_turn', label: Text('Every turn')),
             ButtonSegment(value: 'none', label: Text('Nothing')),
           ],
-          selected: {mode},
-          onSelectionChanged: (chosen) =>
-              controller.setChildReportMode(chosen.single),
+          selected: mode,
+          onChanged: controller.setChildReportMode,
         ),
       ),
     );

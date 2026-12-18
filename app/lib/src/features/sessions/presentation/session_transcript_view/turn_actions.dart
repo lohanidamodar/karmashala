@@ -30,6 +30,12 @@ mixin _TranscriptTurnActions on ConsumerState<SessionTranscriptView> {
     );
   }
 
+  /// Whether a message can be sent here, to a running session or not.
+  bool _canSend({required bool active}) {
+    final caps = ref.watch(capabilitiesProvider);
+    return caps.maySend && (active || caps.mayStart);
+  }
+
   /// What each turn's actions may do here: Retry and Edit only where a
   /// message can be sent, Fork only where the session can be forked; all
   /// three wait while a turn runs.
@@ -39,7 +45,7 @@ mixin _TranscriptTurnActions on ConsumerState<SessionTranscriptView> {
     required bool active,
   }) {
     final caps = ref.watch(capabilitiesProvider);
-    final canSend = caps.maySend && (active || caps.mayStart);
+    final canSend = _canSend(active: active);
     final canFork =
         !widget.bot &&
         caps.mayStart &&

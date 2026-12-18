@@ -46,10 +46,11 @@ class _ComparisonViewState extends ConsumerState<ComparisonView> {
   Widget build(BuildContext context) {
     final comparison = ref.watch(comparisonProvider(widget.comparisonId));
     if (comparison == null) {
-      return Center(
-        child: TextButton(
+      return PanePlaceholder(
+        message: 'This comparison is gone.',
+        action: TextButton(
           onPressed: widget.onBack,
-          child: const Text('This comparison is gone. Back to the list.'),
+          child: const Text('Back to the list'),
         ),
       );
     }

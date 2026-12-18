@@ -40,7 +40,9 @@ class PhoneGrantGate extends ConsumerWidget {
             body: SafeArea(
               child: Center(
                 child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 640),
+                  constraints: const BoxConstraints(
+                    maxWidth: Chrome.formPageWidth,
+                  ),
                   child: Padding(
                     padding: const EdgeInsets.all(Insets.xl),
                     child: PhoneGrantPage(hostName: access.hostName),

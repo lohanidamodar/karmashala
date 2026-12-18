@@ -101,9 +101,34 @@ void main() {
   });
 
   test('a window nothing measured has no percent', () async {
-    final answer = await call({'cli': 'antigravity'}) as Map<String, Object?>;
+    final answer =
+        await call({'cli': 'antigravity', 'refresh': true})
+            as Map<String, Object?>;
     final window = (answer['windows']! as List).single as Map;
     expect(window.containsKey('percent'), isFalse);
+  });
+
+  // https://github.com/google-antigravity/antigravity-cli/issues/2053
+  test('Antigravity is read only on an explicit refresh; otherwise its last '
+      'reading is answered, with its time', () async {
+    await expectLater(
+      call({'cli': 'antigravity'}),
+      throwsA(
+        isA<StateError>().having(
+          (e) => e.message,
+          'message',
+          contains('only on an explicit refresh'),
+        ),
+      ),
+    );
+    expect(vendor.asked, isEmpty);
+
+    await call({'cli': 'antigravity', 'refresh': true});
+    expect(vendor.asked, hasLength(1));
+    clock.advance(const Duration(hours: 1));
+    final again = await call({'cli': 'antigravity'}) as Map<String, Object?>;
+    expect(vendor.asked, hasLength(1));
+    expect(again['fetchedAt'], start.toIso8601String());
   });
 
   test('get_usage(cli: antigravity) resolves a chat-only antigravity-acp '
@@ -129,7 +154,9 @@ void main() {
       },
       readings: const {},
     );
-    final answer = await call({'cli': 'antigravity'}) as Map<String, Object?>;
+    final answer =
+        await call({'cli': 'antigravity', 'refresh': true})
+            as Map<String, Object?>;
     final window = (answer['windows']! as List).single as Map;
     expect(window['label'], 'Gemini · 5-hour');
     expect(window['percent'], 42);

@@ -20,6 +20,7 @@ import '../../sessions/application/session_config_options_providers.dart';
 import '../../sessions/application/session_agent_providers.dart';
 import '../../sessions/application/session_launcher.dart';
 import '../../sessions/application/session_providers.dart';
+import '../../sessions/application/session_status_providers.dart';
 import '../../sessions/application/session_ui_providers.dart';
 import '../../sessions/application/tool_access_providers.dart';
 import '../../sessions/presentation/delivery_strip.dart';
@@ -484,6 +485,7 @@ class _SessionActionRows extends ConsumerWidget {
     ref.watchSession(sessionId);
     sessionHasLiveProcess(ref, sessionId);
     ref.watch(sessionsStartingProvider.select((s) => s.contains(sessionId)));
+    ref.watch(agentSessionStatusProvider(sessionId));
     ref.watch(capabilitiesProvider);
     final terminals =
         ref.watch(availableSystemTerminalsProvider).asData?.value ?? const [];

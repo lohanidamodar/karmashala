@@ -148,7 +148,7 @@ void main() {
 
     await tester.tap(find.byType(DropdownButtonFormField<String>));
     await tester.pumpAndSettle();
-    await tester.tap(find.textContaining('Bypass').last);
+    await tester.tap(find.textContaining('Full access').last);
     await tester.pumpAndSettle();
     expect(find.textContaining('stops and asks'), findsNothing);
     expect(confirm(tester).onPressed, isNotNull);

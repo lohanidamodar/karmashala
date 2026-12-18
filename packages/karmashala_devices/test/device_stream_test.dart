@@ -205,6 +205,52 @@ void main() {
       }
     });
 
+    test('a bit rate is asked of scrcpy only when one is given', () async {
+      final runner = FakeCommandRunner(
+        responder: (request) {
+          if (request.arguments.contains('forward') &&
+              request.arguments.contains('tcp:0')) {
+            return const CommandResult(exitCode: 0, stdout: '1\n', stderr: '');
+          }
+          return const CommandResult(exitCode: 0, stdout: '', stderr: '');
+        },
+      );
+      final service = DeviceStreamService(
+        adb: AdbService(runner: runner, sdk: _sdk()),
+        runner: runner,
+        serverBytes: () async => Uint8List(4),
+        socketAttempts: 1,
+        stagingDirectory: _staging(),
+      );
+      List<String> serverArguments() => [
+        for (final request in runner.startRequests)
+          if (request.arguments.contains('app_process')) ...request.arguments,
+      ];
+
+      await expectLater(
+        service.start(
+          'emulator-5554',
+          maxFps: 30,
+          videoBitRate: 2000000,
+          useControlSocket: false,
+        ),
+        throwsA(isA<StateError>()),
+      );
+      expect(serverArguments(), contains('video_bit_rate=2000000'));
+      expect(serverArguments(), contains('max_fps=30'));
+
+      runner.startRequests.clear();
+      await expectLater(
+        service.start('emulator-5554', useControlSocket: false),
+        throwsA(isA<StateError>()),
+      );
+      expect(
+        serverArguments().where((a) => a.startsWith('video_bit_rate=')),
+        isEmpty,
+        reason: 'the local pane keeps scrcpy\'s own rate',
+      );
+    });
+
     test('a failed attempt takes its own jar off the device', () async {
       final runner = FakeCommandRunner(
         responder: (request) {

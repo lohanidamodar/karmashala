@@ -6,6 +6,7 @@ import 'package:karmashala_data_protocol/karmashala_data_protocol.dart'
         AgentsToolAccessSet,
         AgentsTrustRegisteredProjectsSet,
         BotOpen,
+        McpAppOpen,
         ProjectFoldersCreate,
         SessionMentionGrant,
         SessionsOperateByDefaultSet;
@@ -327,6 +328,10 @@ final class Capabilities {
   /// its transcript names the agent of each turn.
   bool get switchAgent => serverOffers('sessions.switchAgent');
 
+  /// A session can move between its agent's terminal and chat on the same
+  /// conversation, where a phone may start sessions.
+  bool get switchForm => serverOffers('sessions.switchForm') && mayStart;
+
   /// A sub-session can be detached from its parent, and a phone may do it
   /// where it may start sessions.
   bool get detachSessions => serverOffers('sessions.detach') && mayStart;
@@ -372,6 +377,11 @@ final class Capabilities {
   /// upload it to, and [mayAttach]: the camera row shows exactly when Attach
   /// does, before the first `host.status` too.
   bool get takesPhotos => client.camera && uploads && mayAttach;
+
+  /// An MCP App a chat call offers opens here: the server serves its page on
+  /// its own machine's loopback, for that machine's browser.
+  bool get opensMcpApps =>
+      server.sameMachine && serverOffers(McpAppOpen.feature);
 
   /// Whether the server announced [feature] in its welcome.
   bool serverOffers(String feature) => server.features.contains(feature);

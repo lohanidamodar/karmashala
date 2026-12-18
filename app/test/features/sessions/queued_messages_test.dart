@@ -20,7 +20,9 @@ import 'package:karmashala/src/features/sessions/application/session_chat_source
 import 'package:karmashala/src/features/sessions/application/session_queue_providers.dart'
     show kDeliveredShownFor;
 import 'package:karmashala/src/features/sessions/application/session_status_providers.dart';
+import 'package:karmashala/src/features/sessions/domain/message_reply.dart';
 import 'package:karmashala/src/features/sessions/presentation/queued_messages_strip.dart';
+import 'package:karmashala/src/features/sessions/presentation/reply_quote.dart';
 import 'package:karmashala/src/features/sessions/presentation/session_transcript_view.dart';
 import 'package:karmashala/src/features/sessions/presentation/transcript_image_preview.dart';
 import 'package:karmashala/src/features/terminal/application/system_terminal_providers.dart';
@@ -625,6 +627,40 @@ void main() {
       find.text('Waiting: the session is stopped (resumes on send)'),
       findsOneWidget,
     );
+  });
+
+  testWidgets('a queued reply shows its quote as a chip, and Edit keeps it', (
+    tester,
+  ) async {
+    const reply = MessageReply(author: ReplyAuthor.agent, excerpt: 'Done.');
+    final raw = find.textContaining('Replying to your message');
+    await pump(tester, size: phone, withBar: true);
+    await send(tester, reply.render('Why?'));
+    expect(find.byType(ReplyQuote), findsOneWidget);
+    expect(find.text('Why?'), findsOneWidget);
+    expect(raw, findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('queued-edit-q1')));
+    await tester.pumpAndSettle();
+    final field = find.byKey(const ValueKey('queued-edit-field'));
+    expect(
+      find.descendant(of: field, matching: find.text('Why?')),
+      findsOneWidget,
+    );
+    await tester.enterText(field, 'Why not?');
+    await tester.tap(find.byKey(const ValueKey('queued-edit-save')));
+    await tester.pumpAndSettle();
+    expect(
+      server.sessionWork.queues['acp-1']!.single.text,
+      reply.render('Why not?'),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('queued-count')));
+    await tester.pumpAndSettle();
+    expect(raw, findsNothing, reason: 'nor in the queue sheet');
+    await tester.tap(find.byKey(const ValueKey('queue-view-q1')));
+    await tester.pumpAndSettle();
+    expect(raw, findsNothing, reason: 'nor in View');
   });
 
   testWidgets('Edit replaces the queued text at the server', (tester) async {

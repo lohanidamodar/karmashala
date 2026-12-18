@@ -608,7 +608,14 @@ void main() {
           _codexBypass,
           resumeSessionId: 'sid',
         ),
-        ['--dangerously-bypass-approvals-and-sandbox', 'resume', 'sid'],
+        [
+          '--sandbox',
+          'danger-full-access',
+          '--ask-for-approval',
+          'never',
+          'resume',
+          'sid',
+        ],
       );
     });
 

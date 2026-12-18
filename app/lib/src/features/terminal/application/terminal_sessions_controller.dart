@@ -8,7 +8,12 @@ import 'package:path/path.dart' as p;
 import 'package:xterm2/xterm.dart';
 
 import 'package:karmashala_core/logging.dart';
-import 'package:karmashala_device_pane/providers.dart' show devicesProvider;
+import 'package:karmashala_device_pane/ports.dart' show simulatorPreviewUdid;
+import 'package:karmashala_device_pane/providers.dart'
+    show devicesProvider, iosSimulatorsProvider;
+import '../../devices/application/remote_devices.dart'
+    show remoteDeviceListingProvider;
+import '../../flutter_apps/application/remote_runs.dart' show remoteHostName;
 import 'package:karmashala_ui/primitives.dart';
 import '../../agents/application/agent_providers.dart';
 import '../../../core/capabilities/capabilities.dart'
@@ -35,6 +40,7 @@ import '../data/terminals_client.dart';
 import '../../sessions/data/sessions_client.dart';
 import 'package:karmashala_data_protocol/karmashala_data_protocol.dart'
     show
+        splitRemoteDeviceId,
         SessionStarted,
         TerminalOpen,
         TerminalRecord,

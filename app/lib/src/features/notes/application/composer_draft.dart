@@ -14,6 +14,7 @@ import '../../agents/data/agents_data.dart';
 import '../../environments/data/environments_data.dart';
 import '../../sessions/application/session_providers.dart';
 import '../../sessions/domain/composer_draft_file.dart';
+import '../../sessions/domain/message_reply.dart';
 import '../../snippets/application/snippet_insertion.dart';
 import '../../snippets/domain/command_snippet.dart';
 import '../../terminal/application/terminal_sessions_controller.dart';
@@ -360,10 +361,13 @@ CommandSnippet _offered(String text) => CommandSnippet(
 /// What a session's composer held when its last view closed: the half-typed
 /// text and the files attached to it.
 class ParkedDraft {
-  const ParkedDraft({required this.text, this.files = const []});
+  const ParkedDraft({required this.text, this.files = const [], this.reply});
 
   final String text;
   final List<ComposerDraftFile> files;
+
+  /// The message the draft answers.
+  final MessageReply? reply;
 }
 
 /// Half-typed text and its attachments a session's composer left when it
@@ -380,17 +384,19 @@ class ParkedDrafts {
     String sessionId,
     String text, {
     List<ComposerDraftFile> files = const [],
+    MessageReply? reply,
   }) {
     final words = text.trim().isEmpty ? '' : text;
-    if (words.isEmpty && files.isEmpty) return;
+    if (words.isEmpty && files.isEmpty && reply == null) return;
     final kept = _parked[sessionId];
     if (kept == null) {
-      _parked[sessionId] = ParkedDraft(text: words, files: files);
+      _parked[sessionId] = ParkedDraft(text: words, files: files, reply: reply);
       return;
     }
     final keptWords = kept.text;
     final paths = {for (final file in kept.files) file.path};
     _parked[sessionId] = ParkedDraft(
+      reply: reply ?? kept.reply,
       text: keptWords.trim().isEmpty || keptWords.trim() == words.trim()
           ? (words.isEmpty ? keptWords : words)
           : words.isEmpty

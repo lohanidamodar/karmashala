@@ -102,6 +102,7 @@ IconData? documentIconFor(TerminalTab tab) {
   if (isSettingsPane(paneId)) return AppIcons.gearSix;
   if (isDevicePane(paneId)) return AppIcons.deviceMobile;
   if (isDevicePreviewPane(paneId)) return AppIcons.deviceMobile;
+  if (isRemoteRunPane(paneId)) return AppIcons.terminal;
   if (isUsagePane(paneId)) return AppIcons.chartBar;
   if (isStoresPane(paneId)) return AppIcons.package;
   if (isLogsPane(paneId)) return AppIcons.article;

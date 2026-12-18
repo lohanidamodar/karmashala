@@ -1,3 +1,8 @@
+import 'dart:io';
+
+import 'package:path/path.dart' as p;
+
+import './antigravity_acp_session_list.dart';
 import './antigravity_store_reader.dart';
 import '../domain/agent_ids.dart';
 import '../../environments/environment_path.dart';
@@ -20,13 +25,21 @@ class AntigravityStoreSessions implements StoreSessionReader {
     // detection shows them, so the sweep stays a directory listing plus two
     // small files.
     this.reader = const AntigravityStoreReader(countSteps: false),
+    this.acpList,
   });
 
   final AntigravityStoreReader reader;
 
-  /// [directories], [slots] and [storeServer] are ignored: this store is one
-  /// directory listing plus two small files, so there is nothing to narrow,
-  /// nothing that fans out, and no server to ask.
+  /// agy's own `session/list` over ACP, asked first when [read] is handed a
+  /// launch that can list (`StoreServerLaunch.acpListing`); null reads the
+  /// store only.
+  final AntigravityAcpSessionList? acpList;
+
+  /// [directories] and [slots] are ignored: this store is one directory
+  /// listing plus two small files, so there is nothing to narrow and nothing
+  /// that fans out. [storeServer], when it can list over ACP, is asked first
+  /// ([AntigravityAcpSessionList]); the store is read only when it cannot
+  /// answer — a read-only fallback.
   @override
   Future<List<DetectedSession>> read(
     String storeHome,
@@ -35,6 +48,33 @@ class AntigravityStoreSessions implements StoreSessionReader {
     StoreScanSlots? slots,
     StoreServerLaunch? storeServer,
   }) async {
+    final list = acpList;
+    if (list != null &&
+        storeServer != null &&
+        storeServer.environmentId == environmentId &&
+        storeServer.acpListing != null) {
+      final listed = await list.list(storeServer);
+      if (listed != null) {
+        return [
+          for (final session in listed)
+            DetectedSession(
+              cli: AgentIds.antigravity,
+              sessionId: session.sessionId,
+              cwd: EnvironmentPath(
+                environmentId: environmentId,
+                path: session.cwd,
+              ),
+              // Where its record is, by id — a stat, nothing opened.
+              filePath: await _recordOf(storeHome, session.sessionId),
+              storeHome: storeHome,
+              // agy's generated title is a summary, not a name a person
+              // gave it, so it is the preview and never the title.
+              preview: session.title ?? '',
+              modifiedAt: session.updatedAt,
+            ),
+        ];
+      }
+    }
     final conversations = await reader.read(storeHome);
     return [
       for (final conversation in conversations)
@@ -68,5 +108,14 @@ class AntigravityStoreSessions implements StoreSessionReader {
             modifiedAt: conversation.modifiedAt,
           ),
     ];
+  }
+
+  /// The conversation's `.db`, or its `.pb` where only that exists, under
+  /// [storeHome]; the `.db` path when neither is there yet.
+  static Future<String> _recordOf(String storeHome, String id) async {
+    final db = p.join(storeHome, 'conversations', '$id.db');
+    if (await File(db).exists()) return db;
+    final pb = p.join(storeHome, 'conversations', '$id.pb');
+    return await File(pb).exists() ? pb : db;
   }
 }

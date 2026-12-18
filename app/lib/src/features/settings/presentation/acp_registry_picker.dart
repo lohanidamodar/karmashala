@@ -99,11 +99,7 @@ class _AcpRegistryPickerState extends ConsumerState<AcpRegistryPicker> {
               child: SearchField(
                 controller: _filter,
                 autofocus: true,
-                decoration: const InputDecoration(
-                  isDense: true,
-                  prefixIcon: Icon(AppIcons.magnifyingGlass, size: Chrome.icon),
-                  hintText: 'Filter agents',
-                ),
+                decoration: compactSearchDecoration(hintText: 'Filter agents'),
                 onChanged: (_) => setState(() {}),
               ),
             ),

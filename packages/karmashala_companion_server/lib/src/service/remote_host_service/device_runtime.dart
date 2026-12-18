@@ -609,8 +609,9 @@ class _DeviceRuntime {
     var code = ErrorCode.notPermitted;
     if (device.capabilities.attachTier == null) {
       refusal =
-          'this pairing is neither a desktop client\'s nor the app\'s on a '
-          'phone: pair again, or grant this device the app';
+          'this pairing is not a desktop client\'s, the app\'s on a phone, '
+          'nor another machine\'s using these devices: pair again, or grant '
+          'this device the app';
     } else if (serve == null) {
       refusal = 'this server takes no desktop clients';
       code = ErrorCode.internal;
@@ -675,6 +676,9 @@ class _DeviceRuntime {
     if (heldOpen) _bury(active, reason);
     final transport = active.transport;
     await _retireGeneration(active.generation);
+    // Buried, and met over a relay: that listener is where the tombstone
+    // answers the client, so it waits there until the tombstone expires.
+    if (heldOpen && _isRelayListener(transport)) return;
     try {
       await transport.close();
     } on Object {
@@ -849,7 +853,8 @@ class _DeviceRuntime {
 
   /// A frame for [active]'s generation while its switched link is suspended.
   /// Only a `link.resume`, as the first sealed frame on a socket that said
-  /// hello with `resume`, takes it back; any other frame that opens ends it.
+  /// hello with `resume`, takes it back. One more from the socket it was on is
+  /// taken and changes nothing; any other frame that opens ends it.
   Future<void> _onSuspendedFrame(
     _ActiveLink active,
     RemoteTransport transport,
@@ -871,6 +876,17 @@ class _DeviceRuntime {
       // sealed frame, the generation cannot be trusted to go on.
       service.onLog?.call('retiring generation ${active.generation}: $error');
       await _retireGeneration(active.generation);
+      return;
+    }
+    if (!resuming && identical(transport, active.transport)) {
+      // What the client sent before the drop, opened after it was noticed:
+      // taken in order like any frame, and the link stays held.
+      host.receive(opened);
+      // Or the client never heard the drop and still writes to a rendezvous
+      // this end has since rejoined: hanging up is how it learns to resume.
+      if (transport.isConnected && transport is ReconnectingTransport) {
+        unawaited(transport.abort().catchError((Object _) {}));
+      }
       return;
     }
     Envelope? envelope;
@@ -1166,7 +1182,20 @@ class _DeviceRuntime {
     _closed = true;
     peerLive = false;
     _active?.resumeGrace?.cancel();
-    _active?.host?.close('the device runtime closed');
+    final switched = _active?.host;
+    if (switched != null) {
+      switched.close('the device runtime closed');
+      // A switched link says nothing when it ends, and [_hostEnded] does
+      // nothing once this runtime is closed: the socket under it is dropped
+      // here, or a revoked desktop or peer server would sit on a live socket
+      // its requests are never answered on, still thinking itself connected.
+      final transport = _active!.transport;
+      try {
+        await transport.close();
+      } on Object {
+        // Already gone.
+      }
+    }
     // Staged attachment bytes belong to this link. Nothing outside it can name
     // the upload, so a `.part` that outlives it is bytes nobody will quote.
     try {

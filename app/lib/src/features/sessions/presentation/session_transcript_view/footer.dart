@@ -2,8 +2,13 @@
 
 part of '../session_transcript_view.dart';
 
+/// The composer's hint for a session whose idle agent the server put to
+/// sleep (`Session.asleepAt`).
+const String kAsleepComposerHint = 'Asleep to free memory. Send to wake it…';
+
 mixin _TranscriptFooter on ConsumerState<SessionTranscriptView> {
   TextEditingController get _composer;
+  ValueNotifier<MessageReply?> get _reply;
   ValueNotifier<Set<String>> get _sentInTranscript;
   ComposerFilesController get _composerFiles;
   StreamController<List<String>> get _dropped;
@@ -11,7 +16,10 @@ mixin _TranscriptFooter on ConsumerState<SessionTranscriptView> {
   ValueNotifier<int> get _composerFocus;
   bool _takesKeysOnOpen();
   void _say(String message);
+  bool _asksAside(WidgetRef ref);
+  void _askBoxAside();
   void _showAsk();
+  void _followLatest();
   void _backToComposer(String text);
   List<String> _takeQueuedFiles();
 
@@ -85,7 +93,12 @@ mixin _TranscriptFooter on ConsumerState<SessionTranscriptView> {
         'this session',
   );
 
-  Future<void> _send(String text) async {
+  /// The box's Send: its words, quoting the message they answer.
+  Future<void> _sendFromBox(String text) => _send(text, reply: _reply.value);
+
+  /// Sends [text]; the box's [reply] goes with it, and stays if it was not
+  /// sent.
+  Future<void> _send(String text, {MessageReply? reply}) async {
     // `/operator` first: typing it is the person letting this session operate
     // Karmashala. It is taken off the message; alone, it is the whole act.
     final afterOperator = widget.bot ? null : textAfterOperatorCommand(text);
@@ -105,17 +118,16 @@ mixin _TranscriptFooter on ConsumerState<SessionTranscriptView> {
     }
     // An @ask: the person picked is their word that this agent may message
     // that session: granted at the server first, and the agent told how.
-    if (!widget.bot) {
-      text = await ref
-          .read(mentionGrantActionsProvider)
-          .prepare(
-            widget.sessionId,
-            text,
-            asked: ref
-                .read(sessionMentionsProvider(widget.sessionId))
-                .asked(text),
-          );
-    }
+    // Read off their own words, before a quoted reply joins them.
+    final asked = widget.bot
+        ? const <String>[]
+        : ref.read(sessionMentionsProvider(widget.sessionId)).asked(text);
+    if (reply != null) text = reply.render(text);
+    text = await ref
+        .read(mentionGrantActionsProvider)
+        .prepare(widget.sessionId, text, asked: asked);
+    // Sending takes a reader who had scrolled back to the newest message.
+    _followLatest();
     if (text != _keyedText) {
       _keyedText = text;
       _sendKey = newSessionInputId();
@@ -130,6 +142,9 @@ mixin _TranscriptFooter on ConsumerState<SessionTranscriptView> {
         : actions.continueSession(widget.sessionId, text, requestId: _sendKey));
     _keyedText = null;
     _sendKey = null;
+    if (reply != null && mounted && identical(_reply.value, reply)) {
+      _reply.value = null;
+    }
   }
 
   /// Stops the running turn the way its CLI's own terminal would: an Esc,
@@ -142,6 +157,19 @@ mixin _TranscriptFooter on ConsumerState<SessionTranscriptView> {
         if (why != null) _say(why);
       }),
     );
+  }
+
+  /// An attached picture the server holds, by the path the agent is given.
+  Future<Uint8List> _readAttachedImage(String path) async {
+    final environmentId = ref
+        .read(sessionMediaSourceProvider(widget.sessionId))
+        ?.environmentId;
+    if (environmentId == null) throw StateError(kUnplacedImageNote);
+    final read = await readImageThroughServer(
+      ref.read(filePreviewLoaderProvider),
+      EnvironmentPath(environmentId: environmentId, path: path),
+    );
+    return read.bytes ?? (throw StateError(read.note ?? kUnreadImageNote));
   }
 
   /// The snippet library, as the composer's menu lists it.
@@ -168,14 +196,26 @@ mixin _TranscriptFooter on ConsumerState<SessionTranscriptView> {
     Widget composer({required bool prompted}) => Consumer(
       builder: (context, ref, _) {
         final caps = ref.watch(capabilitiesProvider);
+        // This row alone: put to sleep, or woken, the hint says so.
+        ref.watchSession(widget.sessionId);
+        final asleep =
+            ref
+                .read(sessionsDataProvider)
+                .getById(widget.sessionId)
+                ?.isAsleep ??
+            false;
         // A session that is not running is resumed to take the message.
         final refusal = !caps.maySend
             ? kPromptNotGranted
             : !active && !caps.mayStart
             ? kStartNotGranted
             : null;
-        return MessageComposer(
+        Widget box(MessageReply? reply) => MessageComposer(
           controller: _composer,
+          reply: reply,
+          onCancelReply: () => _reply.value = null,
+          onAskAside: _asksAside(ref) ? _askBoxAside : null,
+          readImage: _readAttachedImage,
           files: _composerFiles,
           // Watched here, not by the view: a turn starting or ending
           // rebuilds the box's buttons and nothing else.
@@ -226,8 +266,14 @@ mixin _TranscriptFooter on ConsumerState<SessionTranscriptView> {
                   // No emoji: the old hint named a 🖼 that is nowhere
                   // in the composer; the attach tooltip does.
                   ? 'Message the agent…'
+                  : asleep
+                  ? kAsleepComposerHint
                   : 'Type to continue this session…'),
-          onSend: _send,
+          onSend: _sendFromBox,
+        );
+        return ValueListenableBuilder(
+          valueListenable: _reply,
+          builder: (_, reply, _) => box(reply),
         );
       },
     );
@@ -288,7 +334,7 @@ mixin _TranscriptFooter on ConsumerState<SessionTranscriptView> {
                     box.maxHeight *
                     (widget.footerLead == null &&
                             !widget.bot &&
-                            ref.watch(chatAskShownProvider(widget.sessionId))
+                            chatAskShown(context, ref, widget.sessionId)
                         ? _composerShareAsked
                         : _composerShare),
               ),

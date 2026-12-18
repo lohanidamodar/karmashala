@@ -23,6 +23,11 @@ enum SessionChangeKind {
   /// Projects, repositories and checkouts — not a session fact, but the
   /// checkout picker and the delivery providers watch this counter *for it*.
   workspace,
+
+  /// When the server last saw a row's agent active (`Session.lastActiveAt`)
+  /// moved — at most once a minute a working session. Only the lists that
+  /// order by it watch this.
+  activity,
 }
 
 /// One published change: which concerns it touched, and which row. A null

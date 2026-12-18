@@ -385,6 +385,46 @@ class DialogWidth {
 
   /// A body with a table, a preview or two columns. Was 560 and 620.
   static const wide = 620.0;
+
+  /// Two texts against each other, line by line: code wants the width.
+  static const comparison = 760.0;
+}
+
+/// The width of a column of words beside another column, at text scale 1.0.
+/// Pass it through `MediaQuery.textScalerOf(context).scale`, or large text is
+/// cut or wrapped inside a column that did not grow with it.
+class LabelColumn {
+  const LabelColumn._();
+
+  /// One figure, as the stars beside a review bar.
+  static const digit = 12.0;
+
+  /// A step's number in a list.
+  static const ordinal = 22.0;
+
+  /// A short count.
+  static const count = 28.0;
+
+  /// Where a log line came from.
+  static const origin = 54.0;
+
+  /// A field of one or two figures.
+  static const dayField = 56.0;
+
+  static const narrow = 78.0;
+  static const regular = 88.0;
+  static const wide = 120.0;
+}
+
+/// A dialog body's design height, where its list takes what its other rows
+/// leave and so cannot shrink to fit. The window still caps it.
+class DialogHeight {
+  const DialogHeight._();
+
+  static const list = 420.0;
+
+  /// Beside [DialogWidth.comparison].
+  static const comparison = 480.0;
 }
 
 /// What a finger needs, where [Chrome] says what a pointer needs.
@@ -857,6 +897,9 @@ class Chrome {
   /// 1x text.
   static const detailPaneWidth = 480.0;
 
+  /// A full-page form, as pairing a machine.
+  static const formPageWidth = 640.0;
+
   /// A settings field that takes a small whole number — a limit — and its
   /// "No limit" hint, at 1x text.
   static const countField = 96.0;
@@ -869,6 +912,15 @@ class Chrome {
   /// The widest a user's message bubble grows, as a share of [chatWidth]:
   /// the rest is the gutter that says whose turn it is.
   static const chatBubbleShare = 0.85;
+
+  /// The rail of markers on the chat's right edge, one per message the
+  /// person sent: its width, a tick's length (the one in view longer), and
+  /// the most room between two ticks before they close up to fit.
+  static const chatMarkerRail = 20.0;
+  static const chatMarkerTick = 8.0;
+  static const chatMarkerTickCurrent = 14.0;
+  static const chatMarkerTickWeight = 2.0;
+  static const chatMarkerGap = 8.0;
 
   /// One level of a file tree's indentation, narrower than [Insets.lg]: a 16px
   /// step runs a deep path off the side of the context panel.
@@ -958,6 +1010,10 @@ class Chrome {
 
   /// The dashboard strip's search field, at 1x text.
   static const stripSearchWidth = 220.0;
+
+  /// The most a compact picker in a toolbar row takes — the run bar's
+  /// device — before its name ellipsizes.
+  static const toolbarPickerMaxWidth = 240.0;
 
   /// The dashboard's chat beside its board: it opens [peekWidth] wide and a
   /// drag keeps it between [peekMinWidth] and [peekMaxWidth].

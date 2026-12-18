@@ -111,6 +111,39 @@ class AcpAgentClient {
     }),
   );
 
+  /// Reopens [sessionId] without replaying it, for an agent that advertises
+  /// `sessionCapabilities.resume` ([AgentCapabilities.resumeSession]): the
+  /// client already holds what was said.
+  Future<LoadSessionResult> resumeSession({
+    required String sessionId,
+    required String cwd,
+    List<McpServerEntry> mcpServers = const [],
+    List<String> additionalDirectories = const [],
+  }) async => LoadSessionResult.fromJson(
+    await _call(AcpMethods.sessionResume, {
+      'sessionId': sessionId,
+      'cwd': cwd,
+      'mcpServers': [for (final s in mcpServers) s.toJson()],
+      if (additionalDirectories.isNotEmpty)
+        'additionalDirectories': additionalDirectories,
+    }),
+  );
+
+  /// Tells the agent [sessionId] is over, for one that advertises
+  /// `sessionCapabilities.close` ([AgentCapabilities.closeSession]).
+  Future<void> closeSession(String sessionId) async {
+    await _call(AcpMethods.sessionClose, {'sessionId': sessionId});
+  }
+
+  /// One page of the sessions the agent holds, for one that advertises
+  /// `sessionCapabilities.list` ([AgentCapabilities.listSessions]).
+  Future<ListSessionsResult> listSessions({
+    String? cwd,
+    String? cursor,
+  }) async => ListSessionsResult.fromJson(
+    await _call(AcpMethods.sessionList, {'cwd': ?cwd, 'cursor': ?cursor}),
+  );
+
   /// Completes when the turn ends; its updates arrive on [updates] meanwhile.
   Future<StopReason> prompt(String sessionId, List<ContentBlock> prompt) async {
     final result = await _call(AcpMethods.sessionPrompt, {

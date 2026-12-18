@@ -113,16 +113,217 @@ void main() {
 
   group('Codex', () {
     final support = supportFor('codex');
+    PermissionSelection mode(String id) => PermissionSelection({'mode': id});
+
+    test('offers the four modes Codex itself offers, in its order', () {
+      // codex-cli 0.166.0's /permissions and the Codex app's composer
+      // dropdown: Read only, Ask for approval, Approve for me, Full access.
+      final axis = support.axes.single;
+      expect(axis.id, 'mode');
+      expect(
+        [for (final v in axis.values) (v.id, v.label)],
+        [
+          ('read-only', 'Read only'),
+          ('workspace-write', 'Ask for approval'),
+          ('auto', 'Approve for me'),
+          ('agent-full-access', 'Full access'),
+        ],
+      );
+      expect(axis.defaultValueId, 'workspace-write');
+    });
+
+    test('asks for each mode with the flags Codex documents for it', () {
+      expect(support.argumentsFor(mode('read-only')), [
+        '--sandbox',
+        'read-only',
+        '--ask-for-approval',
+        'on-request',
+      ]);
+      // The default keeps the exact argument list every stored Codex session
+      // was migrated onto in v35.
+      expect(support.argumentsFor(mode('workspace-write')), [
+        '--sandbox',
+        'workspace-write',
+        '--ask-for-approval',
+        'on-request',
+      ]);
+      // A whole mode of its own: clap refuses it beside --sandbox or
+      // --ask-for-approval.
+      expect(support.argumentsFor(mode('auto')), ['--approve-for-me']);
+      expect(support.argumentsFor(mode('agent-full-access')), [
+        '--sandbox',
+        'danger-full-access',
+        '--ask-for-approval',
+        'never',
+      ]);
+    });
+
+    test('rates each mode by what it lets through', () {
+      expect(support.riskOf(mode('read-only')), PermissionRisk.readOnly);
+      expect(
+        support.riskOf(mode('workspace-write')),
+        PermissionRisk.acceptEdits,
+      );
+      expect(support.riskOf(mode('auto')), PermissionRisk.autoRun);
+      expect(support.riskOf(mode('agent-full-access')), PermissionRisk.bypass);
+      expect(support.isDangerous(mode('agent-full-access')), isTrue);
+      expect(support.isDangerous(mode('auto')), isFalse);
+    });
+
+    test('has no "ask before anything" left, and does not pretend to', () {
+      // `untrusted` is retired. A handoff has to fall to read-only and say so
+      // rather than claim an ask-every-time Codex cannot do.
+      final rungs = [for (final s in support.selections()) support.riskOf(s)];
+      expect(rungs, isNot(contains(PermissionRisk.ask)));
+      expect(rungs, contains(PermissionRisk.readOnly));
+    });
+
+    test('reads every sandbox and approval pair it used to store', () {
+      // Rows and settings written before Codex's own modes were adopted hold
+      // the old two-axis form. Each maps to the current mode that keeps its
+      // sandbox, never to a wider one, and none is dropped to the default.
+      const old = {
+        'approval=on-request;sandbox=read-only': 'mode=read-only',
+        'approval=never;sandbox=read-only': 'mode=read-only',
+        'approval=on-request;sandbox=workspace-write': 'mode=workspace-write',
+        // Codex's "Agent" mode; Codex's own picker called it identical to
+        // the default, so it does not become Approve for me.
+        'approval=never;sandbox=workspace-write': 'mode=workspace-write',
+        'approval=on-request;sandbox=danger-full-access':
+            'mode=agent-full-access',
+        'approval=never;sandbox=danger-full-access': 'mode=agent-full-access',
+        'approval=on-request;sandbox=bypass-all': 'mode=agent-full-access',
+        'approval=never;sandbox=bypass-all': 'mode=agent-full-access',
+        'sandbox=bypass-all': 'mode=agent-full-access',
+      };
+      for (final entry in old.entries) {
+        final resolved = support.resolveStored(entry.key);
+        expect(resolved.canonical, entry.value, reason: entry.key);
+        expect(support.unknownAxes(resolved), isEmpty, reason: entry.key);
+        // Every path that reads a row parses and normalises it, not only
+        // resolveStored.
+        expect(
+          support.normalise(PermissionSelection.parse(entry.key)).canonical,
+          entry.value,
+          reason: entry.key,
+        );
+      }
+    });
+  });
+
+  group('Codex chat', () {
+    final support = supportFor('codex-acp');
+
+    test('offers the same four modes, by the same ids as the terminal', () {
+      final terminal = supportFor('codex').axes.single;
+      final axis = support.axes.single;
+      expect(
+        [for (final v in axis.values) (v.id, v.label, v.permits)],
+        [for (final v in terminal.values) (v.id, v.label, v.permits)],
+      );
+      expect(axis.defaultValueId, terminal.defaultValueId);
+    });
+
+    test('reads the retired Agent mode as Ask for approval', () {
+      expect(
+        support.resolveStored('mode=agent').canonical,
+        'mode=workspace-write',
+      );
+      expect(
+        support.normalise(const PermissionSelection({'mode': 'agent'})),
+        const PermissionSelection({'mode': 'workspace-write'}),
+      );
+      expect(
+        support.unknownAxes(const PermissionSelection({'mode': 'agent'})),
+        isEmpty,
+      );
+    });
+  });
+
+  group('two axes that compose', () {
+    // No shipped agent has two axes any more; the machinery stays, held to a
+    // synthetic pair shaped like Codex's old sandbox and approval flags.
+    const support = AgentPermissionSupport.axes(
+      evidence: 'synthetic',
+      axes: [
+        AgentPermissionAxis(
+          id: 'sandbox',
+          label: 'Sandbox',
+          description: '',
+          defaultValueId: 'workspace-write',
+          values: [
+            AgentPermissionValue(
+              id: 'read-only',
+              label: 'Read-only',
+              shortLabel: 'Read-only',
+              description: '',
+              arguments: ['--sandbox', 'read-only'],
+              permits: PermissionRisk.readOnly,
+              evidence: 'synthetic',
+            ),
+            AgentPermissionValue(
+              id: 'workspace-write',
+              label: 'Workspace',
+              shortLabel: 'Workspace',
+              description: '',
+              arguments: ['--sandbox', 'workspace-write'],
+              permits: PermissionRisk.acceptEdits,
+              evidence: 'synthetic',
+            ),
+            AgentPermissionValue(
+              id: 'danger-full-access',
+              label: 'No sandbox',
+              shortLabel: 'No sandbox',
+              description: '',
+              arguments: ['--sandbox', 'danger-full-access'],
+              permits: PermissionRisk.bypass,
+              evidence: 'synthetic',
+            ),
+            AgentPermissionValue(
+              id: 'bypass-all',
+              label: 'Bypass',
+              shortLabel: 'Bypass',
+              description: '',
+              arguments: ['--bypass'],
+              permits: PermissionRisk.bypass,
+              isDangerous: true,
+              supersedes: ['approval'],
+              evidence: 'synthetic',
+            ),
+          ],
+        ),
+        AgentPermissionAxis(
+          id: 'approval',
+          label: 'Approval',
+          description: '',
+          defaultValueId: 'on-request',
+          values: [
+            AgentPermissionValue(
+              id: 'on-request',
+              label: 'On request',
+              shortLabel: 'On request',
+              description: '',
+              arguments: ['--ask', 'on-request'],
+              permits: PermissionRisk.bypass,
+              evidence: 'synthetic',
+            ),
+            AgentPermissionValue(
+              id: 'never',
+              label: 'Never',
+              shortLabel: 'Never',
+              description: '',
+              arguments: ['--ask', 'never'],
+              permits: PermissionRisk.bypass,
+              evidence: 'synthetic',
+            ),
+          ],
+        ),
+      ],
+    );
     PermissionSelection pick(String sandbox, String approval) =>
         PermissionSelection({'sandbox': sandbox, 'approval': approval});
 
-    test('is two axes', () {
-      expect([for (final a in support.axes) a.id], ['sandbox', 'approval']);
-    });
-
     test('composes the two by min, not max', () {
-      // A read-only sandbox cannot write however the approval policy is set,
-      // so the sandbox is what bounds `never` rather than the other way round.
       expect(
         support.riskOf(pick('read-only', 'never')),
         PermissionRisk.readOnly,
@@ -137,24 +338,10 @@ void main() {
       );
     });
 
-    test('reproduces the argument list the old accept-edits mapping sent', () {
-      // The one mapping that must survive the move byte for byte: it is what
-      // every stored Codex session is migrated onto.
-      expect(support.argumentsFor(pick('workspace-write', 'on-request')), [
-        '--sandbox',
-        'workspace-write',
-        '--ask-for-approval',
-        'on-request',
-      ]);
-    });
-
-    test('the bypass flag supersedes the approval axis', () {
+    test('a superseding value drops the other axis', () {
       final selection = pick('bypass-all', 'never');
-      expect(support.argumentsFor(selection), [
-        '--dangerously-bypass-approvals-and-sandbox',
-      ]);
+      expect(support.argumentsFor(selection), ['--bypass']);
       expect(support.isDangerous(selection), isTrue);
-      // Every approval choice collapses onto one row rather than three.
       expect(
         support.normalise(pick('bypass-all', 'never')),
         support.normalise(pick('bypass-all', 'on-request')),
@@ -164,8 +351,6 @@ void main() {
     test(
       'a dangerous combination of two ordinary picks is still dangerous',
       () {
-        // Neither value carries a warning of its own; together they leave
-        // nothing in the way.
         expect(
           support.isDangerous(pick('danger-full-access', 'never')),
           isTrue,
@@ -177,27 +362,7 @@ void main() {
       },
     );
 
-    test('declares only what the latest Codex accepts', () {
-      // 0.151.0 rejects `untrusted`; 0.145.0 accepts everything below. The
-      // latest set is a subset of the older one, so it launches on both.
-      expect(
-        [for (final v in support.axes[1].values) v.id],
-        ['on-request', 'never'],
-      );
-    });
-
-    test('has no "ask before anything" left, and does not pretend to', () {
-      // The stated cost of declaring from the latest version: `untrusted` was
-      // the only value at this rung. A handoff has to fall to read-only and
-      // say so rather than claim an ask-every-time Codex cannot do.
-      final rungs = [for (final s in support.selections()) support.riskOf(s)];
-      expect(rungs, isNot(contains(PermissionRisk.ask)));
-      expect(rungs, contains(PermissionRisk.readOnly));
-    });
-
     test('enumerates 7 selections, not 8', () {
-      // 4 sandbox x 2 approval, with the bypass flag's two rows collapsed into
-      // one because it supersedes the approval axis.
       expect(support.selections(), hasLength(7));
     });
   });
@@ -284,15 +449,19 @@ void main() {
           'bypass': 'mode=skip-permissions',
         },
         'codex': {
-          'ask': 'approval=on-request;sandbox=workspace-write',
-          'acceptEdits': 'approval=on-request;sandbox=workspace-write',
-          'bypass': 'approval=on-request;sandbox=bypass-all',
+          'ask': 'mode=workspace-write',
+          'acceptEdits': 'mode=workspace-write',
+          'bypass': 'mode=agent-full-access',
         },
       };
       for (final entry in expected.entries) {
         final support = supportFor(entry.key);
-        expect(support.legacyAliases, entry.value, reason: entry.key);
         for (final legacy in entry.value.keys) {
+          expect(
+            support.legacyAliases[legacy],
+            entry.value[legacy],
+            reason: '${entry.key}/$legacy',
+          );
           expect(
             support.resolveStored(legacy).canonical,
             entry.value[legacy],
@@ -308,16 +477,27 @@ void main() {
       // permission_selection_migration_test.dart pins which); this is what
       // stops them drifting from the axes those strings have to resolve
       // against.
-      for (final (agentId, stored) in [
-        ('claudeCode', 'mode=acceptEdits'),
-        ('codex', 'approval=on-request;sandbox=bypass-all'),
-        ('antigravity', 'mode=accept-edits'),
+      // Codex's v35 strings are its old two-axis form, which it now reads as
+      // one of its own modes.
+      for (final (agentId, stored, resolved) in [
+        ('claudeCode', 'mode=acceptEdits', 'mode=acceptEdits'),
+        (
+          'codex',
+          'approval=on-request;sandbox=bypass-all',
+          'mode=agent-full-access',
+        ),
+        (
+          'codex',
+          'approval=on-request;sandbox=workspace-write',
+          'mode=workspace-write',
+        ),
+        ('antigravity', 'mode=accept-edits', 'mode=accept-edits'),
       ]) {
         final support = supportFor(agentId);
         expect(
           support.resolveStored(stored).canonical,
-          stored,
-          reason: '$agentId stored $stored, which does not round-trip',
+          resolved,
+          reason: '$agentId stored $stored, which does not resolve',
         );
         expect(support.unknownAxes(support.resolveStored(stored)), isEmpty);
       }
@@ -343,10 +523,9 @@ void main() {
       ]);
     });
 
-    test('Codex ask gains a sandbox flag, and that is the only change', () {
-      // The one cell that changes, by one added flag. It used to send only
-      // `--ask-for-approval on-request`, which the old descriptor itself
-      // documented as not being an ask-every-time.
+    test('Codex ask gains a sandbox flag, and bypass is Full access', () {
+      // Ask used to send only `--ask-for-approval on-request`, which the old
+      // descriptor itself documented as not being an ask-every-time.
       final codex = supportFor('codex');
       expect(codex.argumentsFor(codex.resolveStored('ask')), [
         '--sandbox',
@@ -354,8 +533,13 @@ void main() {
         '--ask-for-approval',
         'on-request',
       ]);
+      // What --dangerously-bypass-approvals-and-sandbox set, spelled the way
+      // Codex's own Full access sets it.
       expect(codex.argumentsFor(codex.resolveStored('bypass')), [
-        '--dangerously-bypass-approvals-and-sandbox',
+        '--sandbox',
+        'danger-full-access',
+        '--ask-for-approval',
+        'never',
       ]);
     });
   });

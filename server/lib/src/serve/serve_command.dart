@@ -2,7 +2,12 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:agent_cli/descriptors.dart'
-    show AcpLaunchSpec, PermissionRisk, PermissionSelection, carryPermission;
+    show
+        AcpLaunchSpec,
+        AgentActivityStatus,
+        PermissionRisk,
+        PermissionSelection,
+        carryPermission;
 import 'package:agent_cli/discovery.dart' show AgentInstallation;
 import 'package:agent_cli/process.dart'
     show
@@ -29,7 +34,12 @@ import 'package:karmashala_data_protocol/karmashala_data_protocol.dart'
         AnthropicSignIn,
         AutomationSave,
         DataRefused,
+        HostRunsSyncBegin,
+        HostRunsSyncChunk,
+        HostRunsSyncCommit,
         InboxDismiss,
+        kRunOutputStream,
+        kTunnelBytesStream,
         DecisionAppend,
         DecisionRecorded,
         OpenSessionTab,
@@ -45,10 +55,12 @@ import 'package:karmashala_data_protocol/karmashala_data_protocol.dart'
         TerminalOpen,
         UsageLimitNotice,
         UsageLimitNoticed,
+        kDeviceScreenStream,
         kFlutterLogsStream;
 import 'package:karmashala_flutter_apps/flutter_apps.dart'
     show FlutterAppException;
 import 'package:karmashala_launch/karmashala_launch.dart' show AgentPaneLaunch;
+import 'package:karmashala_remote/client.dart' show DesktopServerDialer;
 import 'package:karmashala_session_engine/karmashala_session_engine.dart'
     show hostSessionIdOf;
 import 'package:karmashala_session_engine/store.dart'
@@ -92,6 +104,7 @@ import '../automations/github/daemon_github.dart'
     show kGithubPollVariable, kGithubSweepEvery;
 import '../automations/hosted_agent_launcher.dart';
 import '../automations/server_usage_limits.dart' show usageLimitQueueHold;
+import '../mcp/tools/checkout_sessions.dart';
 import '../mcp/tools/continuation_tool_set.dart';
 import '../mcp/tools/session_archive_tool_set.dart';
 import '../mcp/tools/recording_tool_set.dart';
@@ -119,10 +132,12 @@ import '../sessions/interrupted_turns.dart';
 import '../sessions/session_input.dart';
 import '../sessions/delegation_results.dart';
 import '../sessions/session_active_models.dart';
+import '../sessions/session_activity_recorder.dart';
 import '../sessions/session_attach.dart';
 import '../sessions/session_detach.dart';
 import '../sessions/session_queue.dart';
 import '../status/turn_settlement.dart';
+import '../sessions/idle_agent_sleep.dart';
 import '../sessions/session_ends_with_server.dart';
 import '../sessions/session_media.dart';
 import '../sessions/session_message_transcripts.dart';
@@ -157,7 +172,20 @@ import '../companion/daemon_companion.dart';
 import '../companion/local_relay.dart' show LocalRelayState;
 import '../domain/session_registry.dart';
 import '../devices/device_app_discovery.dart';
+import '../devices/device_screens.dart';
+import '../devices/host_devices_work.dart';
+import '../devices/live_screens.dart';
 import '../devices/server_device_claims.dart';
+import '../devices/peers/device_peer_store.dart';
+import '../devices/peers/device_peers.dart';
+import '../devices/peers/peer_link.dart';
+import '../devices/peers/peer_sync.dart';
+import '../devices/runs/host_mirrors.dart';
+import '../devices/runs/host_runs_work.dart';
+import '../devices/runs/host_tunnels.dart';
+import '../devices/runs/peer_flutter_runs.dart';
+import '../devices/runs/peer_tunnels.dart';
+import '../devices/runs/run_streams.dart';
 import '../devices/server_devices.dart';
 import '../env/server_env_vault.dart';
 import '../files/server_files.dart';
@@ -181,12 +209,14 @@ import '../attention/quiet_threshold.dart';
 import 'package:karmashala_notifications/attention.dart' show InboxItem;
 import '../mcp/tools/server_tool_schemas.dart';
 import '../browser/server_browser.dart';
+import '../flutter/flutter_sdk_readings.dart' show kSettingsPreferenceKey;
 import '../flutter/server_flutter_work.dart';
 import '../mcp/tools/browser_tool_set.dart';
 import '../mcp/tools/build_tool_set.dart';
 import '../mcp/tools/device_tool_set.dart';
 import '../mcp/tools/flutter_tool_set.dart';
 import '../mcp/daemon_mcp.dart';
+import '../mcp_apps/server_mcp_apps.dart';
 import '../mcp/mcp_tool_relay.dart';
 import '../mcp/tools/instructions_tool_set.dart';
 import '../mcp/tools/server_tool_context.dart';
@@ -225,6 +255,7 @@ import 'package:karmashala_host_protocol/protocol.dart'
         AgentHookEvent,
         LifecycleEventKind,
         SessionEndedWithoutCode,
+        kProtocolVersion,
         kHostVersion;
 import 'package:logging/logging.dart' show Logger;
 import '../pty/pty.dart';
@@ -828,6 +859,23 @@ Future<int> _serve(
     runners: ssh.runners,
     log: (message) => errSink.writeln('karmashala_host: $message'),
   );
+  // The machines whose devices this one uses (docs/design/remote-devices.md):
+  // each dialled the way a desktop dials its server and kept up in the
+  // background; their devices are listed and driven under `<peer>/` ids.
+  final devicePeerStore = DevicePeerStore(
+    p.join(dataDirectory, kDevicePeersFileName),
+  );
+  final devicePeers = DevicePeers(
+    store: devicePeerStore,
+    connect: dialPeerWith(
+      DesktopServerDialer(
+        store: devicePeerStore,
+        onLog: (message) => errSink.writeln('karmashala_host: peer $message'),
+      ),
+    ),
+    log: (message) => errSink.writeln('karmashala_host: $message'),
+  )..start();
+  data.devicePeersWork = devicePeers;
   final flutter = ServerFlutterWork(
     claims: deviceClaims,
     androidSdkRoot: devices.androidSdkRoot,
@@ -841,9 +889,89 @@ Future<int> _serve(
     // Runs and builds on an SSH box are sessions of its host (slice 5d).
     remote: ssh.remote,
   );
+  // Live screens (remote devices P2): this machine's devices' pictures,
+  // and a peer's relayed under its `<peer>/` ids.
+  final deviceScreens = DeviceScreens(
+    start: ServerLiveScreens.of(
+      devices,
+      scrcpyServer: scrcpyServerPath(
+        environment: environment ?? Platform.environment,
+      ),
+    ).start,
+    peer: devicePeers.link,
+    log: (message) => errSink.writeln('karmashala_host: $message'),
+  );
+  // Flutter runs on a paired machine (remote devices P3): a `<peer>/`
+  // device, app or pane id is run and driven there, from the checkout's
+  // copy in that machine's mirror.
+  // A remote app's VM service is answered as a listener here that tunnels
+  // to it, so DevTools, an IDE or marionette on this machine can reach it.
+  final peerTunnels = PeerTunnels(
+    link: devicePeers.link,
+    log: (message) => errSink.writeln('karmashala_host: $message'),
+  );
+  flutter.peers = PeerFlutterRuns(
+    link: devicePeers.link,
+    links: () => [
+      for (final peer in devicePeers.peers) ?devicePeers.link(peer.id),
+    ],
+    sync: ServerPeerCheckoutSync.overPeers(
+      devicePeers,
+      log: (message) => errSink.writeln('karmashala_host: $message'),
+    ),
+  )..tunnels = peerTunnels;
+  final hostMirrors = HostMirrors(dataDirectory: dataDirectory);
+  // And the runs this machine hosts for a peer holding `device_runs`, with
+  // the flutter_* tools as they run here alone, so nothing chains.
+  final hostRuns = ServerHostRunsWork(
+    dataDirectory: dataDirectory,
+    flutter: LoopHostRunsFlutter(
+      loop: flutter.loop,
+      tools: FlutterToolSet(
+        apps: flutter.apps,
+        loop: flutter.loop,
+        rows: CheckoutRows(database),
+        configurations: flutter.configurations,
+      ),
+    ),
+    sync: (request, device) => switch (request) {
+      final HostRunsSyncBegin r => hostMirrors.begin(device, r),
+      final HostRunsSyncChunk r => hostMirrors.chunk(device, r),
+      final HostRunsSyncCommit r => hostMirrors.commit(device, r),
+      _ => throw DataRefused.invalid('${request.kind} is not a sync'),
+    },
+  );
+  // Its tunnels to the VM services of the apps those runs attached to,
+  // over this machine's loopback only.
+  final hostTunnels = HostTunnels(target: hostRuns.vmServiceOf);
+  hostRuns.tunnels = hostTunnels;
   data
     ..flutterWork = flutter
-    ..streamSources[kFlutterLogsStream] = flutter.logs;
+    ..hostRunsWork = hostRuns
+    // This machine's devices, for another machine's server paired with
+    // `device_host` and for the app here (docs/design/remote-devices.md).
+    ..hostDevicesWork = ServerHostDevicesWork(
+      tools: DeviceToolSet(devices, peers: devicePeers),
+      localTools: DeviceToolSet(devices),
+      hostName: Platform.localHostname,
+      os: Platform.operatingSystem,
+      version: kHostVersion,
+      protocol: kProtocolVersion,
+      screens: deviceScreens,
+    )
+    // An app's console and a run's output, a peer's relayed under its
+    // `<peer>/` ids.
+    ..streamSources[kFlutterLogsStream] = PeerRelayedSource(
+      local: flutter.logs,
+      source: kFlutterLogsStream,
+      peer: devicePeers.link,
+    )
+    ..streamSources[kRunOutputStream] = RunOutputSource(
+      outputOf: flutter.loop.outputBytesOf,
+      peer: devicePeers.link,
+    )
+    ..streamSources[kTunnelBytesStream] = hostTunnels.source
+    ..streamSources[kDeviceScreenStream] = deviceScreens;
   // Each run started is shown in the window a person last used (slice 5b).
   HostedRunIntents(data).attach();
   // A phone on this machine announcing a Flutter app is attached while the
@@ -955,6 +1083,7 @@ Future<int> _serve(
         null => null,
       },
       parentOf: (sessionId) => grantRows.getById(sessionId)?.parentSessionId,
+      sessionsIn: (repositoryId) => sessionsRecordedIn(database, repositoryId),
     ),
     tools: ServerTools([
       const InstructionsToolSet(),
@@ -1149,6 +1278,9 @@ Future<int> _serve(
     news: attention.attention.deliveryRead,
     lookingAt: () => attention.attention.lookingAt,
     runs: attention.runs,
+    working: (id) =>
+        prompts.status.statusOf(id)?.report.status ==
+        AgentActivityStatus.working,
     log: (message) => errSink.writeln('karmashala_host: $message'),
   );
   data
@@ -1650,6 +1782,18 @@ Future<int> _serve(
     inputHeld: inputHeld,
     log: (message) => errSink.writeln('karmashala_host: $message'),
   );
+  // The apps MCP servers offer with a tool's result, in this machine's browser.
+  final mcpApps = ServerMcpApps(
+    runtimeOf: status.acpRuntimeOf,
+    send: (sessionId, text) => sessionInput.handle(
+      SessionSend(sessionId: sessionId, text: text),
+      null,
+      origin: QueuedMessageOrigin.app,
+    ),
+    nameOf: (sessionId) => sessionRows.getById(sessionId)?.title,
+    log: (message) => errSink.writeln('karmashala_host: $message'),
+  );
+  data.mcpAppsWork = mcpApps;
   // An event rule's "tell the agent" goes the way every send goes, so a chat
   // session hears it too and a running turn queues it.
   automations?.eventRules.send = (sessionId, text) async =>
@@ -1852,15 +1996,20 @@ Future<int> _serve(
   };
   // Sessions' transcripts for any client (`sessions.transcript`): read here,
   // where the agents write them.
+  Future<SessionRecordLookup> recordForSession(
+    String sessionId, {
+    bool forMedia = false,
+  }) => lookUpSessionRecord(
+    sessionId,
+    imported: ImportedSessionDao(database),
+    sessions: sessionRows,
+    installation: checkoutRows.installation,
+    locate: transcripts.recordFor,
+    registry: transcripts.registry,
+    forMedia: forMedia,
+  );
   final sessionTranscripts = SessionTranscripts(
-    lookUp: (sessionId) => lookUpSessionRecord(
-      sessionId,
-      imported: ImportedSessionDao(database),
-      sessions: sessionRows,
-      installation: checkoutRows.installation,
-      locate: transcripts.recordFor,
-      registry: transcripts.registry,
-    ),
+    lookUp: recordForSession,
     // An ACP session's transcript is the rows its runtime wrote (C3).
     messages: SessionMessageTranscriptSource(sessionMessages),
     servesFromMessages: speaksAcp,
@@ -1974,6 +2123,14 @@ Future<int> _serve(
   // A CLI in a terminal names its model in its record: read again on each
   // status edge of a session this server runs.
   activeModels.readRecord = sessionRecordReadings.activeModel;
+  // When each session was last active, kept on its row so the lists still
+  // order it by that once it has stopped or been archived.
+  final sessionActivity = SessionActivityRecorder(
+    statusChanges: attention.status.statusChanges,
+    removals: attention.status.removals,
+    record: sessionRows.recordLastActive,
+    announce: data.announceSessions,
+  );
   attention.status.statusChanges.listen((entry) {
     final id = entry.openId;
     if (status.holds(id) && !speaksAcp(id)) {
@@ -1984,7 +2141,7 @@ Future<int> _serve(
   attention.attention.readQuestion = sessionRecordReadings.openQuestion;
   // Sessions' pictures (Stage 0 step 10), extracted from the same records.
   data.sessionMedia = SessionMedia(
-    lookUp: sessionTranscripts.lookUp,
+    lookUp: (id) => recordForSession(id, forMedia: true),
     registry: transcripts.registry,
     root: p.join(dataDirectory, 'media'),
   );
@@ -2207,6 +2364,41 @@ Future<int> _serve(
     log: (message) => errSink.writeln('karmashala_host: $message'),
   )..start();
   data.botWork = bot;
+  // The person's opt-in idle sleep: an idle agent stopped to free its memory,
+  // its conversation resumed by the next message ([sleepingResumesOnSend]).
+  final idleSleep = IdleAgentSleep(
+    runningHere: () =>
+        prompts.status.keeper.tracked.where(prompts.status.runsHere),
+    reportOf: (id) => prompts.status.statusOf(id)?.report,
+    rowOf: sessionRows.getById,
+    lastActivityOf: (id) {
+      final screen = prompts.status.statusOf(id)?.activeAt;
+      final typed = prompts.status.runningSessionOf(id)?.token.lastActiveAt;
+      if (screen == null) return typed;
+      if (typed == null) return screen;
+      return typed.isAfter(screen) ? typed : screen;
+    },
+    busy: sessionQueue.busy,
+    // A parent whose children still run waits on their reports.
+    keepAwake: (id) => sessionRows
+        .childrenOf(id)
+        .any((child) => prompts.status.holds(child.id)),
+    after: () =>
+        idleAgentSleepAfter(database.readMetadata(kSettingsPreferenceKey)),
+    sleep: (id) async {
+      sessionRows.markAsleep(id, DateTime.now().toUtc());
+      try {
+        await launches.end(id, quietly: true);
+      } on Object {
+        // Still running: it is awake.
+        sessionRows.updateStatus(id, SessionStatus.running);
+        rethrow;
+      } finally {
+        data.announceSessions([id]);
+      }
+    },
+    log: (message) => errSink.writeln('karmashala_host: $message'),
+  )..start();
   sessionQueue.refreshAll();
   // Recordings the server writes itself (slice 5b): a terminal's output as
   // an asciicast, and its own machine's devices.
@@ -2369,7 +2561,12 @@ Future<int> _serve(
         },
       ),
     )
-    ..add(SessionArchiveToolSet(tools))
+    ..add(
+      SessionArchiveToolSet(
+        tools,
+        liveness: liveness.or((id) => slotWaits.of(id) != null),
+      ),
+    )
     // An agent's `open_new_session` and `subagent_run`, through the one
     // launch path.
     ..add(
@@ -2407,11 +2604,12 @@ Future<int> _serve(
         loop: flutter.loop,
         rows: checkoutRows,
         configurations: flutter.configurations,
+        peers: flutter.peers,
       ),
     )
     ..add(BuildToolSet(builds: flutter.builds, rows: checkoutRows))
     // list_devices and device_* drive this machine's devices (slice 4a).
-    ..add(DeviceToolSet(devices))
+    ..add(DeviceToolSet(devices, peers: devicePeers))
     // What the app's own tools did, the server's since slice 5b: a window
     // is only asked to show the result.
     ..add(OpenSessionToolSet(tools, launches: launches))
@@ -2638,12 +2836,14 @@ Future<int> _serve(
   delivery.stop();
   await git.stop();
   artifacts.close();
+  await mcpApps.close();
   await files.close();
   await sessionTranscripts.close();
   await sessionRecordReadings.close();
   await terminals.dispose();
   await ssh.close();
   storeDesk.close();
+  await sessionActivity.close();
   await attention.close();
   await queueEnds.cancel();
   await capacityAnnounce.cancel();
@@ -2653,6 +2853,7 @@ Future<int> _serve(
   await delegationStarts.cancel();
   await delegations.close();
   bot.close();
+  idleSleep.close();
   handoffSweep.cancel();
   toolImageSweep.cancel();
   backups.cancel();
@@ -2671,6 +2872,12 @@ Future<int> _serve(
   await flutter.close();
   appDiscovery.close();
   deviceClaims.close();
+  // The live screens before the peers they relay and the devices they show.
+  await deviceScreens.close();
+  await hostMirrors.close();
+  hostTunnels.closeAll();
+  await peerTunnels.close();
+  await devicePeers.close();
   await devices.close();
   await browser.close();
   await activity.close();

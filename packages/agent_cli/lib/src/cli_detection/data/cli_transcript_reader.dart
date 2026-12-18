@@ -568,6 +568,9 @@ class _TranscriptParse {
   String? pendingThinking;
   // The model Codex's latest turn_context set; Claude names one per reply.
   String? turnModel;
+  // Only the very next record can answer an Antigravity call, even if
+  // intervening records produce no visible row.
+  ({int? step})? antigravityCall;
   _CodexCalls codex = _CodexCalls();
   ClaudeCodeTaskLedger taskPlan = ClaudeCodeTaskLedger();
   // Claude Code's queue, oldest first: every entry it enqueued, with the row
@@ -589,6 +592,7 @@ class _TranscriptParse {
     ..runs = runs.copy()
     ..pendingCompaction = pendingCompaction
     ..pendingThinking = pendingThinking
+    ..antigravityCall = antigravityCall
     ..turnModel = turnModel;
 
   void add(String line) {
@@ -597,9 +601,13 @@ class _TranscriptParse {
     try {
       decoded = jsonDecode(line);
     } on FormatException {
+      antigravityCall = null;
       return;
     }
-    if (decoded is! Map<String, dynamic>) return;
+    if (decoded is! Map<String, dynamic>) {
+      antigravityCall = null;
+      return;
+    }
     // Before the reasoning and the compaction are spent: a queued message is
     // not the row either was waiting for.
     if (dialect == TranscriptDialect.claudeJsonl &&
@@ -635,7 +643,7 @@ class _TranscriptParse {
     switch (json['operation']) {
       case 'enqueue':
         int? row;
-        if (text != null && !text.contains(_taskNotificationMarker)) {
+        if (text != null && !_queuedByNobody(text)) {
           row = messages.length;
           messages.add(
             TranscriptMessage(
@@ -704,7 +712,23 @@ class _TranscriptParse {
     if (dialect == TranscriptDialect.codexRollout) {
       _parseCodexLine(decoded, messages, pending, codex, at, injected);
     } else if (dialect == TranscriptDialect.antigravityJsonl) {
-      _parseAntigravityLine(decoded, messages, at);
+      final previous = antigravityCall;
+      antigravityCall = null;
+      final step = decoded['step_index'];
+      final before = messages.length;
+      _parseAntigravityLine(
+        decoded,
+        messages,
+        at,
+        followsCall:
+            previous != null &&
+            (previous.step == null ||
+                step == null ||
+                step == previous.step! + 1),
+      );
+      if (messages.length > before && messages.last.tool != null) {
+        antigravityCall = (step: step is int ? step : null);
+      }
     } else {
       pendingCompaction = _compactionBoundaryOf(decoded) ?? pendingCompaction;
       final before = messages.length;
@@ -894,9 +918,7 @@ Future<void> _attachSubagents(
 /// 2,266 `GENERIC` records have no call above them at all, and those become a
 /// row of their own rather than being attached to whatever happened to be last.
 ///
-/// **`SYSTEM`-sourced records render nothing**, the same rule `_parseClaudeLine`
-/// applies to its own `type: system` lines: they are session-level records
-/// rather than turns.
+/// Of the system records, only a run's error is visible.
 ///
 /// **`thinking` is filled, and it rides on the first row the record produces.**
 /// 435 of the same 4,846 lines carry the field, every one a `PLANNER_RESPONSE`
@@ -915,12 +937,15 @@ Future<void> _attachSubagents(
 void _parseAntigravityLine(
   Map<String, dynamic> json,
   List<TranscriptMessage> out,
-  DateTime? at,
-) {
+  DateTime? at, {
+  required bool followsCall,
+}) {
   final content = json['content'];
   switch (json['type']) {
     case 'USER_INPUT':
       _add(out, 'user', _cleanAntigravityUserInput(content), at);
+    case 'ERROR_MESSAGE':
+      _add(out, 'error', content, at);
     case 'PLANNER_RESPONSE':
       // Held across the rows this record makes and spent on the first of them.
       var thinking = _antigravityThinking(json['thinking']);
@@ -940,9 +965,14 @@ void _parseAntigravityLine(
         // reading as the bare tool name; `toolSummary` is the CLI's own words
         // and is on all 2,310 calls in the store here.
         final plan = agentPlanForToolCall(name, args);
+        final path = name == 'view_file'
+            ? _antigravityArg(args, 'AbsolutePath')
+            : null;
         final activity = ToolActivity(
           name: name,
-          subject: plan?.headline ?? _antigravityArg(args, 'toolSummary'),
+          subject:
+              plan?.headline ?? _antigravityArg(args, 'toolSummary') ?? path,
+          imagePath: path != null && looksLikeImagePath(path) ? path : null,
           plan: plan,
         );
         out.add(
@@ -965,9 +995,8 @@ void _parseAntigravityLine(
       }
     case 'GENERIC':
       if (content is! String || content.trim().isEmpty) return;
-      final last = out.isEmpty ? null : out.last;
-      if (last?.tool != null && last!.tool!.output == null) {
-        _attachAntigravityResult(out, content);
+      if (followsCall) {
+        _attachAntigravityResult(out, content, at);
         return;
       }
       _add(out, 'tool', content, at);
@@ -1032,7 +1061,11 @@ String? _antigravityArg(Object? args, String key) {
 ///
 /// By position, and only ever the last row — see [_parseAntigravityLine] for
 /// the counts that make that the file's own rule rather than a guess.
-void _attachAntigravityResult(List<TranscriptMessage> out, String output) {
+void _attachAntigravityResult(
+  List<TranscriptMessage> out,
+  String output,
+  DateTime? at,
+) {
   final index = out.length - 1;
   final row = out[index];
   final (bounded, truncated) = boundedToolOutput(output.trimRight());
@@ -1043,6 +1076,7 @@ void _attachAntigravityResult(List<TranscriptMessage> out, String output) {
       output: bounded.isEmpty ? null : bounded,
       outputTruncated: truncated,
       isError: false,
+      endedAt: at,
     ),
     at: row.at,
     // Carried through: 2,261 of the 2,310 calls here are answered by the very
@@ -1388,8 +1422,21 @@ void _addQueuedPrompt(
   DateTime? at,
 ) {
   if (attachment['commandMode'] == 'task-notification') return;
+  // Another agent's message, queued as a prompt is: one line saying it came,
+  // never a bubble of the person's (owner, 2026-12-10).
+  final agent = _queuedFromAgent(attachment);
+  if (agent != null) {
+    out.add(
+      TranscriptMessage(
+        role: kTranscriptNoticeRole,
+        text: '$agent reported back',
+        at: at,
+      ),
+    );
+    return;
+  }
   final text = _queuedText(attachment['prompt']);
-  if (text == null || text.contains(_taskNotificationMarker)) return;
+  if (text == null || _queuedByNobody(text)) return;
   out.add(TranscriptMessage(role: 'user', text: text, at: at, queued: true));
 }
 
@@ -1758,6 +1805,28 @@ final RegExp _readLineNumber = RegExp(r'^\s*\d+(\t|$)');
 
 /// The wrapper a background task's outcome arrives in, as the parent's own turn.
 const String _taskNotificationMarker = '<task-notification>';
+
+/// The wrapper a message from another agent — a subagent's report, a peer
+/// session's note — arrives in, queued like a prompt the person typed.
+const String _agentMessageMarker = '<agent-message';
+
+/// Whether a queued message's [text] was written by the harness or another
+/// agent rather than typed by the person.
+bool _queuedByNobody(String text) =>
+    text.contains(_taskNotificationMarker) ||
+    text.trimLeft().startsWith(_agentMessageMarker);
+
+/// The agent a `queued_command`'s `origin` names when it is not the person:
+/// a subagent's or peer's name, `'an agent'` when it gives none, and null for
+/// the person's own message or a record with no origin.
+String? _queuedFromAgent(Map<dynamic, dynamic> attachment) {
+  final origin = attachment['origin'];
+  if (origin is! Map) return null;
+  final kind = origin['kind'];
+  if (kind is! String || kind == 'human') return null;
+  final name = origin['name'];
+  return name is String && name.isNotEmpty ? name : 'an agent';
+}
 
 /// Compiled once for the process: this runs on every user turn of every parse.
 final RegExp _taskIdPattern = RegExp(r'<task-id>([^<]*)</task-id>');

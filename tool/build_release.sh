@@ -25,10 +25,24 @@ APP="app/build/macos/Build/Products/Release/karmashala.app"
 OUT="app/build/macos/karmashala-$APPSHORT.dmg"
 
 if [ "${1:-}" != "--skip-build" ]; then
+  # WebDriverAgent, the iOS Simulator live view. It is git-ignored, so a fresh
+  # checkout (every CI run) has none, and the Xcode phase that copies it into
+  # the bundle (`app/macos/Vendor/copy_wda.sh`) only warns when it is missing:
+  # CI's macOS releases shipped with no simulator live view and nothing said
+  # so. Fetching is a no-op when the pinned version is already present.
+  echo "=== WEBDRIVERAGENT ==="
+  app/tool/vendor/fetch_wda.sh
   echo "=== BUILDING $APPVER ==="
   (cd app && flutter build macos --release --dart-define=KARMASHALA_VERSION="$APPVER" --dart-define=KARMASHALA_RELAY_URL=wss://kmrelay.popupbits.com)
 fi
 [ -d "$APP" ] || { echo "no app at $APP" >&2; exit 1; }
+# A release without it is a release without the simulator live view: refuse it
+# here rather than learn it from a user.
+[ -d "$APP/Contents/Resources/wda/WebDriverAgentRunner-Runner.app" ] || {
+  echo "no WebDriverAgent in $APP/Contents/Resources/wda — the simulator live" \
+    "view would be missing. Run app/tool/vendor/fetch_wda.sh and rebuild." >&2
+  exit 1
+}
 
 # The MCP stdio bridge, compiled *into the bundle* next to the app binary,
 # because `LauncherMcp.bridgeExecutable()` looks for it beside
@@ -60,6 +74,11 @@ dart compile exe packages/mcp_bridge/bin/karmashala_mcp.dart \
 echo "=== SESSION HOST (this machine) ==="
 rm -rf build/host-macos "$APP/Contents/MacOS/host"
 dart build cli -t server/bin/karmashala_host.dart -o build/host-macos
+# An Android device's live screen for another machine (remote devices P2)
+# pushes scrcpy's server jar, which the host finds at lib/scrcpy-server in its
+# own bundle. Copied before the bundle is, so the deployable tarball has it too.
+mkdir -p build/host-macos/bundle/lib
+cp app/assets/scrcpy/scrcpy-server build/host-macos/bundle/lib/scrcpy-server
 cp -R build/host-macos/bundle "$APP/Contents/MacOS/host"
 # Ask the thing itself rather than trusting that a file appeared: a bundle whose
 # dylib it cannot reach still has a binary in the right place.
@@ -85,6 +104,8 @@ for arch in x64 arm64; do
   rm -rf "build/host-linux-$arch"
   dart build cli -t server/bin/karmashala_host.dart \
     --target-os=linux --target-arch="$arch" -o "build/host-linux-$arch"
+  mkdir -p "build/host-linux-$arch/bundle/lib"
+  cp app/assets/scrcpy/scrcpy-server "build/host-linux-$arch/bundle/lib/scrcpy-server"
   # No AppleDouble files or xattr headers: a Linux tar warns on every one.
   COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata -czf \
     "$APP/Contents/MacOS/karmashala_host-$APPSHORT-linux-$arch.tar.gz" \

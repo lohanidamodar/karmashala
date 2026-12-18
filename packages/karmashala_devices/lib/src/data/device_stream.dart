@@ -577,10 +577,14 @@ class DeviceStreamService {
   /// Emulators run a software encoder; adb names them `emulator-<port>`.
   static bool isEmulatorSerial(String serial) => serial.startsWith('emulator-');
 
+  /// Starts a live view of [serial]. [videoBitRate] (bits per second) caps the
+  /// encoder, for a viewer on another machine; null leaves scrcpy's own
+  /// default, which is what the local pane wants.
   Future<DeviceStreamSession> start(
     String serial, {
     int? maxSize,
     int? maxFps,
+    int? videoBitRate,
     bool useControlSocket = true,
   }) async {
     final profile = isEmulatorSerial(serial)
@@ -605,6 +609,7 @@ class DeviceStreamService {
           hostJarPath: hostJar.path,
           captureSize: captureSize,
           captureFps: captureFps,
+          videoBitRate: videoBitRate,
           withControl: wantControl,
         );
         if (tunnel != null) break;
@@ -953,6 +958,7 @@ class DeviceStreamService {
     required String hostJarPath,
     required int captureSize,
     required int captureFps,
+    int? videoBitRate,
     required bool withControl,
   }) async {
     // adb picks the port, so we never collide with a reserved range. The scid
@@ -1018,6 +1024,7 @@ class DeviceStreamService {
           'max_size=$captureSize',
           'video_codec=h264',
           'max_fps=$captureFps',
+          if (videoBitRate != null) 'video_bit_rate=$videoBitRate',
           // A keyframe every second, so a viewer connecting between them has
           // something it can start decoding from.
           'video_codec_options=i-frame-interval=1',

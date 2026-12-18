@@ -101,7 +101,12 @@ class NativeSessionRow extends ConsumerWidget {
     // The one definition every session list orders by. Never the time of our
     // last poll: ageing a poll makes a week-old transcript look live.
     final now = ref.read(clockProvider).nowUtc();
-    final lastActive = newestLastActive(agentEvidenceAt: whereabouts.lastSeen);
+    // With the time the server kept on the row, or a stopped session shows its
+    // birthday while it is ordered by its last use.
+    final lastActive = newestLastActive(
+      agentEvidenceAt: whereabouts.lastSeen,
+      recordedAt: session.lastActiveAt,
+    );
     // The corner still dates a session we hold no reading for, from the one
     // fact we own — and the tooltip says which of the two it is looking at.
     final since = lastActive.at ?? session.createdAt;
@@ -120,7 +125,12 @@ class NativeSessionRow extends ConsumerWidget {
     final status = whereabouts.hostedLive
         ? SessionStatus.running
         : session.status;
-    final (statusIcon, statusColor) = _status(status, context);
+    // Put to sleep by the server to free its memory: not over, just paused
+    // until the next message wakes it.
+    final asleep = session.isAsleep && !whereabouts.hostedLive;
+    final (statusIcon, statusColor) = asleep
+        ? (AppIcons.moon, SemanticColors.of(context).neutral)
+        : _status(status, context);
     final attention = ref.watch(
       sessionRowAttentionProvider.select(
         (rows) => rows[session.id] ?? SessionRowAttention.none,
@@ -132,7 +142,9 @@ class NativeSessionRow extends ConsumerWidget {
     final hostedLive =
         whereabouts.hostedLive ||
         (status.claimsLive && ref.watch(isAcpSessionProvider(session.id)));
-    final lifecycle = status.labelWhen(hostedLive: hostedLive);
+    final lifecycle = asleep
+        ? 'asleep'
+        : status.labelWhen(hostedLive: hostedLive);
     // A list the user maintains by hand — five entries, not five hundred — so
     // this costs a rebuild when they add a section and nothing otherwise.
     final hasSections = SectionMembershipDialog.hasManualSections(ref);

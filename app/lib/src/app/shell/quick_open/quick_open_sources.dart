@@ -1,5 +1,6 @@
 import '../../../core/capabilities/capabilities.dart';
 import '../../../features/workspaces/data/workspace_data.dart';
+
 import 'dart:async';
 import 'dart:io';
 
@@ -18,9 +19,13 @@ import '../../../features/artifacts/presentation/artifact_card.dart'
 import '../../../features/artifacts/presentation/artifact_screen.dart';
 import '../../../features/artifacts/presentation/artifact_viewer.dart'
     show artifactKindIcon, artifactKindLabel;
+
 import 'package:karmashala_conversations/karmashala_conversations.dart';
+
 import '../../../features/cli_detection/presentation/detected_projects_view.dart';
 import '../../../features/environments/presentation/environment_health_dialog.dart';
+import '../../../features/update/application/github_update_controller.dart';
+import '../../../features/update/presentation/update_actions.dart';
 import '../../../features/automations/application/scheduled_resume_providers.dart';
 import '../../../features/bot/application/bot_providers.dart';
 import '../../../features/automations/presentation/resume_on_reset_dialog.dart';
@@ -54,18 +59,22 @@ import '../../../features/sessions/application/session_last_active_providers.dar
 import '../../../features/sessions/application/session_list_prefs.dart';
 import '../../../features/sessions/application/session_providers.dart';
 import '../../../features/sessions/application/session_ui_providers.dart';
+
 import 'package:karmashala_session/session.dart';
 import 'package:karmashala_session/resume.dart';
 import 'package:karmashala_session/launch.dart';
+
 import '../../../features/sessions/presentation/new_session_dialog.dart';
 import '../../../features/sessions/presentation/session_destination_picker.dart'
     show SessionDestination;
 import '../../../features/environments/application/environment_providers.dart';
 import '../../../features/explorer/presentation/explorer_tree_rows.dart'
     show openTerminalOn;
+
 import 'package:agent_cli/process.dart' show EnvironmentPath;
 import 'package:karmashala_git/repositories.dart' show Repository;
 import 'package:karmashala_projects/karmashala_projects.dart' show Project;
+
 import '../../../features/files/application/files_tab_actions.dart';
 import '../../../core/logging/diagnostics_providers.dart'
     show serverLogFileProvider;
@@ -84,15 +93,19 @@ import '../../../features/snippets/domain/command_snippet.dart';
 import '../../../features/snippets/presentation/snippet_dialogs.dart';
 import '../../../features/terminal/application/terminal_presets.dart';
 import '../../../features/terminal/application/terminal_sessions_controller.dart';
+
 import 'package:karmashala_terminal_core/geometry.dart';
+
 import '../../../features/terminal/presentation/empty_pane_region.dart';
 import '../../../features/terminal/presentation/pane_group_strip.dart';
 import '../../../features/terminal/presentation/terminal_panel.dart';
 import '../../../features/todos/application/todos_providers.dart';
 import '../../../features/workspaces/application/workspaces_controller.dart';
 import '../../../features/workspaces/domain/workspace_scope.dart';
+
 import 'package:karmashala_ui/icons.dart';
 import 'package:karmashala_ui/tokens.dart' show Chrome, WidthClass;
+
 import '../../../features/agents/presentation/agent_logo.dart';
 import '../context_sheet.dart';
 import '../karmashala_about_dialog.dart';
@@ -100,8 +113,10 @@ import '../running_tab_view.dart' show openPortInBrowserPane;
 import '../../../features/running/application/running_providers.dart';
 import '../../../features/running/domain/port_label.dart';
 import '../../../features/running/domain/running_groups.dart';
+
 import 'package:karmashala_data_protocol/karmashala_data_protocol.dart'
     show RunningRole;
+
 import '../phone_routes.dart';
 import '../shell_area.dart';
 import '../shell_state.dart';

@@ -6,7 +6,7 @@ import 'dart:typed_data';
 import 'package:karmashala_host_protocol/host_paths.dart';
 import 'package:karmashala_host_protocol/protocol.dart';
 import 'package:karmashala_local_ipc/karmashala_local_ipc.dart'
-    show OrderlySocket;
+    show OrderlySocket, connectUnixSocket;
 
 import 'package:karmashala_core/logging.dart';
 import 'package:karmashala_host_protocol/host_access.dart';
@@ -239,11 +239,8 @@ class LocalHostSessionAccess implements HostSessionAccess {
     }
   }
 
-  Future<Socket> _connect() => Socket.connect(
-    InternetAddress(_paths.socketPath, type: InternetAddressType.unix),
-    0,
-    timeout: const Duration(seconds: 5),
-  );
+  Future<Socket> _connect() =>
+      connectUnixSocket(_paths.socketPath, timeout: const Duration(seconds: 5));
 
   Future<HostDeployment> _measure() async {
     final now = DateTime.now();
@@ -625,8 +622,9 @@ class LocalHostSessionAccess implements HostSessionAccess {
       socket = await _connect();
     } on SocketException catch (e) {
       // Refused, or no node at all, is an event: nobody is there. A connect
-      // that ran out of time is not — dart:io leaves `osError` null for that
-      // one alone — and it says the machine was busy, not the socket empty.
+      // that ran out of time is not — [connectUnixSocket] leaves `osError`
+      // null for that one alone — and it says the machine was busy, not the
+      // socket empty.
       return e.osError == null ? _NoAnswer(e.message) : const _Silent();
     }
     final channel = SocketRemoteChannel(socket);

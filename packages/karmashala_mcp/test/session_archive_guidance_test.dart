@@ -52,4 +52,28 @@ void main() {
       expect(kMcpToolListings[tool]?.category, McpToolCategory.sessions);
     }
   });
+
+  test('session_delete is catalogued as permanent, under its own rule', () {
+    final annotations = kMcpToolAnnotations['session_delete'];
+    expect(annotations, isNotNull);
+    expect(annotations!.destructive, isTrue, reason: 'there is no undo');
+    expect(annotations.idempotent, isFalse);
+    expect(
+      mcpToolNeedsOperatorGrant('session_delete', {'sessionId': 'kid'}, 'me'),
+      isFalse,
+      reason: 'the tool itself takes only the caller\'s descendants',
+    );
+    expect(
+      kMcpToolListings['session_delete']?.category,
+      McpToolCategory.sessions,
+    );
+    expect(sessions.tools, contains('session_delete'));
+  });
+
+  test('the sessions guide says a parent manages its own sub-sessions', () {
+    final text = sessions.render();
+    expect(text, contains('session_delete'));
+    expect(text, contains('no undo'));
+    expect(text, contains('your own sub-sessions'));
+  });
 }

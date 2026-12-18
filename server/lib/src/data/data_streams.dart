@@ -19,6 +19,19 @@ final class DataStreamFeed {
   final Stream<Object?> live;
 }
 
+/// Raised on a [DataStreamFeed.live] just before it closes, to end the
+/// stream with [words] (`DataStreamItems.ended`) rather than "the source
+/// ended": a live screen that lost its device says why. Any other error on
+/// a live stream is ignored, as before.
+final class DataStreamEnded implements Exception {
+  const DataStreamEnded(this.words);
+
+  final String words;
+
+  @override
+  String toString() => words;
+}
+
 /// One client link's open streams. Items are sent in batches every
 /// [flushEvery]; a batch holds at most [capacity] items, the oldest beyond
 /// that dropped and counted (`dropped`), so a client that cannot keep up
@@ -91,6 +104,7 @@ class _OpenStream {
   final DataStreamSession _session;
   final _pending = <Object?>[];
   var _dropped = 0;
+  String? _endedWith;
   StreamSubscription<Object?>? _live;
   Timer? _timer;
   var _stopped = false;
@@ -106,11 +120,13 @@ class _OpenStream {
         _timer ??= Timer(_session.flushEvery, _flush);
       },
       onDone: () {
-        _flush(ended: 'the source ended');
+        _flush(ended: _endedWith ?? 'the source ended');
         _session._open.remove(id);
         _stop();
       },
-      onError: (Object _) {},
+      onError: (Object error) {
+        if (error is DataStreamEnded) _endedWith = error.words;
+      },
     );
   }
 

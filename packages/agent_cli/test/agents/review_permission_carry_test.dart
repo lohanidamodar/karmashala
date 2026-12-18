@@ -62,7 +62,7 @@ void main() {
       // Codex has nothing at the `ask` rung since `untrusted` was dropped, so
       // the cap lands on the safest thing it does have rather than pretending.
       expect(carry.carried.risk!.isAtMost(reviewPermissionCeiling), isTrue);
-      expect(carry.selection.valueFor('sandbox'), 'read-only');
+      expect(carry.selection.valueFor('mode'), 'read-only');
     });
 
     test('a session already at the ceiling is carried unchanged', () {

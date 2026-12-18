@@ -26,10 +26,7 @@ class HostClient {
   static Future<HostClient?> _dial(String socketPath) async {
     final Socket socket;
     try {
-      socket = await Socket.connect(
-        InternetAddress(socketPath, type: InternetAddressType.unix),
-        0,
-      );
+      socket = await connectUnixSocket(socketPath);
     } on SocketException {
       return null;
     }

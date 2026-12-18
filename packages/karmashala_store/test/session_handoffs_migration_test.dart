@@ -9,7 +9,7 @@ void main() {
   setUp(() => db = AppDatabase.memory());
   tearDown(() => db.close());
 
-  test('the head is 95', () => expect(db.schemaVersion, 95));
+  test('the head is 97', () => expect(db.schemaVersion, 97));
 
   test('v74 creates session_handoffs', () {
     final columns = db

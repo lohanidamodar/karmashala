@@ -82,6 +82,48 @@ void main() {
     });
   });
 
+  group('connectWithin', () {
+    Future<String> dial(Future<String> connecting, List<String> late) =>
+        connectWithin(
+          connecting,
+          const Duration(milliseconds: 20),
+          onLate: late.add,
+          onTimeout: () => StateError('timed out'),
+        );
+
+    test('a connection made after the timeout is handed over, not lost '
+        'to a raw close', () async {
+      final connecting = Completer<String>();
+      final late = <String>[];
+      await expectLater(dial(connecting.future, late), throwsStateError);
+      expect(late, isEmpty);
+      connecting.complete('socket');
+      await pumpEventQueue();
+      expect(late, ['socket']);
+    });
+
+    test('one in time is the caller\'s alone', () async {
+      final late = <String>[];
+      expect(await dial(Future.value('socket'), late), 'socket');
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+      expect(late, isEmpty);
+    });
+
+    test(
+      'a refusal is passed on, and one after the timeout is quiet',
+      () async {
+        await expectLater(
+          dial(Future.error(const FormatException()), []),
+          throwsFormatException,
+        );
+        final connecting = Completer<String>();
+        await expectLater(dial(connecting.future, []), throwsStateError);
+        connecting.completeError(const FormatException());
+        await pumpEventQueue();
+      },
+    );
+  });
+
   group('UnixSocketRegistry', () {
     test('settles every open socket and counts clean against left', () async {
       final registry = UnixSocketRegistry(orderly: true);
@@ -137,6 +179,20 @@ void main() {
       registry.add(_FakeSocket(registry, SocketCloseOutcome.clean));
       expect(registry.openCount, 0);
       expect(await settleUnixSockets(registry: registry), isNull);
+    });
+
+    test('what a settle left open stays open; later sockets do not', () async {
+      final registry = UnixSocketRegistry(orderly: true);
+      final silent = _FakeSocket(registry, SocketCloseOutcome.leftToOs);
+      registry.add(silent);
+      await silent.close();
+      expect(registry.staysOpen(silent), isFalse, reason: 'not exiting yet');
+
+      await registry.settleAll();
+      expect(registry.staysOpen(silent), isTrue);
+      final later = _FakeSocket(registry, SocketCloseOutcome.clean);
+      registry.add(later);
+      expect(registry.staysOpen(later), isFalse);
     });
 
     test('settleUnixSockets logs one line', () async {

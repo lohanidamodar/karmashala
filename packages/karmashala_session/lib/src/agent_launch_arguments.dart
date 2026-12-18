@@ -32,7 +32,9 @@ List<String> agentPaneArguments(
     ...?launch?.model.argumentsFor(modelId),
     ...?launch?.extraDirectory.argumentsFor(
       extraDirectoryPath,
-      permission: permissionMode,
+      // Normalised, so a selection stored in a replaced shape is read as the
+      // mode it now is. "Enforce nothing" stays empty.
+      permission: launch.permission.normalise(permissionMode),
     ),
     ...?launch?.systemPromptFile.argumentsFor(systemPromptFilePath),
     ...?launch?.systemPromptFile.argumentsForText(systemPromptText),

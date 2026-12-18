@@ -326,7 +326,7 @@ class _DoneHeader extends StatelessWidget {
             IconButton(
               tooltip: 'Clear $count $noun',
               iconSize: Chrome.iconAction,
-              visualDensity: VisualDensity.compact,
+              visualDensity: UiDensity.of(context).controlDensity,
               constraints: const BoxConstraints(
                 minWidth: Chrome.control,
                 minHeight: Chrome.control,

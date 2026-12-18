@@ -108,6 +108,8 @@ final Map<int, MigrationStep> schemaMigrations = {
   93: _migrateToV93,
   94: _migrateToV94,
   95: _migrateToV95,
+  96: _migrateToV96,
+  97: _migrateToV97,
 };
 
 /// The migrations that rebuild a table, run with foreign keys off.

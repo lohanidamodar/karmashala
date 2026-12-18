@@ -91,6 +91,7 @@ IconData _glyphFor(SectionRuleKind kind) => switch (kind) {
   SectionRuleKind.awaitingInput => AppIcons.robot,
   SectionRuleKind.endedInFailure => AppIcons.warning,
   SectionRuleKind.branchGlob => AppIcons.gitBranch,
+  SectionRuleKind.recent => AppIcons.clockCounterClockwise,
 };
 
 /// How a rule reads in a picker.
@@ -102,6 +103,7 @@ String describeRule(SectionRuleKind kind) => switch (kind) {
   SectionRuleKind.awaitingInput => 'Agent awaiting input',
   SectionRuleKind.endedInFailure => 'Ended in failure',
   SectionRuleKind.branchGlob => 'Branch matches…',
+  SectionRuleKind.recent => 'Recently active',
 };
 
 /// Creates a section, or edits one. [SectionRuleKind.pinned] is not offered:
@@ -146,6 +148,7 @@ class _SectionEditorDialogState extends State<SectionEditorDialog> {
   static const _offered = [
     SectionRuleKind.checksFailing,
     SectionRuleKind.pullRequestOpen,
+    SectionRuleKind.recent,
     SectionRuleKind.awaitingInput,
     SectionRuleKind.endedInFailure,
     SectionRuleKind.branchGlob,
@@ -177,6 +180,7 @@ class _SectionEditorDialogState extends State<SectionEditorDialog> {
     SectionRuleKind.endedInFailure => const EndedInFailureRule(),
     SectionRuleKind.branchGlob =>
       _glob.text.trim().isEmpty ? null : BranchGlobRule(_glob.text.trim()),
+    SectionRuleKind.recent => const RecentRule(),
     SectionRuleKind.pinned => null,
   };
 
@@ -189,8 +193,8 @@ class _SectionEditorDialogState extends State<SectionEditorDialog> {
         title: editing ? 'Edit section' : 'New section',
         subtitle: 'A live group over sessions the app already knows about.',
       ),
-      content: SizedBox(
-        width: 420,
+      content: BoundedDialogContent(
+        width: DialogWidth.narrow,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -205,6 +209,7 @@ class _SectionEditorDialogState extends State<SectionEditorDialog> {
             ),
             const SizedBox(height: Insets.md),
             DropdownButtonFormField<SectionRuleKind>(
+              isExpanded: true,
               initialValue: _kind,
               decoration: const InputDecoration(labelText: 'Rule'),
               items: [

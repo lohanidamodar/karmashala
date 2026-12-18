@@ -125,7 +125,7 @@ class _WebImageState extends State<_WebImage> {
           key: const ValueKey('markdown-image-load'),
           onPressed: () => setState(() => _load = true),
           style: TextButton.styleFrom(
-            visualDensity: VisualDensity.compact,
+            visualDensity: UiDensity.of(context).controlDensity,
             textStyle: Theme.of(context).textTheme.labelSmall,
           ),
           icon: const Icon(AppIcons.image, size: Chrome.iconSmall),

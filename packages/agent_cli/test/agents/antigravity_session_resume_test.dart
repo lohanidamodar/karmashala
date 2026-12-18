@@ -45,8 +45,12 @@ void main() {
       ..writeAsStringSync('{\n$entries\n}\n');
   }
 
-  void writeConversationFile(String id, DateTime modified) {
-    File(p.join(storeHome, 'conversations', '$id.db'))
+  void writeConversationFile(
+    String id,
+    DateTime modified, {
+    String extension = 'db',
+  }) {
+    File(p.join(storeHome, 'conversations', '$id.$extension'))
       ..createSync(recursive: true)
       ..writeAsStringSync('')
       ..setLastModifiedSync(modified);
@@ -132,6 +136,40 @@ void main() {
   });
 
   group('what the store recorded for the directory', () {
+    Future<DirectoryConversationAttribution> fromStore() =>
+        attributor.attribute(
+          descriptor: descriptor,
+          storeHome: storeHome,
+          workingDirectory: workdir,
+          launchedAt: launchedAt,
+        );
+
+    test('a fresh protobuf-only conversation can be attributed', () async {
+      writeLastConversations({workdir: conversation});
+      writeConversationFile(conversation, launchedAt, extension: 'pb');
+      expect((await fromStore()).conversationId, conversation);
+    });
+
+    test('a stale protobuf-only conversation is refused', () async {
+      writeLastConversations({workdir: conversation});
+      writeConversationFile(
+        conversation,
+        launchedAt.subtract(const Duration(hours: 3)),
+        extension: 'pb',
+      );
+      expect((await fromStore()).reason, contains('written before'));
+    });
+
+    test('a protobuf sidecar cannot refresh a stale database', () async {
+      writeLastConversations({workdir: conversation});
+      writeConversationFile(
+        conversation,
+        launchedAt.subtract(const Duration(hours: 3)),
+      );
+      writeConversationFile(conversation, launchedAt, extension: 'pb');
+      expect((await fromStore()).reason, contains('written before'));
+    });
+
     test('an entry written after the launch is this session', () async {
       writeLastConversations({workdir: conversation});
       writeConversationFile(

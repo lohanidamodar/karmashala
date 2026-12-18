@@ -44,6 +44,32 @@ class KeyboardFocusKeeper with WidgetsBindingObserver {
     FocusManager.instance.addEarlyKeyEventHandler(keeper._onKey);
   }
 
+  /// Gives [node] the keyboard now if the window has it; if another app is in
+  /// front, keeps [node] as the one to give it to when the window comes back
+  /// — on the first key, as for focus the window's going took.
+  ///
+  /// For focus asked for *after* something finished, never as the direct
+  /// answer to a click or a key. A node gaining focus in a view that has none
+  /// makes Flutter ask the OS to focus the view (`_ViewState`'s
+  /// `requestViewFocusChange`), which on Windows is `SetFocus` on the window:
+  /// it came to the front a second after a message was sent, over the app the
+  /// person had switched to (owner, 2026-12-10).
+  static void requestFocusQuietly(FocusNode node) {
+    final keeper = _installed;
+    if (keeper == null || keeper._windowFocused) {
+      node.requestFocus();
+      return;
+    }
+    keeper
+      .._parked = node
+      .._leaf = node
+      .._quiet = node;
+  }
+
+  /// A node [requestFocusQuietly] kept while the window was away: it never
+  /// held the keyboard, so Flutter's own return would not give it back.
+  FocusNode? _quiet;
+
   /// The last node that held the keyboard itself, not a scope.
   FocusNode? _leaf;
 
@@ -81,6 +107,14 @@ class KeyboardFocusKeeper with WidgetsBindingObserver {
         _endReport();
       case ViewFocusState.focused:
         _windowFocused = true;
+        // After Flutter's own return, which lands in a microtask: the window
+        // is in front by now, so the focus moves nothing.
+        if (_quiet case final quiet?) {
+          _quiet = null;
+          Future(() {
+            if (_canTake(quiet)) quiet.requestFocus();
+          });
+        }
         _sinceFocus = Stopwatch()..start();
         _restoredAfterMs = null;
         _firstKeys.clear();

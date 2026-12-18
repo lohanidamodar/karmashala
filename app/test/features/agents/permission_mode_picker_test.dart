@@ -82,33 +82,40 @@ void main() {
     );
   });
 
-  testWidgets('Codex draws two labelled groups, not one flat list', (
+  testWidgets("Codex offers its own four modes in one list, as Codex does", (
     tester,
   ) async {
-    // A sandbox and an approval policy are separate questions, and the request
-    // that produced this control was explicitly that they not be flattened.
+    // Codex's /permissions and its app's composer dropdown: Read only, Ask
+    // for approval, Approve for me, Full access.
     await pump(tester, descriptor: codex);
+    expect(find.text('Build · Ask'), findsOneWidget);
     await tester.tap(find.byType(PermissionModePicker));
     await tester.pumpAndSettle();
 
-    expect(find.text('SANDBOX'), findsOneWidget);
-    expect(find.text('APPROVAL POLICY'), findsOneWidget);
-    // Codex spells the read-only rung as a sandbox, which is where the
-    // borrowed name earns its place; its approval values are all the bypass
-    // rung, which has none.
-    expect(find.text('Plan · Read-only'), findsOneWidget);
-    expect(find.text('Never ask'), findsOneWidget);
+    expect(find.text('SANDBOX'), findsNothing);
+    expect(find.text('APPROVAL POLICY'), findsNothing);
+    for (final label in [
+      'Plan · Read only',
+      'Build · Ask for approval',
+      'Build · Approve for me',
+      'Full access',
+    ]) {
+      expect(find.text(label), findsOneWidget, reason: label);
+    }
+    await tester.tap(find.text('Build · Approve for me'));
+    await tester.pumpAndSettle();
+    expect(picked, const PermissionSelection({'mode': 'auto'}));
   });
 
   testWidgets('a superseded axis is listed, disabled, and says why', (
     tester,
   ) async {
-    // The disabled-with-a-reason affordance, doing its remaining real job:
-    // Codex's bypass flag replaces the approval policy, so those rows are
-    // shown with the reason rather than hidden.
+    // The disabled-with-a-reason affordance, on a two-axis agent shaped like
+    // Codex's old flags: the bypass flag replaces the approval policy, so
+    // those rows are shown with the reason rather than hidden.
     await pump(
       tester,
-      descriptor: codex,
+      descriptor: _twoAxes,
       selection: const PermissionSelection({
         'sandbox': 'bypass-all',
         'approval': 'on-request',
@@ -189,3 +196,72 @@ void main() {
 }
 
 void _ignore(PermissionSelection _) {}
+
+/// No shipped agent has two axes any more; this one is shaped like Codex's
+/// old sandbox and approval flags so the two-axis picker stays held.
+const _twoAxes = AgentDescriptor(
+  id: 'two-axes',
+  displayName: 'Two axes',
+  binaries: AgentBinaries(windows: ['t'], posix: ['t']),
+  launch: AgentLaunchSpec(
+    permission: AgentPermissionSupport.axes(
+      evidence: 'synthetic',
+      axes: [
+        AgentPermissionAxis(
+          id: 'sandbox',
+          label: 'Sandbox',
+          description: '',
+          defaultValueId: 'workspace-write',
+          values: [
+            AgentPermissionValue(
+              id: 'workspace-write',
+              label: 'Write in the workspace',
+              shortLabel: 'Workspace',
+              description: 'Writes in the tree.',
+              arguments: ['--sandbox', 'workspace-write'],
+              permits: PermissionRisk.acceptEdits,
+              evidence: 'synthetic',
+            ),
+            AgentPermissionValue(
+              id: 'bypass-all',
+              label: 'Bypass approvals and sandbox',
+              shortLabel: 'Bypass',
+              description: 'Skips everything.',
+              arguments: ['--bypass'],
+              permits: PermissionRisk.bypass,
+              isDangerous: true,
+              supersedes: ['approval'],
+              evidence: 'synthetic',
+            ),
+          ],
+        ),
+        AgentPermissionAxis(
+          id: 'approval',
+          label: 'Approval policy',
+          description: '',
+          defaultValueId: 'on-request',
+          values: [
+            AgentPermissionValue(
+              id: 'on-request',
+              label: 'Asks when it decides',
+              shortLabel: 'On request',
+              description: 'The model decides.',
+              arguments: ['--ask', 'on-request'],
+              permits: PermissionRisk.bypass,
+              evidence: 'synthetic',
+            ),
+            AgentPermissionValue(
+              id: 'never',
+              label: 'Never ask',
+              shortLabel: 'Never',
+              description: 'Never asks.',
+              arguments: ['--ask', 'never'],
+              permits: PermissionRisk.bypass,
+              evidence: 'synthetic',
+            ),
+          ],
+        ),
+      ],
+    ),
+  ),
+);

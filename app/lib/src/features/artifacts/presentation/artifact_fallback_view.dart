@@ -28,13 +28,13 @@ class ArtifactFallbackView extends StatelessWidget {
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(Insets.lg),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
+          constraints: const BoxConstraints(maxWidth: DialogWidth.narrow),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(
                 AppIcons.warningCircle,
-                size: 28,
+                size: Chrome.iconHero,
                 color: theme.colorScheme.onSurfaceVariant,
               ),
               const SizedBox(height: Insets.sm),
@@ -105,14 +105,14 @@ class ArtifactActionButtons extends ConsumerWidget {
             IconButton(
               key: const ValueKey('artifact-open-browser'),
               tooltip: 'Open in browser: scripts run there, still sandboxed',
-              icon: const Icon(AppIcons.globe, size: 18),
+              icon: const Icon(AppIcons.globe, size: Chrome.icon),
               onPressed: openInBrowser,
             ),
           if (save)
             IconButton(
               key: const ValueKey('artifact-save'),
               tooltip: 'Save a copy',
-              icon: const Icon(AppIcons.downloadSimple, size: 18),
+              icon: const Icon(AppIcons.downloadSimple, size: Chrome.icon),
               onPressed: saveIt,
             ),
         ],

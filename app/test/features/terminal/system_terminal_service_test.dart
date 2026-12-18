@@ -213,19 +213,22 @@ void main() {
         'bypassPermissions',
       ]);
 
-      // Codex has two axes and both reach the command line, sandbox first.
-      // Not `on-failure` and no longer `untrusted`: codex-cli rejects both
-      // outright and refuses to start (0.145.0 and 0.151.0 respectively). See
-      // built_in_agents.dart for the transcripts.
+      // Codex's Ask for approval is a sandbox and an approval policy, sandbox
+      // first. Not `on-failure` and no longer `untrusted`: codex-cli rejects
+      // both outright and refuses to start (0.145.0 and 0.151.0
+      // respectively). See built_in_agents.dart for the transcripts.
       expect(permissionArgsFor('codex', _codexDefault), [
         '--sandbox',
         'workspace-write',
         '--ask-for-approval',
         'on-request',
       ]);
-      // The bypass flag supersedes the approval axis, so it arrives alone.
+      // Full access is the pair the Codex app sends for it.
       expect(permissionArgsFor('codex', _codexBypass), [
-        '--dangerously-bypass-approvals-and-sandbox',
+        '--sandbox',
+        'danger-full-access',
+        '--ask-for-approval',
+        'never',
       ]);
 
       // Antigravity's `ask` is empty because prompting is what an unflagged
@@ -323,7 +326,7 @@ void main() {
           environment: EnvironmentKind.wsl,
         ),
         'cd /home/me/app && codex '
-        '--dangerously-bypass-approvals-and-sandbox resume sid',
+        '--sandbox danger-full-access --ask-for-approval never resume sid',
       );
     });
 
@@ -369,7 +372,8 @@ void main() {
         line,
         r"Set-Location -LiteralPath 'C:\Users\me\projects\personal\field-report'; "
         r"& 'C:\bin\codex.exe' "
-        r"'--dangerously-bypass-approvals-and-sandbox' 'resume' 'sid'",
+        r"'--sandbox' 'danger-full-access' '--ask-for-approval' 'never' "
+        r"'resume' 'sid'",
       );
       // The two halves of the defect, asserted separately so a regression names
       // itself: no `&&` (5.1 rejects it) and no bare `cd` (it is `Set-Location`
@@ -388,7 +392,7 @@ void main() {
         expect(
           line,
           'cd /home/me/app && codex '
-          '--dangerously-bypass-approvals-and-sandbox resume sid',
+          '--sandbox danger-full-access --ask-for-approval never resume sid',
           reason: kind.name,
         );
         expect(line, isNot(contains('Set-Location')), reason: kind.name);
@@ -434,11 +438,21 @@ void main() {
 
   group('resumeRefusalFor', () {
     test('says nothing for an agent that declares a convention', () {
-      for (final cli in ['claudeCode', 'codex', 'antigravity']) {
+      for (final cli in ['claudeCode', 'codex']) {
         expect(
           resumeRefusalFor(AgentRegistry.builtIn, cli, 'ext-1'),
           isNull,
           reason: cli,
+        );
+      }
+    });
+
+    test('refuses terminal Antigravity, which Karmashala no longer starts, '
+        'with or without a conversation', () {
+      for (final id in ['ext-1', null]) {
+        expect(
+          resumeRefusalFor(AgentRegistry.builtIn, 'antigravity', id),
+          kAntigravityTerminalWithdrawn,
         );
       }
     });

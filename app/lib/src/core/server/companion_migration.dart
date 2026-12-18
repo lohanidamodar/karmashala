@@ -35,7 +35,7 @@ Future<CompanionPairing?> adoptCompanionPairing(
   logger?.info(
     'Adopted the companion\'s pairing with ${chosen.hostName} '
     '(${all.records.length} paired; '
-    '${chosen.capabilities.attachTier == null ? 'not yet granted the app' : 'granted the app'}).',
+    '${chosen.capabilities.attachTier?.servesApp ?? false ? 'granted the app' : 'not yet granted the app'}).',
   );
   return chosen;
 }

@@ -37,17 +37,22 @@ Future<UnsavedChoice?> confirmUnsavedClose(
               : 'Save ${files.length} files before $verbing?',
           subtitle: one ? null : files.join(', '),
         ),
-        content: SizedBox(
-          width: 420,
-          child: Text(
-            one
-                ? 'It has edits that are not on disk yet. '
-                      '${quitting ? 'Quitting' : 'Closing'} without saving '
-                      'loses them.'
-                : 'They have edits that are not on disk yet. '
-                      '${quitting ? 'Quitting' : 'Closing'} without saving '
-                      'loses them.',
-            style: theme.textTheme.bodySmall,
+        // The title scrolls with the body: at large text it and the buttons
+        // leave a phone no room between them.
+        scrollable: true,
+        content: FocusRevealGroup(
+          child: SizedBox(
+            width: DialogWidth.narrow,
+            child: Text(
+              one
+                  ? 'It has edits that are not on disk yet. '
+                        '${quitting ? 'Quitting' : 'Closing'} without saving '
+                        'loses them.'
+                  : 'They have edits that are not on disk yet. '
+                        '${quitting ? 'Quitting' : 'Closing'} without saving '
+                        'loses them.',
+              style: theme.textTheme.bodySmall,
+            ),
           ),
         ),
         actionsPadding: const EdgeInsets.fromLTRB(

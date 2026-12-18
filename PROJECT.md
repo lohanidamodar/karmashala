@@ -625,6 +625,31 @@ Work autonomously and in loops to implement, review, test, fix, and verify until
 
 ## 17. Project specific note
 
+### Antigravity is driven only through ACP and `--print`
+
+Google's terms for `agy` allow a program to drive it only through ACP
+(`agy acp`, `agy acp --login`) or its headless `-p`/`--print` mode, with no
+internal APIs. So, since 2026-12-02:
+
+- **Usage** is `agy --print /usage --output-format json`
+  (`AntigravityUsageEndpoint`), never a Google endpoint or agy's token files,
+  and only when a person asks (`AgentUsageSupport.onlyWhenAsked`): never on
+  the schedule, a session moving, or `get_usage` without `refresh: true`
+  (https://github.com/google-antigravity/antigravity-cli/issues/2053).
+- **Chat sessions** from agy 1.5.15 reopen with `session/resume`, end with
+  `session/close`, and past conversations are listed with `session/list`
+  (`AcpLaunchSpec.sessionLifecycle`); the store reader is only a read-only
+  fallback, and an older agy keeps `session/load`.
+- **The terminal form (`antigravity`) is withdrawn**
+  (`AgentLaunchSpec.withdrawn`): it is still discovered, its conversations and
+  transcripts are still read and recaps still use `agy --print`, but no
+  session is started, resumed, switched onto, adopted or opened in a system
+  terminal on it. Its rows say to use Switch agent to Antigravity · Chat.
+- **Models** are not read with `agy models`: a chat session's come from ACP,
+  and the terminal form shows the descriptor's curated list.
+
+Anything new that runs `agy` must be one of those ways.
+
 ### Windows tooling is mandatory — and bare `flutter` in WSL is a trap
 
 Never invoke `flutter` or `dart` from a WSL/Linux shell, even though the repo
@@ -1516,6 +1541,25 @@ caller's project, parent and children unless "Any project" is on. The policy is
 one JSON value under `agents.tool_access.v1`, changed only by
 `agents.toolAccess.set` and read by the relay on every call.
 
+**A session's own sub-sessions are its own** (owner, 2026-12-18): its children
+and their descendants, counted as `session_archive` counts them — a child's
+children are work the caller set going, and once a child has ended nothing
+else would tidy them. In place of the group's default, `mcpToolAccessRefusal`
+lets `session_end` on one, and `worktree_remove` on a worktree every recorded
+session of which (`sessionsRecordedIn`: on it, made or working in its
+directory, or attached) is one; a worktree nobody recorded, or one shared with
+any other session, is gated as before. An off the person set for the tool or
+its group, globally or for the project, still wins and refuses (owner,
+2026-12-18). The tool still refuses a worktree with a live session in it, or
+one that is dirty, unmerged or unpushed.
+`session_archive`, `session_unarchive` and `session_delete` sit outside the
+gate and take only the caller's descendants themselves. `session_delete` has
+no undo: it takes only an ended sub-session that has no sub-sessions of its
+own, deletes the row as the app's delete does (its events, links, recap and
+relays by cascade), and leaves the worktree, the branch and the agent's own
+transcript files. A bot's call to it is held for the person, as every
+destructive tool is.
+
 **`@ask:` is the person's word for one pair of sessions.** Picking a session
 with `@ask:` in a session's composer (Chat, and the terminal session's
 message box, which is the same composer) makes the send call
@@ -1724,3 +1768,31 @@ rather than sent twice, so that narrow window is at-most-once.
 
 `open_session` refuses the bot an imported session in words: resuming one opens
 an external terminal on the window's machine.
+
+## 27. MCP Apps
+
+A tool call whose MCP server offers a page (SEP-1865, stable 2026-01-26) gets
+an **Open app** card under its plain result. The page opens in the person's
+browser, never in a web view (owner, 2026-12). `server/lib/src/mcp_apps/` is
+all of it but the card.
+
+- **The page is untrusted.** The host page and the sandbox are two loopback
+  origins; the app runs in an opaque-origin frame under the policy its resource
+  declared, and has only the bridge.
+- **What it asks goes to the person**, at every permission level: a tool call
+  with all its arguments, a message before it is sent. Codex runs
+  `mcpServer/tool/call` unasked and ignores tool visibility, so its bridge
+  checks and asks first. Arguments too long to show are refused.
+- **Only beside the server.** A phone or a remote client keeps the plain
+  result. An app is held in memory: after a restart the tool must run again.
+- **Known gap: WebRTC.** Chromium ignores the policy's `webrtc 'block'`. The
+  sandbox removes the constructors, but a frame nested in the app still has
+  them, so a hostile page can send data out that way. Its data is what its own
+  MCP server gave it, plus what the person approves.
+
+```sh
+# a real browser against a fake session
+dart test --tags=live test/live/mcp_app_page_live_test.dart
+# real Claude and Codex, one short turn each (KARMASHALA_LIVE_ACP=1)
+dart test --tags=live-acp test/live/mcp_app_agents_live_test.dart
+```

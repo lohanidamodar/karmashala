@@ -61,8 +61,15 @@ class _DesktopLinkKeeper {
   /// whether anything arrived after its ping.
   var _heard = 0;
 
+  /// Whether a relay refused this pass of the heal loop because the
+  /// rendezvous still holds two sockets.
+  var _rendezvousTaken = false;
+
   /// Cuts the heal loop's wait between passes short.
   Completer<void>? _healWake;
+
+  /// A wake that came while a pass was running: the next follows at once.
+  var _healAgain = false;
 
   /// Frames before the link exists: the switch's envelopes.
   final void Function(Envelope envelope, SealedFrame opened) onEnvelope;
@@ -279,8 +286,11 @@ class _DesktopLinkKeeper {
     DesktopLinkResume resume,
   ) async {
     var pass = 0;
+    var takenPasses = 0;
     bool waiting() => !current.isClosed && current.suspended && !_released;
     while (waiting()) {
+      _rendezvousTaken = false;
+      _healAgain = false;
       List<DesktopResumeRoute> routes;
       try {
         routes = await resume.routes(generation);
@@ -327,6 +337,23 @@ class _DesktopLinkKeeper {
         }
       }
       if (!waiting()) return;
+      takenPasses = _rendezvousTaken ? takenPasses + 1 : 0;
+      if (takenPasses >= kDesktopTakenPasses) {
+        // The relay still holds the socket this link lost, so nothing sealed
+        // for this generation can reach the server there. It waits on the
+        // next one already: a fresh dial lands at once.
+        _heal?.cancel();
+        _tell(
+          'link to ${resume.hostName}: the relay still holds its dead '
+          'connection; retired, redialling',
+        );
+        current.close('the relay still holds the dropped connection');
+        return;
+      }
+      if (_healAgain) {
+        pass = 0;
+        continue;
+      }
       final wait =
           kDesktopResumeDelays[pass < kDesktopResumeDelays.length
               ? pass
@@ -360,7 +387,14 @@ class _DesktopLinkKeeper {
       return;
     }
     if (current.suspended) {
+      _healAgain = true;
       _wakeHeal();
+      // A dial still waiting for its socket set out over the network as it
+      // was: it is not waited for.
+      final attempt = _attempt;
+      if (attempt != null && !attempt.isConnected) {
+        attempt.fail('the app came back, or the network changed');
+      }
       _endUnlessResumed(current, resume);
       return;
     }
@@ -433,6 +467,7 @@ class _DesktopLinkKeeper {
       adopting: true,
     );
     route.noted?.call(outcome == null || outcome.refused);
+    if (outcome != null && _taken(transport)) _rendezvousTaken = true;
     return outcome;
   }
 
@@ -847,6 +882,10 @@ class _DesktopLinkKeeper {
     }
   }
 }
+
+/// Whether [transport] was refused by a relay whose rendezvous is full.
+bool _taken(RemoteTransport transport) =>
+    transport is RelayTransport && transport.rendezvousBusy;
 
 /// One `link.resume` over one socket.
 class _ResumeAttempt {

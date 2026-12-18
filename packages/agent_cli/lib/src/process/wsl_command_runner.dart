@@ -65,6 +65,27 @@ String _wslEnvFor(Iterable<String> names, String? inherited) {
   ].join(':');
 }
 
+/// The POSIX `sh` script a request that [CommandRequest.endsAsTree] runs under
+/// in WSL: the command in a session of its own, and that session's every
+/// process ended once the command exits **or** is hung up.
+///
+/// Why (measured 2026-12-01): killing `wsl.exe` — a timeout, a stopped agent
+/// — makes WSL hang the command up, and a process that ignores the hang-up
+/// outlives it. Antigravity's MCP servers' interop stubs do; 130 of them
+/// were left from `agy` runs over nine days, each holding a `Relay` in the
+/// distribution and a `wslhost.exe` on Windows (~1.7 GB in all).
+///
+/// The command's stdin is passed on explicitly, because a background job's
+/// is otherwise `/dev/null`. Without `setsid` it simply runs the command. No
+/// single quote, backtick or backslash anywhere: see [buildWslInvocation].
+const kWslReapScript =
+    'exec 3<&0; '
+    r'command -v setsid >/dev/null 2>&1 || exec "$@" <&3 3<&-; '
+    r'setsid "$@" <&3 3<&- & p=$!; exec 3<&-; '
+    r'r() { kill -TERM -- "-$p" 2>/dev/null; }; '
+    'trap "r; exit 129" HUP INT TERM; '
+    r'wait "$p"; s=$?; r; exit "$s"';
+
 /// Builds the `wsl.exe` command line to run [request] inside [distribution].
 ///
 /// Pure and side-effect free so it can be unit-tested without a real WSL. Uses
@@ -114,8 +135,19 @@ WslInvocation buildWslInvocation(
     for (final name in request.removedEnvironment)
       if (!request.environment.containsKey(name)) name,
   ];
+  args.add(exec ? '--exec' : '--');
+  if (request.endsAsTree) {
+    // Under `--` the user's shell reads the raw Windows command line, where
+    // this word is double-quoted with each `"` escaped (read back as `"` by a
+    // POSIX shell and by fish) — so only `$` is left to protect.
+    args.addAll([
+      'sh',
+      '-c',
+      exec ? kWslReapScript : kWslReapScript.replaceAll(r'$', r'\$'),
+      'sh',
+    ]);
+  }
   args
-    ..add(exec ? '--exec' : '--')
     ..addAll([
       if (removed.isNotEmpty) 'env',
       for (final name in removed) ...['-u', name],

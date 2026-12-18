@@ -168,23 +168,12 @@ void main() {
   });
 
   test('the choice is kept in this device\'s file', () async {
-    final folder = Directory.systemTemp.createTempSync('ks-r56-prefs');
-    addTearDown(() => folder.deleteSync(recursive: true));
-    ProviderContainer make() {
-      final c = ProviderContainer(
-        overrides: [
-          overviewPrefsDirectoryProvider.overrideWithValue(() async => folder),
-        ],
-      );
-      addTearDown(c.dispose);
-      return c;
-    }
+    open().read(overviewPrefsProvider.notifier).setLaunchInBackground(false);
+    final file = File('${dir.path}/overview_device.json');
+    await until(() => file.existsSync() && file.lengthSync() > 0);
 
-    make().read(overviewPrefsProvider.notifier).setLaunchInBackground(false);
-    await Future<void>.delayed(const Duration(milliseconds: 50));
-
-    final again = make()..read(overviewPrefsProvider);
-    await Future<void>.delayed(const Duration(milliseconds: 50));
+    final again = open();
+    await until(() => !again.read(overviewPrefsProvider).launchInBackground);
     expect(again.read(overviewPrefsProvider).launchInBackground, isFalse);
   });
 }

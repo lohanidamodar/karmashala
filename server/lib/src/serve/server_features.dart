@@ -3,6 +3,7 @@ import 'package:karmashala_data_protocol/karmashala_data_protocol.dart'
         AgentsToolAccessSet,
         AgentsTrustRegisteredProjectsSet,
         BotOpen,
+        McpAppOpen,
         SessionMentionGrant,
         SessionsOperateByDefaultSet;
 
@@ -110,6 +111,9 @@ const Set<String> kServerFeatures = <String>{
   // and chat, told as `sessionAgentChanged`; its transcript tags each row's
   // agent and marks each switch with an `agentSwitch` row.
   'sessions.switchAgent',
+  // `sessions.switchForm`: a session moved between its agent's terminal and
+  // chat on the same row and conversation, told as `sessionAgentChanged`.
+  'sessions.switchForm',
   // `artifacts.*`: what agents showed in their threads, their revisions
   // and content, and the `artifactChanged` change.
   'artifacts',
@@ -154,4 +158,7 @@ const Set<String> kServerFeatures = <String>{
   // conversation, its agent, Clear conversation and its approvals. A session
   // it started reaches a client with no parent and `viaBot` (PROJECT.md §26).
   BotOpen.feature,
+  // `mcpApps.open`: the MCP App a finished chat call offers (a transcript
+  // tool's `app`), served on loopback for this machine's browser.
+  McpAppOpen.feature,
 };

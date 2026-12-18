@@ -27,9 +27,11 @@ const String kLinkEndedWhileSuspended =
     'the link ended while it was suspended; redial';
 
 /// The retain window's caps: the frames a link keeps after sending them, so
-/// a resume can send again what the dropped socket lost. The same bounds as
-/// `ReconnectingTransport`'s outbound queue.
-const int kHostLinkRetainFrames = 256;
+/// a resume can send again what the dropped socket lost. Bytes are the bound
+/// that matters; a busy server writes dozens of small frames a second, and a
+/// few hundred were gone before a dead socket was noticed. Frames are capped
+/// only to stay inside the channel's `kDefaultMaxForwardGap`.
+const int kHostLinkRetainFrames = 4000;
 const int kHostLinkRetainBytes = 4 * 1024 * 1024;
 
 /// The most resume frames one side may still have unconfirmed — each resume
@@ -47,9 +49,10 @@ const int kHostLinkMaxResumeFrames = 16;
 /// also kept in a retain window of at most [kHostLinkRetainFrames] frames and
 /// [kHostLinkRetainBytes], oldest dropped first. Each end learns what the
 /// other received only at a resume, so the window is a sliding one, not an
-/// acked one. While [suspended] nothing is handed to [sendSealed]: frames go
-/// to the window only, and one that would push an **unsent** frame out of it
-/// ends the link (it could never be resumed).
+/// acked one. While [suspended] nothing is sealed or handed to [sendSealed]:
+/// what is added waits as plain bytes, beside the window rather than in it, so
+/// it neither pushes out a frame the peer may need nor counts a frame per
+/// write. More than [kHostLinkRetainBytes] of it ends the link.
 ///
 /// A resume frame (`link.resume`, and its answer) is sealed on the same
 /// channel, so it takes a sequence out of the byte stream's order. Each end
@@ -159,6 +162,11 @@ class SealedHostLink {
   void _seal() {
     _flushScheduled = false;
     if (_pending.isEmpty || isClosed) return;
+    if (_suspended) {
+      // Sealed once resumed: see [resume] and [completeResume].
+      if (_pending.length > kHostLinkRetainBytes) close(_overflowed);
+      return;
+    }
     final bytes = _pending.takeBytes();
     for (var at = 0; at < bytes.length; at += kHostLinkChunkBytes) {
       final end = at + kHostLinkChunkBytes < bytes.length
@@ -194,6 +202,9 @@ class SealedHostLink {
     });
   }
 
+  static const _overflowed =
+      'the resume window overflowed while the link was suspended';
+
   void _retain(int sequence, Uint8List sealed) {
     if (_suspended) _withheldFrom ??= sequence;
     _retained.add((sequence: sequence, sealed: sealed));
@@ -206,7 +217,7 @@ class SealedHostLink {
       _evictedThrough = oldest.sequence;
       final withheld = _withheldFrom;
       if (withheld != null && oldest.sequence >= withheld) {
-        close('the resume window overflowed while the link was suspended');
+        close(_overflowed);
         return;
       }
     }
@@ -238,8 +249,8 @@ class SealedHostLink {
     }
   }
 
-  /// Holds everything sent from here on in the retain window until [resume]
-  /// or [close]. Only with [retainForResume].
+  /// Holds everything sent from here on until [resume] or [close]. Only with
+  /// [retainForResume].
   void suspend() {
     if (!retainForResume) {
       throw StateError('this link keeps nothing to resume from');
@@ -346,11 +357,17 @@ class SealedHostLink {
         close('the transport refused a resumed frame: $error');
         return;
       }
-      _suspended = false;
-      _withheldFrom = null;
+      _release();
       result.complete(true);
     });
     return result.future;
+  }
+
+  /// Sending continues, beginning with what was added while suspended.
+  void _release() {
+    _suspended = false;
+    _withheldFrom = null;
+    _seal();
   }
 
   /// The resuming end's half, 1 (Stage 0 step 17): seals this end's
@@ -465,8 +482,7 @@ class SealedHostLink {
         close('the transport refused a resumed frame: $error');
         return;
       }
-      _suspended = false;
-      _withheldFrom = null;
+      _release();
       result.complete(true);
     });
     return result.future;

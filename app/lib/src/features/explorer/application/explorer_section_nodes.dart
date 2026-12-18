@@ -117,4 +117,6 @@ String emptySectionMessage(SectionRule rule) => switch (rule.kind) {
   SectionRuleKind.branchGlob =>
     'No session is on a branch matching this pattern. A branch is only known '
         'once something has looked at that checkout.',
+  SectionRuleKind.recent =>
+    'No session has been active since this app started keeping track.',
 };

@@ -4,11 +4,21 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:karmashala_data_protocol/karmashala_data_protocol.dart'
-    show DataEnvelope, DataRefused, DataStreamEnvelope, DataStreamItems;
+    show
+        DataEnvelope,
+        DataRefused,
+        DataStreamEnvelope,
+        DataStreamItems,
+        kDeviceScreenStream,
+        kFlutterLogsStream,
+        kRunOutputStream,
+        kTunnelBytesStream,
+        splitRemoteDeviceId;
 
 import '../companion/companion_handler.dart';
 import '../data/data_service.dart';
 import '../data/data_streams.dart';
+import '../data/runs_work.dart' show HostRunFollowing;
 import '../domain/host_session.dart';
 import 'package:karmashala_host_protocol/protocol.dart';
 import 'package:karmashala_remote/remote.dart' show Capability;
@@ -553,6 +563,7 @@ class _ClientSession implements BoxRelayPeer {
   /// words: it pairs nothing, closes no pairing window, spawns no argv of its
   /// own, and administers the server only when its pairing grants it.
   bool _refusedRemotely(HostMessage message) {
+    if (_trust.deviceHost) return _refusedToDeviceHost(message);
     String? refusal;
     var requestId = 0;
     switch (message) {
@@ -581,6 +592,102 @@ class _ClientSession implements BoxRelayPeer {
     _send(ErrorMessage(requestId, ProtocolErrorCode.badRequest, refusal));
     return true;
   }
+
+  /// Another machine's server using this one's devices (`device_host`
+  /// alone): it says hello and asks data requests — which the data API
+  /// narrows to `hostDevices.*` — and follows live screens of this machine's
+  /// own devices ([kDeviceScreenStream]); every other frame and stream is
+  /// refused, in words.
+  bool _refusedToDeviceHost(HostMessage message) {
+    switch (message) {
+      case HelloMessage() || DataRequestMessage():
+        return false;
+      case CompanionNoticeMessage():
+        return true;
+      case ServerCallMessage(:final requestId):
+        _send(ServerResultMessage.failure(requestId, kDeviceHostRefusal));
+        return true;
+      case PromptAnswerMessage(:final requestId):
+        _send(
+          PromptAnsweredMessage.refused(
+            requestId: requestId,
+            refusal: PromptRefusalKind.refused,
+            message: kDeviceHostRefusal,
+          ),
+        );
+        return true;
+      // A live screen of this machine's own device (P2) and nothing else: a
+      // `<peer>/<id>` would chain through a peer of this machine's.
+      case DataStreamCloseMessage():
+        return false;
+      case DataStreamOpenMessage(:final envelope):
+        final read = DataStreamEnvelope.readOpen(envelope);
+        if (read == null) return true;
+        final String refusal;
+        if (read.source == kFlutterLogsStream ||
+            read.source == kTunnelBytesStream ||
+            read.source == kRunOutputStream) {
+          // A run it started here (P3), by its `device_runs` grant.
+          final why = _runStreamRefusal(read.source, read.key);
+          if (why == null) return false;
+          refusal = why;
+        } else if (read.source != kDeviceScreenStream) {
+          refusal = kDeviceHostRefusal;
+        } else if (splitRemoteDeviceId(read.key) != null) {
+          refusal =
+              '${read.key} is a device on another machine: this machine shows '
+              'its own devices only, so name them as its list_devices does';
+        } else {
+          return false;
+        }
+        _send(
+          DataStreamItemsMessage(
+            DataStreamEnvelope.items(
+              DataStreamItems(read.streamId, const [], ended: refusal),
+            ),
+          ),
+        );
+        return true;
+      default:
+        _send(
+          ErrorMessage(
+            _requestIdOf(message),
+            ProtocolErrorCode.badRequest,
+            kDeviceHostRefusal,
+          ),
+        );
+        return true;
+    }
+  }
+
+  /// Why this device-host link may not follow a run's [source] at [key], or
+  /// null: it needs `device_runs`, a key naming nothing on another machine,
+  /// and a run or app it started here itself.
+  String? _runStreamRefusal(String source, String key) {
+    final device = _trust.deviceId;
+    if (!_trust.deviceRuns || device == null) return kDeviceRunsRefusal;
+    if (source == kRunOutputStream && splitRemoteDeviceId(key) != null) {
+      return '$key is a run on another machine: this machine shows its own '
+          'runs only';
+    }
+    final work = _server.data?.hostRunsWork;
+    if (work is! HostRunFollowing) {
+      return 'this server runs no apps for other machines';
+    }
+    return (work as HostRunFollowing).followRefusal(device, source, key);
+  }
+
+  static int _requestIdOf(HostMessage message) => switch (message) {
+    ListMessage(:final requestId) ||
+    OpenMessage(:final requestId) ||
+    AttachMessage(:final requestId) ||
+    ClaimMessage(:final requestId) ||
+    ReleaseMessage(:final requestId) ||
+    CloseMessage(:final requestId) ||
+    PairMessage(:final requestId) ||
+    WatchMessage(:final requestId) => requestId,
+    _ => 0,
+  };
 
   /// Not awaited: an answer reads the screen back between keys, and this
   /// client's other frames must not wait behind it.
@@ -665,6 +772,7 @@ class _ClientSession implements BoxRelayPeer {
       sshPrompts: _trust.sshPrompts,
       transcripts: _trust.transcripts,
       phone: _trust.phone,
+      deviceHost: _trust.deviceHost,
       grants: _trust.grants,
       device: _trust.deviceId,
     );

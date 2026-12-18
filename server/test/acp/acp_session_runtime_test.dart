@@ -33,6 +33,7 @@ import 'package:karmashala_acp/karmashala_acp.dart'
 import 'package:karmashala_acp/testing.dart';
 import 'package:karmashala_agent_status/karmashala_agent_status.dart'
     show SessionPromptRefusal;
+import 'package:karmashala_host/src/acp/acp_extensions.dart';
 import 'package:karmashala_host/src/acp/acp_login_required.dart';
 import 'package:karmashala_host/src/acp/acp_path_scope.dart';
 import 'package:karmashala_host/src/acp/acp_session_runtime.dart';
@@ -412,11 +413,42 @@ void main() {
       },
     );
 
+    test('background updates keep the open approval visible', () async {
+      runtime.cancel();
+      await runtime.awaitTurn();
+      Future<void> background(List<String> work) async {
+        process.agent.peer.notify(AcpMethods.sessionUpdate, {
+          'sessionId': 'fake-session',
+          'update': {
+            'sessionUpdate': AcpExtensions.agentTurn,
+            'state': work.isEmpty ? 'ended' : 'started',
+            'inFlight': work,
+          },
+        });
+        await pump();
+      }
+
+      await background(['build', 'test']);
+      final answer = ask('edit');
+      await pump();
+      expect(host.statuses.last.toolAsk?.toolUseId, 'edit');
+      await background(['test']);
+      expect(runtime.pendingToolCallId, 'edit');
+      expect(host.statuses.last.toolAsk?.toolUseId, 'edit');
+      await background([]);
+      expect(host.statuses.last.toolAsk?.toolUseId, 'edit');
+      await runtime.answerPermission(approve: false);
+      expect(await answer, const PermissionSelected('reject'));
+      expect(host.statuses.last.status, AgentActivityStatus.idle);
+    });
+
     test('a cancel answers every open ask', () async {
       final a = ask('a');
       final b = ask('b');
       await pump();
       runtime.cancel();
+      expect(host.statuses.last.toolAsk, isNull);
+      expect(host.statuses.last.status, AgentActivityStatus.working);
       expect(await a, isA<PermissionCancelled>());
       expect(await b, isA<PermissionCancelled>());
       expect(runtime.hasOpenPermission, isFalse);
@@ -1086,6 +1118,39 @@ void main() {
       await runtime.stop();
     },
   );
+
+  for (final (why, agent) in [
+    (
+      'holds no such conversation',
+      () => FakeAcpAgent(holdsNoConversations: true),
+    ),
+    ('cannot load one', () => FakeAcpAgent(supportsLoadSession: false)),
+  ]) {
+    test('a start that must resume fails, opening nothing, when the agent '
+        '$why', () async {
+      final process = FakeAcpProcess(agent());
+      final runtime = runtimeOver(
+        process,
+        database: database,
+        workingDirectory: temp.path,
+        host: host,
+        resumeSessionId: 'earlier-session',
+        mustResume: true,
+      );
+      await expectLater(
+        runtime.start(),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('conversation'),
+          ),
+        ),
+      );
+      expect(process.agent.newSessionParams, isEmpty);
+      expect(runtime.lifecycle.hasEnded, isTrue);
+    });
+  }
 
   test('an agent demanding authentication is authenticated with the one '
       'method it advertises, and session/new retried', () async {

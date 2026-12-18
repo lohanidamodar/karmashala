@@ -124,8 +124,7 @@ class _PairingDialogState extends ConsumerState<PairingDialog> {
       // Anything else would leave the spinner up for good.
       if (mounted && serial == _beginSerial && _paired == null) {
         setState(
-          () =>
-              _error = 'Pairing could not start: ${describeFailure(error)}',
+          () => _error = 'Pairing could not start: ${describeFailure(error)}',
         );
       }
     }
@@ -199,10 +198,7 @@ class _PairingDialogState extends ConsumerState<PairingDialog> {
                 ),
               ),
               const SizedBox(height: Insets.sm),
-              GrantPresetPicker(
-                selected: _preset,
-                onSelected: _selectPreset,
-              ),
+              GrantPresetPicker(selected: _preset, onSelected: _selectPreset),
               const SizedBox(height: Insets.sm),
               Wrap(
                 spacing: Insets.xs,
@@ -286,8 +282,7 @@ class _RelayEndpointTabs extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SegmentedButton<int>(
-      showSelectedIcon: false,
+    return CompactSegmented<int>(
       segments: [
         for (var i = 0; i < endpoints.length; i++)
           ButtonSegment<int>(
@@ -301,8 +296,8 @@ class _RelayEndpointTabs extends StatelessWidget {
             tooltip: endpoints[i].label,
           ),
       ],
-      selected: {selected},
-      onSelectionChanged: (choice) => onSelected(choice.first),
+      selected: selected,
+      onChanged: onSelected,
     );
   }
 }

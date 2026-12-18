@@ -258,6 +258,11 @@ class _WorkbenchViewState extends ConsumerState<WorkbenchView> {
       // session. Where it is working is a separate question, below.
       next == null ? context.stopFollowing() : context.follow(next);
     });
+    // The dashboard's tab holds no session pane: the card open on it is the
+    // session the Explorer, Files and Changes follow while it is in front.
+    ref.listen(dashboardOnScreenSessionIdProvider, (_, next) {
+      if (next != null) ref.read(sessionContextProvider).follow(next);
+    });
     // On a phone a document brought up (a file from the chat or the context
     // sheet) wins over a selected session with no pane, as a tab picked does.
     ref.listen(

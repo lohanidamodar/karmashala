@@ -140,7 +140,10 @@ Future<int> runPair(
       ..write(terminalQr(qrText, ansi: ansi))
       ..writeln()
       ..writeln(
-        direct
+        capabilities.attachTier == AttachTier.deviceHost
+            ? 'On the other machine: Settings → Machines → Add a machine → '
+                  'Use its devices, with this server\'s address and the code.'
+            : direct
             ? 'On the phone: scan the code above, or choose "Add machine" and '
                   'type this server\'s address and the code.'
             : 'On the phone: scan the code above — it names the relay the '
@@ -209,9 +212,15 @@ Future<int> runPair(
 /// `grant --add=phone` gives an existing phone everything the app uses.
 /// `desktop` is another machine's app (slice 5e) alone; `admin` and `ssh`
 /// let a desktop administer this server or answer its SSH questions.
+/// `devices` is another machine's server using this one's emulators and
+/// simulators (`device_host`), and nothing else. `runs` adds building and
+/// running that server's Flutter apps here (`device_runs`), with
+/// `device_host` beside it, which every run needs to reach this machine.
 final Map<String, CapabilitySet> kGrantAliases = {
   'phone': CapabilitySet.all,
   'desktop': CapabilitySet.of([Capability.desktopClient]),
+  'devices': CapabilitySet.of([Capability.deviceHost]),
+  'runs': CapabilitySet.of([Capability.deviceHost, Capability.deviceRuns]),
   'admin': CapabilitySet.of([Capability.serverAdmin]),
   'ssh': CapabilitySet.of([Capability.sshPrompts]),
 };

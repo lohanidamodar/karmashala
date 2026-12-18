@@ -117,7 +117,7 @@ class LocalRpcServer {
   ) async {
     final address = localSocketAddress(path);
     if (File(path).existsSync()) {
-      if (await _isLive(address)) {
+      if (await _isLive(path)) {
         throw StateError('Another process is already serving $path.');
       }
       try {
@@ -130,12 +130,11 @@ class LocalRpcServer {
     return LocalRpcServer._(path, server, handler);
   }
 
-  /// Whether something is accepting connections at [address] right now.
-  static Future<bool> _isLive(InternetAddress address) async {
+  /// Whether something is accepting connections at [path] right now.
+  static Future<bool> _isLive(String path) async {
     try {
-      final probe = await Socket.connect(
-        address,
-        0,
+      final probe = await connectUnixSocket(
+        path,
         timeout: const Duration(milliseconds: 500),
       );
       await OrderlySocket(probe).release();
@@ -237,11 +236,7 @@ class LocalRpcClient {
     }
     final Socket connected;
     try {
-      connected = await Socket.connect(
-        localSocketAddress(socketPath),
-        0,
-        timeout: connectTimeout,
-      );
+      connected = await connectUnixSocket(socketPath, timeout: connectTimeout);
     } on Object catch (error) {
       throw LocalRpcUnreachable(error);
     }

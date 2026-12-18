@@ -47,6 +47,17 @@ void main() {
       );
     });
 
+    test('the time kept on the row stands in once the live status is gone, '
+        'and never hides a newer one', () {
+      expect(
+        newestLastActive(recordedAt: t10),
+        SessionLastActive(at: t10, source: LastActiveSource.agent),
+      );
+      expect(newestLastActive(agentEvidenceAt: t11, recordedAt: t9).at, t11);
+      expect(newestLastActive(agentEvidenceAt: t9, recordedAt: t11).at, t11);
+      expect(newestLastActive(storeModifiedAt: t11, recordedAt: t9).at, t11);
+    });
+
     test('one reading on its own is that reading', () {
       expect(newestLastActive(agentEvidenceAt: t10).at, t10);
       expect(
@@ -131,17 +142,21 @@ void main() {
       expect([for (final row in rows) row.createdAt], [t11, t9]);
     });
 
-    test('a session we hold no reading for sorts last', () {
-      // Not oldest: an unknown reading is not an idle-since-the-epoch one, and
-      // placing it among the stale rows would be a claim we cannot make. It
-      // goes after everything we can speak for — even a session created after
-      // it, and even one last active years ago.
+    test('a session we hold no reading for is placed by its creation', () {
+      // Its creation is the age its row shows, so the list reads in order:
+      // made at t11, it sits above one last seen in 2020 and below one seen
+      // after it was made.
       final ancient = DateTime.utc(2020);
+      final later = t11.add(const Duration(hours: 1));
       final rows = [
-        order(SessionLastActive.unknown, t11),
         order(newestLastActive(agentEvidenceAt: ancient), t9),
+        order(SessionLastActive.unknown, t11),
+        order(newestLastActive(agentEvidenceAt: later), t9),
       ]..sort(compareByLastActive);
-      expect([for (final row in rows) row.createdAt], [t9, t11]);
+      expect(
+        [for (final row in rows) row.lastActive.at ?? row.createdAt],
+        [later, t11, ancient],
+      );
     });
 
     test('two sessions we know nothing about fall back to createdAt', () {

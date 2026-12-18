@@ -22,3 +22,36 @@ abstract interface class BrowserWork {
   /// The browser as it stands, for a client that has just subscribed.
   List<DataChange> greeting();
 }
+
+/// This machine's devices, served to a peer holding `device_host`
+/// (`HostDevicesRequest`, docs/design/remote-devices.md) — set once `serve`
+/// has its devices.
+abstract interface class HostDevicesWork {
+  /// Does [request]'s work for the paired [device] (null on the local
+  /// socket) and answers it; throws [DataRefused].
+  Future<Object?> handle(HostDevicesRequest<Object?> request, {String? device});
+}
+
+/// The machines this server uses devices on (`DevicePeersRequest`) — set
+/// once `serve` has its peer links.
+abstract interface class DevicePeersWork {
+  /// Does [request]'s work and answers it; throws [DataRefused].
+  Future<Object?> handle(DevicePeersRequest<Object?> request);
+}
+
+/// Runs this machine hosts for a peer holding `device_runs`
+/// (`HostRunsRequest`, docs/design/remote-devices.md P3) — set once `serve`
+/// has its Flutter loop.
+abstract interface class HostRunsWork {
+  /// Does [request]'s work for the paired [device] (null on the local
+  /// socket) and answers it; throws [DataRefused].
+  Future<Object?> handle(HostRunsRequest<Object?> request, {String? device});
+}
+
+/// What a [HostRunsWork] also decides: which of its runs' streams
+/// (`flutter.logs` by app id, `run.output` by pane id) a peer may follow.
+abstract interface class HostRunFollowing {
+  /// Why the paired [device] may not follow [source] at [key] — a run or
+  /// app it did not start here — or null when it may.
+  String? followRefusal(String device, String source, String key);
+}

@@ -297,6 +297,16 @@ extension _CommandSources on QuickOpenSources {
         keywords: const ['mcp', 'bridge', 'wsl', 'interop', 'disk', 'adb'],
         onSelect: () => EnvironmentHealthDialog.show(context),
       ),
+      // Runs the check where it is asked for: the Settings entry of the same
+      // name only lands on About's button. Not where a store updates the app.
+      if (ref.read(githubUpdateProvider).kind?.usesGitHub ?? true)
+        _command(
+          'Check for updates',
+          subtitle: 'Look for a newer Karmashala release now',
+          icon: AppIcons.arrowsClockwise,
+          keywords: const ['update', 'upgrade', 'release', 'version', 'new'],
+          onSelect: () => unawaited(checkForUpdatesNow(context)),
+        ),
       // A card in the desktop's sidebar, which a phone does not have.
       if (!_onPhone)
         _command(

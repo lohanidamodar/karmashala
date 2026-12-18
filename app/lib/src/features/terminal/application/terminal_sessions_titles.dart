@@ -50,11 +50,36 @@ extension TerminalPaneTitles on TerminalSessionsController {
     if (isDevicePane(paneId)) return 'Devices';
     // A preview is named for its device; its serial until the list has it.
     if (devicePreviewSerial(paneId) case final serial?) {
+      // Another machine's device: its name once the list has it, never a
+      // fetch of its own for a title.
+      if (splitRemoteDeviceId(serial) case final remote?) {
+        final listing = ref.exists(remoteDeviceListingProvider)
+            ? ref.read(remoteDeviceListingProvider).value
+            : null;
+        return listing?.device(serial)?.name ?? remote.localId;
+      }
+      // A simulator's tab, by the simulator's name.
+      if (simulatorPreviewUdid(serial) case final udid?) {
+        final simulators =
+            ref.read(iosSimulatorsProvider).asData?.value ?? const [];
+        for (final simulator in simulators) {
+          if (simulator.udid == udid) return simulator.name;
+        }
+        return 'iOS Simulator';
+      }
       final devices = ref.read(devicesProvider).asData?.value ?? const [];
       for (final device in devices) {
         if (device.serial == serial) return device.displayName;
       }
       return serial;
+    }
+    // A run on another machine is named for where it runs.
+    if (remoteRunPaneKey(paneId) case final remotePaneId?) {
+      final peerId = splitRemoteDeviceId(remotePaneId)?.peerId ?? remotePaneId;
+      final listing = ref.exists(remoteDeviceListingProvider)
+          ? ref.read(remoteDeviceListingProvider).value
+          : null;
+      return 'Run output · via ${remoteHostName(peerId, listing)}';
     }
     if (isUsagePane(paneId)) return 'Usage';
     if (isStoresPane(paneId)) return 'Stores';

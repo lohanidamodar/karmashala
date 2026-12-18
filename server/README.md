@@ -301,6 +301,55 @@ payload) and, when the code names no address, `host:port`; then *Use* it (the
 app starts again as its client). Its panes, notes and sessions are this
 server's; the desktop's own devices stay its own.
 
+### Using another machine's devices
+
+A server can drive the Android emulators and iOS Simulators of another
+machine — a Mac beside a Windows PC — through that machine's own server,
+never SSH. On the machine with the devices:
+
+```sh
+karmashala_host pair --grants device_host --address=<its LAN address>:47820
+```
+
+Give that code to the server that will use them as `devicePeers.add {code,
+address?, name?}`. It is kept owner-only in `<data>/device_peers.json` and
+dialled in the background like a desktop dials its server (the typed
+address, the LAN address it announces, then its relays — sealed end to end).
+`list_devices` then lists its devices beside this machine's, under ids
+prefixed with the peer (`mac/6F3A…`, `mac/emulator-5554`, `mac/Pixel_8`)
+and with `host`/`hostName` on each row; `peers` says how each link stands,
+and a peer that is down is a note in `peerNotes`, not an error. Any
+`device_*` call with a prefixed id runs on that machine, with claims taken
+there. `devicePeers.remove {id}` forgets it.
+
+**Setting up a Mac for a Windows PC**, end to end
+(docs/design/remote-devices.md):
+
+1. On the Mac: Xcode with at least one iOS Simulator runtime (`xcrun simctl
+   list runtimes`), and — for runs — Flutter, CocoaPods and git 2.31 or
+   newer. For Android emulators there, the Android SDK as usual.
+2. Install the host built from this repository (`dart build cli -t
+   server/bin/karmashala_host.dart -o <out>` on the Mac, §22 of PROJECT.md —
+   a release bundle once one carries this) and start it: `karmashala_host
+   serve`. A host run from source finds no scrcpy jar for Android live
+   screens; set `KARMASHALA_SCRCPY_SERVER` to `app/assets/scrcpy/scrcpy-server`.
+3. Pair: `karmashala_host pair --grants runs --address=<Mac LAN IP>:47820`.
+   `runs` is `device_host,device_runs`: the Mac's devices, their live
+   screens, and `flutter run` there from the PC's checkouts. `--grants
+   devices` gives the devices without runs. `karmashala_host devices` lists
+   the pairing; `revoke` ends it at once.
+4. On the PC: Settings → Machines → Device hosts → *Add a device host*, paste
+   the code (and `<Mac LAN IP>:47820` if the code names no address).
+
+Then the Mac's simulators, emulators and plugged-in iPhones are in the
+devices list and the run bar's device picker as `<peer>/…`; a simulator or
+emulator opens live with touch; a run on one syncs the checkout (with its
+uncommitted work) into `<data>/mirrors/` on the Mac and runs there, its
+output in a *Run output* tab and its VM service tunnelled to a loopback port
+on the PC for DevTools. A physical iPhone takes install, launch and runs, not
+screenshots or taps. Nothing listens on the Mac but the server's own 47820;
+adb, WebDriverAgent and the VM service stay on its loopback.
+
 ### Moving a phone from the companion to the app
 
 The old phone companion is retired: it is no longer built or released, and

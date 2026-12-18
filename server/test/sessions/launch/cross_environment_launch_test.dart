@@ -263,14 +263,27 @@ void main() {
       );
     });
 
-    test('Antigravity is no different from any other agent', () async {
+    test('terminal Antigravity is refused in words, its row untouched, and '
+        'nothing starts', () async {
       stopped(installationId: 'agy-wsl');
+      final before = sessions.getById('written')!;
 
-      await launches.resume('written');
+      await expectLater(
+        launches.resume('written'),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            kAntigravityTerminalWithdrawn,
+          ),
+        ),
+      );
 
-      expect(pty.started.single.argv.take(6), wslPrefix(wslFolder));
-      expect(pty.started.single.argv[6], '/home/me/bin/agy');
-      expect(sessions.getById('written')!.workingDirectory, wslPath);
+      expect(pty.started, isEmpty);
+      final after = sessions.getById('written')!;
+      expect(after.status, before.status);
+      expect(after.workingDirectory, before.workingDirectory);
+      expect(after.externalSessionId, before.externalSessionId);
     });
 
     test('a fork of it starts where the agent is installed', () async {

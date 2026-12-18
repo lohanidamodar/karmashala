@@ -87,6 +87,19 @@ const antigravityAcpDescriptor = AgentDescriptor(
     // Auto mode's reviewer screens commands leaving the sandbox; any ask that
     // still reaches the client is the person's to answer.
     screenedModes: {'auto'},
+    // Supported ACP over agy's private files: reopen without replay, list
+    // conversations and end a session through agy itself. Not before 1.5.15.
+    sessionLifecycle: AcpSessionLifecycle(
+      since: '1.5.15',
+      evidence:
+          'agy acp 1.5.21 initialize (WSL, 2026-12-02): sessionCapabilities '
+          '{resume, close, load, list, additionalDirectories}; session/resume '
+          'answers like session/load without replaying, session/list answers '
+          '{sessionId, cwd, title, updatedAt} with no cursor, ignores cwd and '
+          'lists only sessions with a turn. Before 1.5.15 session/load '
+          'answered before its replay finished; 1.5.20 stopped listing other '
+          "apps' sessions.",
+    ),
   ),
   launch: AgentLaunchSpec(
     permission: AgentPermissionSupport.axes(

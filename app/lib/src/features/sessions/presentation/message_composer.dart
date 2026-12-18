@@ -17,9 +17,14 @@ import 'package:karmashala_ui/menus.dart';
 import 'package:karmashala_session/mentions.dart';
 
 import '../../../app/widgets/adaptive_modal.dart';
+import '../../../core/lifecycle/keyboard_focus_keeper.dart';
 import '../domain/composer_draft_file.dart';
 import '../domain/composer_mentions.dart';
+import '../domain/image_annotation.dart';
+import '../domain/message_reply.dart';
+import 'image_annotator.dart';
 import 'mention_text_controller.dart';
+import 'reply_quote.dart';
 
 export '../domain/composer_draft_file.dart';
 export '../domain/composer_mentions.dart';
@@ -108,8 +113,25 @@ class MessageComposer extends StatefulWidget {
     this.working = false,
     this.uncertain = false,
     this.onStop,
+    this.reply,
+    this.onCancelReply,
+    this.onAskAside,
+    this.readImage,
     super.key,
   });
+
+  /// Reads an attached picture that is on the server by its path, to be
+  /// marked up here; null leaves Annotate off one.
+  final Future<Uint8List> Function(String path)? readImage;
+
+  /// Asks the box's words beside the conversation instead of in it; null
+  /// offers no such thing.
+  final VoidCallback? onAskAside;
+
+  /// The message being answered, drawn over the text with a way to drop it.
+  /// The host quotes it in what is sent.
+  final MessageReply? reply;
+  final VoidCallback? onCancelReply;
 
   /// Whether the agent's turn runs. While it does, the round button is Stop
   /// (■) with the box empty, and Stop stands beside Send once something is
@@ -400,7 +422,8 @@ class _MessageComposerState extends State<MessageComposer>
     final keys = HardwareKeyboard.instance;
     if (event.logicalKey == LogicalKeyboardKey.keyV &&
         (keys.isControlPressed || keys.isMetaPressed)) {
-      if (widget.attaches) _pasteImageIfAny();
+      // A shut box still holds the keys (it is read-only, not disabled).
+      if (widget.attaches && widget.enabled) _pasteImageIfAny();
       return KeyEventResult.ignored;
     }
     final isEnter =
@@ -448,12 +471,9 @@ class _MessageComposerState extends State<MessageComposer>
 
     final messenger = ScaffoldMessenger.of(context);
     final touch = _touch;
-    // The box is disabled while it sends, and a disabled field gives up the
-    // keys — on a phone that closes the keyboard, which reads as the session
-    // ending; on a desktop the next message has to be clicked into, and on
-    // the Agent dashboard the board takes the keys. Whoever had them gets
-    // them back, after the frame that enables it again: a disabled field
-    // takes no focus.
+    // The box keeps the keys while it sends (see the field's `readOnly`). If
+    // something still dropped them to a scope meanwhile — not a click
+    // elsewhere, which moved them on purpose — they come back after.
     final hadKeys = touch || _focusNode.hasFocus;
     setState(() {
       _busy = true;
@@ -482,7 +502,13 @@ class _MessageComposerState extends State<MessageComposer>
         setState(() => _busy = false);
         if (hadKeys) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) _focusNode.requestFocus();
+            final now = FocusManager.instance.primaryFocus;
+            final dropped = now == null || now is FocusScopeNode;
+            // Quietly: by now the person may have switched to another app,
+            // and taking the keys would bring this window over it.
+            if (mounted && !_focusNode.hasFocus && dropped) {
+              KeyboardFocusKeeper.requestFocusQuietly(_focusNode);
+            }
           });
         }
         // A server file offered while the message was sending waited in its
@@ -490,6 +516,24 @@ class _MessageComposerState extends State<MessageComposer>
         _scheduleDrain();
       }
     }
+  }
+
+  /// Adds a marked picture's [notes] after the box's words, the caret after
+  /// them. Notes already made on the picture [was] now speak of [name].
+  @override
+  void _addPinNotes(String notes, {required String was, required String name}) {
+    final kept = _input.text
+        .replaceAll(pinHeading(was), pinHeading(name))
+        .trimRight();
+    final text = [
+      kept,
+      pinNotes(name, notes),
+    ].where((part) => part.isNotEmpty).join('\n\n');
+    _input.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+    _focusNode.requestFocus();
   }
 
   /// Puts a snippet's text where the caret is, replacing any selection, and
@@ -527,10 +571,21 @@ class _MessageComposerState extends State<MessageComposer>
           style: theme.textTheme.bodyMedium,
           textScaler: textScaler,
         );
-        final field = TextField(
+        final textField = TextField(
           controller: _input,
           focusNode: _focusNode,
-          enabled: canType,
+          // **Never disabled: shut is read-only.** A disabled field gives the
+          // keys up, and the next letters typed went to whatever was above it
+          // — on the Agent dashboard, its single-letter keys: S stopped a
+          // turn, A and D answered an approval (owner, 2026-12-12). While a
+          // message sends the box stays open: what is typed meanwhile is the
+          // next message, kept by `textLeftAfterSend`.
+          readOnly: !widget.enabled,
+          style: widget.enabled
+              ? theme.textTheme.bodyMedium
+              : theme.textTheme.bodyMedium?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
           // **Three lines at rest, not one.** The glyphs got 19 of the
           // composer's 113 logical pixels. Fewer only when the pane has
           // no room for three. A phone starts at one: its keyboard
@@ -546,7 +601,6 @@ class _MessageComposerState extends State<MessageComposer>
                   onContentInserted: _onKeyboardContent,
                 )
               : null,
-          style: theme.textTheme.bodyMedium,
           decoration: InputDecoration(
             isDense: true,
             // `filled` is on in the app's theme, and with no border it
@@ -582,15 +636,38 @@ class _MessageComposerState extends State<MessageComposer>
             ),
           ),
         );
+        // Shut, it keeps the keys but not the taps: a tap on a held box is
+        // the way to what holds it (the footer's "Answer the prompt above
+        // first"), as it was while the field was disabled.
+        final field = IgnorePointer(
+          ignoring: !widget.enabled,
+          child: textField,
+        );
         final body = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (widget.reply case final reply?)
+              Padding(
+                padding: EdgeInsets.fromLTRB(
+                  Insets.md,
+                  Insets.sm,
+                  touch ? Insets.xs : Insets.sm,
+                  0,
+                ),
+                child: ReplyQuote(
+                  reply: reply,
+                  onDismiss: widget.onCancelReply ?? () {},
+                ),
+              ),
             if (touch && (_attachments.isNotEmpty || _uploads.isNotEmpty))
               _TouchAttachmentList(
                 attachments: _attachments,
                 uploads: _uploads,
                 onRemove: canType ? _removeAttachment : null,
+                canAnnotate: _canAnnotate,
+                onAnnotate: canType ? _annotate : null,
+                onAnnotateUpload: canType ? _annotateUpload : null,
                 onCancel: _cancelUpload,
                 // Queued again, not uploaded: Send uploads it.
                 onRetry: (upload) => setState(
@@ -605,6 +682,8 @@ class _MessageComposerState extends State<MessageComposer>
                 uploading: _uploading,
                 asImages: widget.imagesGoAsImages?.call() ?? false,
                 onRemove: _removeAttachment,
+                canAnnotate: _canAnnotate,
+                onAnnotate: canType ? _annotate : null,
               ),
             if (_sendError case final error?)
               Padding(
@@ -668,6 +747,7 @@ class _MessageComposerState extends State<MessageComposer>
                           touch: touch,
                           onPicked: canType ? _insertSnippet : null,
                         ),
+                  aside: _asideButton(touch: touch),
                   send: _sendOrStop(canType: canType, touch: touch),
                 ),
               ),
@@ -751,6 +831,17 @@ class _MessageComposerState extends State<MessageComposer>
     );
   }
 
+  /// Not held back with the box: a side question waits for nothing here.
+  Widget? _asideButton({required bool touch}) => widget.onAskAside == null
+      ? null
+      : _ToolbarIconButton(
+          key: const ValueKey('composer-aside'),
+          tooltip: 'Ask on the side',
+          icon: AppIcons.chatsCircle,
+          touch: touch,
+          onPressed: widget.onAskAside,
+        );
+
   /// The row's tools. On a phone's width, more than one fold into one "+"
   /// that lists them: three 48dp buttons took a third of the row (owner,
   /// 2026-10-09). Each keeps a thumb's tap target.
@@ -762,7 +853,8 @@ class _MessageComposerState extends State<MessageComposer>
     final count =
         (widget.attaches ? 1 : 0) +
         (snippets != null ? 1 : 0) +
-        (mentions ? 1 : 0);
+        (mentions ? 1 : 0) +
+        (widget.onAskAside != null ? 1 : 0);
     if (count > 1 && width < UiDensity.compactWidth) {
       return [
         _ToolbarIconButton(
@@ -796,6 +888,7 @@ class _MessageComposerState extends State<MessageComposer>
           touch: true,
           onPressed: () => unawaited(_openMentionSheet()),
         ),
+      ?_asideButton(touch: true),
     ];
   }
 
@@ -833,6 +926,14 @@ class _MessageComposerState extends State<MessageComposer>
               title: const Text('Mention a file, diff, terminal or session'),
               onTap: () => Navigator.of(context).pop(_Tool.mention),
             ),
+          if (widget.onAskAside != null)
+            ListTile(
+              key: const ValueKey('composer-tool-aside'),
+              minTileHeight: Touch.target,
+              leading: const Icon(AppIcons.chatsCircle, size: Touch.icon),
+              title: const Text('Ask on the side'),
+              onTap: () => Navigator.of(context).pop(_Tool.aside),
+            ),
         ],
       ),
     );
@@ -846,6 +947,8 @@ class _MessageComposerState extends State<MessageComposer>
         if (text != null && mounted) _insertSnippet(text);
       case _Tool.mention:
         await _openMentionSheet();
+      case _Tool.aside:
+        widget.onAskAside?.call();
     }
   }
 
@@ -904,6 +1007,9 @@ class _MessageComposerState extends State<MessageComposer>
   /// low costs a few pixels of scroll, never an overflow.
   double _chromeHeight(double width, TextScaler textScaler, bool touch) {
     final palette =
+        (widget.reply == null
+            ? 0.0
+            : Insets.sm + ReplyQuote.heightFor(touch: touch)) +
         (_paletteOpen
             ? _CommandPalette.heightFor(_commandMatches.length, touch: touch)
             : 0.0) +
@@ -943,7 +1049,7 @@ class _MessageComposerState extends State<MessageComposer>
 }
 
 /// A tool the phone's folded "+" lists.
-enum _Tool { attach, snippet, mention }
+enum _Tool { attach, snippet, mention, aside }
 
 /// What stays in a box that held [now] once [sent] — the box's text when Send
 /// was pressed — has gone: anything added meanwhile, never the sent words.

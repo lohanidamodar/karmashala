@@ -34,12 +34,14 @@ class VerificationPane extends ConsumerWidget {
     return ready.when(
       loading: () => const Center(
         child: InlineSpinner(
-          size: InlineSpinnerSize.medium,
+          size: InlineSpinnerSize.large,
           semanticsLabel: 'Opening verification runs',
         ),
       ),
-      error: (error, _) =>
-          PanePlaceholder(message: 'Verification runs are unavailable: $error'),
+      error: (error, _) => PanePlaceholder(
+        message: 'Verification runs are unavailable: $error',
+        icon: AppIcons.warningCircle,
+      ),
       data: (_) {
         final selected = ref.watch(selectedVerificationRunProvider);
         if (selected == null) return const _RunList();
@@ -48,7 +50,7 @@ class VerificationPane extends ConsumerWidget {
         if (run == null && asked.isLoading) {
           return const Center(
             child: InlineSpinner(
-              size: InlineSpinnerSize.medium,
+              size: InlineSpinnerSize.large,
               semanticsLabel: 'Opening the run',
             ),
           );
@@ -109,7 +111,7 @@ class _RunList extends ConsumerWidget {
           const Expanded(
             child: Center(
               child: InlineSpinner(
-                size: InlineSpinnerSize.medium,
+                size: InlineSpinnerSize.large,
                 semanticsLabel: 'Reading verification runs',
               ),
             ),

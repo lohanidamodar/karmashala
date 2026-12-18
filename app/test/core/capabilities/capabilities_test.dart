@@ -41,6 +41,18 @@ void main() {
     );
   });
 
+  test('an MCP App opens only beside a server that serves them', () {
+    expect(withFeatures(const {}).opensMcpApps, isFalse);
+    expect(withFeatures(const {'mcpApps'}).opensMcpApps, isTrue);
+    expect(
+      const Capabilities(
+        client: client,
+        server: ServerOffer(sameMachine: false, features: {'mcpApps'}),
+      ).opensMcpApps,
+      isFalse,
+    );
+  });
+
   test('operateByDefault needs the feature and a grant to start sessions', () {
     const feature = {'sessions.operateByDefault'};
     expect(withFeatures(const {}).operateByDefault, isFalse);

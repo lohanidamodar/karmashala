@@ -56,6 +56,8 @@ class Session {
     this.operatorGranted = false,
     this.role,
     this.viaBot = false,
+    this.asleepAt,
+    this.lastActiveAt,
   });
 
   final String id;
@@ -135,6 +137,21 @@ class Session {
   /// [parentSessionId] there. Never stored; the store's rows read false.
   final bool viaBot;
 
+  /// When the server put this session's idle agent to sleep to free its
+  /// memory — the conversation kept, the next message resuming it — or null
+  /// while it runs or after it ended any other way. Cleared when it starts.
+  final DateTime? asleepAt;
+
+  /// When the server last saw this session's agent do something — the newest
+  /// evidence its status watch held — kept on the row so "most recently
+  /// active" still holds once the session stops, is archived or the server
+  /// restarts (owner, 2026-12-12: a session used an hour ago, then stopped,
+  /// sorted by the day it was created). Null when nothing was ever seen.
+  final DateTime? lastActiveAt;
+
+  /// Whether the server put this session's agent to sleep ([asleepAt]).
+  bool get isAsleep => asleepAt != null;
+
   /// Whether this row is the server's bot.
   bool get isBot => role == kSessionRoleBot;
 
@@ -164,6 +181,8 @@ class Session {
     if (operatorGranted) 'operatorGranted': true,
     'role': ?role,
     if (viaBot) 'viaBot': true,
+    if (asleepAt case final at?) 'asleepAt': jsonDate(at),
+    if (lastActiveAt case final at?) 'lastActiveAt': jsonDate(at),
   };
 
   /// Throws [FormatException] on a row out of shape. A word this build does
@@ -202,6 +221,10 @@ class Session {
     // Both absent from an older server's rows: an ordinary session.
     role: jsonOptionalString(json, 'role'),
     viaBot: json['viaBot'] == true,
+    // Absent from an older server's rows: awake.
+    asleepAt: jsonOptionalDateOf(json, 'asleepAt'),
+    // Absent from an older server's rows: never seen.
+    lastActiveAt: jsonOptionalDateOf(json, 'lastActiveAt'),
   );
 
   bool get isArchived => archivedAt != null;
@@ -242,6 +265,8 @@ class Session {
     bool? operatorGranted,
     String? role,
     bool? viaBot,
+    DateTime? asleepAt,
+    DateTime? lastActiveAt,
   }) => Session(
     id: id ?? this.id,
     repositoryId: repositoryId ?? this.repositoryId,
@@ -266,6 +291,8 @@ class Session {
     operatorGranted: operatorGranted ?? this.operatorGranted,
     role: role ?? this.role,
     viaBot: viaBot ?? this.viaBot,
+    asleepAt: asleepAt ?? this.asleepAt,
+    lastActiveAt: lastActiveAt ?? this.lastActiveAt,
   );
 
   @override
@@ -293,7 +320,9 @@ class Session {
       other.titleByUser == titleByUser &&
       other.operatorGranted == operatorGranted &&
       other.role == role &&
-      other.viaBot == viaBot;
+      other.viaBot == viaBot &&
+      other.asleepAt == asleepAt &&
+      other.lastActiveAt == lastActiveAt;
 
   @override
   int get hashCode => Object.hashAll([
@@ -320,6 +349,8 @@ class Session {
     operatorGranted,
     role,
     viaBot,
+    asleepAt,
+    lastActiveAt,
   ]);
 
   @override

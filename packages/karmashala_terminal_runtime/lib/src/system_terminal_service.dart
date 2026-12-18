@@ -391,11 +391,16 @@ List<String> resumeArgsFor(
 
 /// Why [cli] must not be handed a command line claiming to continue
 /// [externalId], or `null` — including when no conversation is named at all.
+/// An agent Karmashala no longer starts ([AgentLaunchSpec.withdrawn]) is
+/// refused either way.
 String? resumeRefusalFor(
   AgentRegistry registry,
   String cli,
   String? externalId,
 ) {
+  if (registry.byId(cli)?.launch.withdrawn case final withdrawn?) {
+    return withdrawn;
+  }
   if (externalId == null || externalId.isEmpty) return null;
   if (registry.byId(cli)?.launch.interactiveResume.isSupported ?? false) {
     return null;
@@ -405,7 +410,6 @@ String? resumeRefusalFor(
       'one rather than continue $externalId. Open the session in Karmashala '
       'instead, where the agent is launched from its own registry entry.';
 }
-
 
 /// A single shell-pasteable command, spelled for the shell [environment] opens:
 /// **Windows PowerShell 5.1 rejects `&&`**, so one syntax for all was broken.

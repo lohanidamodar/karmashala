@@ -40,4 +40,16 @@ abstract final class AcpExtensions {
   /// A `session/load` `_meta` key: keep the conversation only up to this
   /// entry of the agent's own record (a rewind's cut).
   static const resumeAt = '_karmashala/resume_at';
+
+  /// A finished tool call (`toolCallId`) offers an MCP App: the `server` and
+  /// `tool` it called, the page's `uri`, the call's `arguments` and `result`
+  /// whole, and `callsTools`, whether [callAppTool] is answered.
+  static const mcpApp = '_karmashala/mcp_app';
+
+  /// A request: the `resources/read` answer of `uri` on MCP server `server`.
+  static const readAppResource = '_karmashala/mcp_app/read';
+
+  /// A request: runs `tool` on MCP server `server` with `arguments` for an
+  /// app's page, once the person has allowed it.
+  static const callAppTool = '_karmashala/mcp_app/call';
 }

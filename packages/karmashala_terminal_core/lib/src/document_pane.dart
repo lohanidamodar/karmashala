@@ -202,6 +202,26 @@ String? devicePreviewSerial(String paneId) {
 /// Whether [paneId] is a device's live preview.
 bool isDevicePreviewPane(String paneId) => devicePreviewSerial(paneId) != null;
 
+/// The prefix a run's output carries when the run is on another machine
+/// (remote devices P3). The remote pane id `<peerId>/<paneId>` follows it:
+/// one tab per run, read-only — its terminal is on the other machine.
+const String kRemoteRunPanePrefix = '${kDocumentPanePrefix}remote-run:';
+
+/// The pane id for the output of the run [remotePaneId] (`<peerId>/<paneId>`).
+String remoteRunPaneId(String remotePaneId) =>
+    '$kRemoteRunPanePrefix$remotePaneId';
+
+/// The remote pane id [paneId] shows the output of, or null when it is not a
+/// remote run's output.
+String? remoteRunPaneKey(String paneId) {
+  if (!paneId.startsWith(kRemoteRunPanePrefix)) return null;
+  final key = paneId.substring(kRemoteRunPanePrefix.length);
+  return key.isEmpty ? null : key;
+}
+
+/// Whether [paneId] is a remote run's output.
+bool isRemoteRunPane(String paneId) => remoteRunPaneKey(paneId) != null;
+
 /// The prefix a project's page carries. The project id follows it: one tab
 /// per project, so opening a project that is already open is that tab.
 const String kProjectPanePrefix = '${kDocumentPanePrefix}project:';

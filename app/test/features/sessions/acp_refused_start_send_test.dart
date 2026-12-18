@@ -54,7 +54,7 @@ void main() {
     );
   });
 
-  Future<void> pump(WidgetTester tester) async {
+  Future<void> pump(WidgetTester tester, {String id = 'acp-1'}) async {
     final container = ProviderContainer(
       overrides: [
         await server.override(),
@@ -87,8 +87,8 @@ void main() {
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: const MaterialApp(
-          home: Scaffold(body: SessionTranscriptView(sessionId: 'acp-1')),
+        child: MaterialApp(
+          home: Scaffold(body: SessionTranscriptView(sessionId: id)),
         ),
       ),
     );
@@ -108,6 +108,21 @@ void main() {
 
     expect(find.text('Type to continue this session…'), findsOneWidget);
     expect(find.text('Message the agent…'), findsNothing);
+  });
+
+  testWidgets('one the server put to sleep says so, and that a message '
+      'wakes it', (tester) async {
+    db.server.sessionRows.insert(
+      session(
+        id: 'acp-nap',
+        agentInstallationId: 'acp',
+        status: SessionStatus.completed,
+      ).copyWith(asleepAt: testTime),
+    );
+    await pump(tester, id: 'acp-nap');
+
+    expect(find.text(kAsleepComposerHint), findsOneWidget);
+    expect(find.text('Type to continue this session…'), findsNothing);
   });
 
   testWidgets('a message starts it again at the server and is its first '

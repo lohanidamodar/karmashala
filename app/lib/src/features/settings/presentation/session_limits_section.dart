@@ -107,6 +107,7 @@ class SessionLimitsSection extends ConsumerWidget {
             controlMaxWidth: CountField.widthOf(context),
             stackedFit: SettingsControlFit.start,
           ),
+          const _IdleSleepChoice(),
           if (machines.isNotEmpty) group('Per machine'),
           for (final machine in machines)
             SettingsRow(
@@ -159,6 +160,49 @@ class SessionLimitsSection extends ConsumerWidget {
               stackedFit: SettingsControlFit.start,
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// How long an idle agent keeps running before the server puts it to sleep
+/// to free its memory: never by default (owner, 2026-12-01).
+class _IdleSleepChoice extends ConsumerWidget {
+  const _IdleSleepChoice();
+
+  static const _choices = [0, 30, 60, 120, 240, 480];
+
+  static String _label(int minutes) => switch (minutes) {
+    0 => 'Never',
+    60 => 'After 1 hour',
+    final m when m % 60 == 0 => 'After ${m ~/ 60} hours',
+    final m => 'After $m minutes',
+  };
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final minutes = ref.watch(
+      settingsControllerProvider.select((s) => s.idleAgentSleepMinutes),
+    );
+    return SettingsRow(
+      key: const ValueKey('settings-idle-sleep'),
+      label: 'Put idle agents to sleep',
+      help:
+          'Frees the memory of an agent that has sat idle this long. Its '
+          'conversation is kept, and your next message wakes it. Never one '
+          'that is working, asking, or has messages waiting.',
+      control: DropdownButtonFormField<int>(
+        initialValue: minutes,
+        isExpanded: true,
+        items: [
+          for (final choice in {..._choices, minutes}.toList()..sort())
+            DropdownMenuItem(value: choice, child: Text(_label(choice))),
+        ],
+        onChanged: (value) => value == null
+            ? null
+            : ref
+                  .read(settingsControllerProvider.notifier)
+                  .setIdleAgentSleepMinutes(value),
       ),
     );
   }

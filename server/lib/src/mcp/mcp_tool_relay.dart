@@ -9,6 +9,7 @@ class McpToolAccessLookup {
     required this.policy,
     required this.projectOf,
     required this.parentOf,
+    this.sessionsIn,
   });
 
   final McpToolAccessPolicy Function() policy;
@@ -17,6 +18,11 @@ class McpToolAccessLookup {
   final String? Function(String sessionId) projectOf;
 
   final String? Function(String sessionId) parentOf;
+
+  /// The sessions recorded in a checkout: its repository id, or its worktree
+  /// path. Null when the checkout is unknown, and the lookup null when there
+  /// is nothing to ask.
+  final Iterable<String>? Function(String repositoryId)? sessionsIn;
 }
 
 /// A tool call that could not be run. Its text is exactly what the agent
@@ -110,6 +116,7 @@ class McpToolRelay {
               policy: access.policy(),
               projectOf: access.projectOf,
               parentOf: access.parentOf,
+              sessionsIn: access.sessionsIn,
             );
       if (refusal != null) return Future.error(McpToolRelayFailure(refusal));
     }

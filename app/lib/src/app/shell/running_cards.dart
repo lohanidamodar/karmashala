@@ -105,7 +105,7 @@ class RunningInfoRow extends StatelessWidget {
             IconButton(
               tooltip: 'Dismiss',
               iconSize: Chrome.iconSmall,
-              visualDensity: VisualDensity.compact,
+              visualDensity: UiDensity.of(context).controlDensity,
               icon: const Icon(AppIcons.x),
               onPressed: onDismiss,
             ),

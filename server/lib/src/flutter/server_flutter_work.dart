@@ -12,6 +12,7 @@ import 'package:path/path.dart' as p;
 
 import '../data/runs_work.dart';
 import '../domain/session_registry.dart';
+import '../devices/runs/peer_flutter_runs.dart';
 import '../devices/server_device_claims.dart' show FlutterDeviceClaims;
 import '../domain/uuid.dart';
 import '../ssh/ssh_domain.dart' show RemoteSessions;
@@ -73,7 +74,8 @@ class ServerFlutterWork implements FlutterWork {
       openDtd: openDtd,
       connect: connect,
       clock: now,
-      onChanged: (registry) => tell([FlutterAppsChanged(registry)]),
+      // Peers' apps ride along, or a local change would drop them.
+      onChanged: (_) => tell([FlutterAppsChanged(_merged())]),
       log: log,
     );
     loop = ServerFlutterLoop(
@@ -109,6 +111,7 @@ class ServerFlutterWork implements FlutterWork {
     logs = FlutterLogsSource(apps);
     configurations = FlutterRunConfigurations(database, clock: now, newId: ids);
     _rows = rows;
+    _tell = tell;
   }
 
   late final HostedRuns hosted;
@@ -121,6 +124,26 @@ class ServerFlutterWork implements FlutterWork {
   /// Registered under `kFlutterLogsStream`.
   late final FlutterLogsSource logs;
   late final CheckoutRows _rows;
+
+  /// Runs on paired machines (remote devices P3), set by `serve`: a
+  /// `<peer>/` device or app id goes there. Null runs all here. Its apps
+  /// moving tells the app, merged with this machine's own.
+  PeerFlutterRuns? get peers => _peers;
+  set peers(PeerFlutterRuns? runs) {
+    _peers?.onAppsChanged = null;
+    _peers = runs;
+    runs?.onAppsChanged = () => _tell([FlutterAppsChanged(_merged())]);
+  }
+
+  PeerFlutterRuns? _peers;
+  late final void Function(List<DataChange> changes) _tell;
+
+  /// This machine's apps and every peer's as last read, without asking.
+  FlutterAppRegistry _merged() {
+    final remote = _peers?.cachedAttachedApps() ?? const <AttachedApp>[];
+    if (remote.isEmpty) return apps.registry;
+    return apps.registry.copyWith(apps: [...apps.registry.apps, ...remote]);
+  }
 
   @override
   Future<Object?> handle(FlutterWorkRequest<Object?> request) async {
@@ -165,6 +188,31 @@ class ServerFlutterWork implements FlutterWork {
         (throw const DataRefused.invalid(
           'No device: this configuration names none, so pick one to run on.',
         ));
+    final named = resolved.configuration == null
+        ? ''
+        : ' (${resolved.configuration!.name})';
+    final remote = peers?.remoteId(device);
+    if (remote != null) {
+      final answer = await peers!.runResolved(
+        rows: _rows,
+        checkoutId: request.checkoutId,
+        resolved: resolved,
+        peerId: remote.peerId,
+        localDeviceId: remote.localId,
+      );
+      final run = answer['run'];
+      if (run is! Map || run['paneId'] is! String) {
+        final preflight = answer['preflight'];
+        throw DataRefused(
+          DataRefusalCode.failed,
+          preflight is Map && preflight['reason'] is String
+              ? '${answer['hostName'] ?? remote.peerId}: ${preflight['reason']}'
+              : 'flutter run did not start on ${remote.peerId}',
+        );
+      }
+      return 'flutter run$named is starting on $device in session '
+          '${run['paneId']}.';
+    }
     final outcome = await loop.run(
       project: resolved.project,
       deviceId: device,
@@ -179,10 +227,22 @@ class ServerFlutterWork implements FlutterWork {
   }
 
   Future<Object?> _handle(FlutterWorkRequest<Object?> request) async {
+    final remote = switch (request) {
+      FlutterReload(:final appId) ||
+      FlutterPickWidget(:final appId) ||
+      FlutterDetach(:final appId) ||
+      FlutterForget(:final appId) => peers?.remoteApp(appId),
+      _ => null,
+    };
+    if (remote != null) return _onPeer(request, remote);
     switch (request) {
       case FlutterApps(:final look):
         if (look) await apps.look();
-        return apps.registry;
+        final remoteApps = await peers?.attachedApps() ?? const [];
+        if (remoteApps.isEmpty) return apps.registry;
+        return apps.registry.copyWith(
+          apps: [...apps.registry.apps, ...remoteApps],
+        );
       case FlutterAttach(
         :final vmServiceUri,
         :final deviceSerial,
@@ -231,17 +291,57 @@ class ServerFlutterWork implements FlutterWork {
     }
   }
 
+  /// [request] on an app a paired machine runs (P3), by its own id there.
+  Future<Object?> _onPeer(
+    FlutterWorkRequest<Object?> request,
+    ({String peerId, String localId}) remote,
+  ) async {
+    final runs = peers!;
+    switch (request) {
+      case FlutterReload(:final full):
+        await runs.call(remote.peerId, 'flutter_reload', {
+          'appId': remote.localId,
+          'fullRestart': full,
+        });
+        return const DataAck();
+      case FlutterPickWidget(:final timeoutSeconds):
+        final answer = await runs.call(remote.peerId, 'flutter_pick_widget', {
+          'appId': remote.localId,
+          'timeoutSeconds': timeoutSeconds.clamp(1, 600),
+        });
+        return _textOf(answer);
+      default:
+        throw DataRefused.invalid(
+          '${remote.peerId}/${remote.localId} runs on ${remote.peerId}: it '
+          'is attached there, and ends when its run is stopped',
+        );
+    }
+  }
+
+  /// The prose of a tool's `_mcpContent` answer.
+  static String _textOf(Object? answer) {
+    if (answer case {'_mcpContent': final List<Object?> blocks}) {
+      return [
+        for (final block in blocks)
+          if (block case {'text': final String text}) text,
+      ].join('\n');
+    }
+    return '$answer';
+  }
+
   @override
   List<DataChange> greeting() => [
     // Only what is under way: a server that has not looked says nothing.
-    if (apps.registry.hasLooked || apps.registry.apps.isNotEmpty)
-      FlutterAppsChanged(apps.registry),
+    if (_merged() case final merged
+        when merged.hasLooked || merged.apps.isNotEmpty)
+      FlutterAppsChanged(merged),
     for (final run in hosted.runs)
       if (run.isLive) HostedRunChanged(run),
   ];
 
   /// Lets go of every link, daemon and watcher; every run keeps going.
   Future<void> close() async {
+    _peers?.close();
     await loop.close();
     await apps.close();
   }

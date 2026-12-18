@@ -2,6 +2,9 @@ import 'dart:async';
 
 import 'package:karmashala_acp/karmashala_acp.dart';
 
+import '../../mcp_apps/mcp_app_call.dart';
+import '../../mcp_apps/mcp_app_document.dart' show kMcpAppMimeType;
+import '../../mcp_apps/mcp_app_tool.dart';
 import '../acp_extensions.dart';
 import '../acp_transport.dart';
 import 'codex_acp_mapping.dart';
@@ -136,6 +139,8 @@ final class CodexAppServerBridge implements AcpTransport {
         AcpMethods.sessionPrompt => _prompt(params),
         AcpMethods.sessionSetMode => _setMode(params),
         AcpMethods.sessionSetConfigOption => _setConfigOption(params),
+        AcpExtensions.readAppResource => _readAppResource(params),
+        AcpExtensions.callAppTool => _callAppTool(params),
         _ => throw AcpRpcError(
           JsonRpcErrorCodes.methodNotFound,
           'Method not found: ${request.method}',
@@ -188,7 +193,16 @@ final class CodexAppServerBridge implements AcpTransport {
           'title': info['title'],
           'version': info['version'] ?? '0',
         },
-        'capabilities': {'experimentalApi': true, 'requestAttestation': false},
+        'capabilities': {
+          'experimentalApi': true,
+          'requestAttestation': false,
+          // Codex passes it on, so MCP servers offer the apps they have.
+          'extensions': {
+            kMcpAppsExtension: {
+              'mimeTypes': [kMcpAppMimeType],
+            },
+          },
+        },
       }),
     );
     _codex.notify('initialized', null);
@@ -337,8 +351,9 @@ final class CodexAppServerBridge implements AcpTransport {
         ),
       );
     } on AcpRpcError catch (error) {
+      // A missing model or directory must not replace the saved conversation.
       if (RegExp(
-        'no rollout|not found|does not exist',
+        r'\b(no rollout found for thread|thread (not found|does not exist))\b',
         caseSensitive: false,
       ).hasMatch(error.message)) {
         throw AcpRpcError(
@@ -1029,7 +1044,101 @@ final class CodexAppServerBridge implements AcpTransport {
       'sessionUpdate': known ? 'tool_call_update' : 'tool_call',
       ...call,
     });
+    _offerApp(id, item);
   }
+
+  // MCP Apps.
+
+  /// Tells the client that finished [item] offers an app, when it does.
+  void _offerApp(String id, JsonMap item) {
+    final result = item['result'];
+    if (item['type'] != 'mcpToolCall' ||
+        item['status'] == 'failed' ||
+        result is! Map) {
+      return;
+    }
+    final app = McpAppCall.fromUpdate({
+      'toolCallId': id,
+      'server': item['server'],
+      'tool': item['tool'],
+      'uri': item['mcpAppResourceUri'],
+      'arguments': item['arguments'],
+      'result': _dropNulls(_map(result)),
+      'callsTools': true,
+    });
+    if (app == null) return;
+    _update({'sessionUpdate': AcpExtensions.mcpApp, ...app.toUpdate()});
+  }
+
+  String get _openThread =>
+      _threadId ??
+      (throw const AcpRpcError(
+        JsonRpcErrorCodes.invalidRequest,
+        'no Codex conversation is open',
+      ));
+
+  Future<JsonMap> _readAppResource(JsonMap params) async => _map(
+    await _call('mcpServer/resource/read', {
+      'threadId': _openThread,
+      'server': params['server'],
+      'uri': params['uri'],
+    }),
+  );
+
+  /// Codex runs `mcpServer/tool/call` unasked and whatever the tool's
+  /// visibility (0.177.3, measured live), so both are settled here first.
+  Future<JsonMap> _callAppTool(JsonMap params) async {
+    final thread = _openThread;
+    final server = '${params['server']}';
+    final name = '${params['tool']}';
+    final arguments = _map(params['arguments']);
+    final listed = _map(
+      await _call('mcpServerStatus/list', {
+        'threadId': thread,
+        'serverName': server,
+      }),
+    );
+    final tool = _list(listed['data'])
+        .where((s) => s['name'] == server)
+        .map((s) => _map(s['tools'])[name])
+        .nonNulls
+        .firstOrNull;
+    requireAppMayCall(
+      tool == null
+          ? null
+          : McpAppTool(server: server, name: name, meta: _map(tool)['_meta']),
+      name,
+    );
+    final chosen = await _ask(
+      mcpAppAsk(
+        id: 'codex-app-call-${++_appCalls}',
+        name: mcpToolName(server, name),
+        arguments: arguments,
+      ),
+      const [
+        ('allow', 'Allow', 'allow_once'),
+        ('reject', 'Reject', 'reject_once'),
+      ],
+    );
+    if (chosen != 'allow') {
+      throw AcpRpcError(
+        kMcpAppRefused,
+        chosen == null
+            ? 'The tool did not run: the person was not able to answer.'
+            : 'The tool did not run: the person rejected it.',
+      );
+    }
+    return _map(
+      await _call('mcpServer/tool/call', {
+        'threadId': thread,
+        'server': server,
+        'tool': name,
+        'arguments': arguments,
+      }),
+    );
+  }
+
+  var _appCalls = 0;
 
   /// An agent message Codex delivers `async` with `questions` (0.160.0's
   /// AgentMessageDelivery, AsyncUserInputQuestion): asked once its turn is
@@ -1096,13 +1205,11 @@ final class CodexAppServerBridge implements AcpTransport {
       ],
     );
     if (_asyncOpen == toolCallId) _asyncOpen = null;
-    final said = outcome?['optionId'] == 'answer'
-        ? _map(_map(outcome?['_meta'])['karmashala'])['answers']
-        : null;
-    if (said is! Map) return;
+    if (outcome?['optionId'] != 'answer') return;
     final replies = [
-      for (final q in questions)
-        if (said[title(q)] case final String words when words.trim().isNotEmpty)
+      for (final (i, q) in questions.indexed)
+        if (_answerAt(outcome, i, title(q)) case final String words
+            when words.trim().isNotEmpty)
           (title(q), words.trim()),
     ];
     if (replies.isEmpty) return;
@@ -1411,10 +1518,9 @@ final class CodexAppServerBridge implements AcpTransport {
     );
     final chosen = outcome?['optionId'] as String?;
     if (chosen != 'accept') return answer(chosen ?? 'cancel');
-    final said = _map(_map(outcome?['_meta'])['karmashala'])['answers'];
     final content = <String, Object?>{};
     for (final (i, f) in fields.indexed) {
-      final words = said is Map ? said[asked(i, f)] : null;
+      final words = _answerAt(outcome, i, asked(i, f));
       final value = words is String ? codexFormValue(f, words) : null;
       if (value == null) {
         return refuse(
@@ -1428,6 +1534,13 @@ final class CodexAppServerBridge implements AcpTransport {
       content[f.key] = value;
     }
     return answer('accept', content);
+  }
+
+  static Object? _answerAt(JsonMap? outcome, int index, String question) {
+    final meta = _map(_map(outcome?['_meta'])['karmashala']);
+    final ordered = meta['orderedAnswers'];
+    if (ordered is List) return ordered.elementAtOrNull(index);
+    return _map(meta['answers'])[question];
   }
 
   static const _grants = [
@@ -1536,14 +1649,12 @@ final class CodexAppServerBridge implements AcpTransport {
       codexRequest: requestId,
     );
     final chosen = outcome?['optionId'] as String?;
-    final said = chosen == null || chosen == 'skip'
-        ? null
-        : _map(_map(outcome?['_meta'])['karmashala'])['answers'];
-    for (final q in asked) {
+    final skipped = chosen == null || chosen == 'skip';
+    for (final (i, q) in asked.indexed) {
       final id = '${q['id']}';
       final text = _questionText(q);
       final choices = _choices(q);
-      final words = said is Map ? said[text] : null;
+      final words = skipped ? null : _answerAt(outcome, i, text);
       if (words is String && words.trim().isNotEmpty) {
         final answer = words.trim();
         if (choices.contains(answer)) {

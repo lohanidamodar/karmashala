@@ -86,6 +86,11 @@ rem a pub workspace with no build of its own since the move into app\.
 if errorlevel 1 goto :fail
 xcopy /e /i /y "server\build\host-windows\bundle" "%RELEASE%\host" >> "%LOG%" 2>&1
 if errorlevel 1 goto :fail
+rem An Android device's live screen for another machine (remote devices P2)
+rem pushes scrcpy's server jar, which the host finds at lib\scrcpy-server in
+rem its own bundle: the app's asset is not the host's to read.
+copy /y "app\assets\scrcpy\scrcpy-server" "%RELEASE%\host\lib\scrcpy-server" >> "%LOG%" 2>&1
+if errorlevel 1 goto :fail
 
 rem The hosts that get deployed to other machines are NOT built here.
 rem

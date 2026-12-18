@@ -26,6 +26,7 @@ class ServerDevices {
     bool? canRunSimulators,
     SimulatorBackend? Function(SimctlService simctl, CommandRunner runner)?
     backendFor,
+    DevicectlService? Function(CommandRunner runner)? devicectlFor,
     Future<AndroidSdk?> Function(String? handSet)? findSdk,
     this.clock = const SystemClock(),
     this.sdkFreshFor = const Duration(minutes: 1),
@@ -35,6 +36,7 @@ class ServerDevices {
            environment ?? localHostEnvironment(DateTime.now().toUtc()),
        _canRunSimulators = canRunSimulators ?? Platform.isMacOS,
        _backendFor = backendFor ?? _wdaBackend,
+       _devicectlFor = devicectlFor ?? _devicectl,
        _findSdk = findSdk,
        _log = log ?? _silent {
     screens = DeviceScreenMemory(clock: clock);
@@ -56,6 +58,7 @@ class ServerDevices {
   final bool _canRunSimulators;
   final SimulatorBackend? Function(SimctlService simctl, CommandRunner runner)
   _backendFor;
+  final DevicectlService? Function(CommandRunner runner) _devicectlFor;
   final void Function(String message) _log;
 
   /// Finds the SDK by the one rule, given the hand-set root; a test's own
@@ -107,12 +110,13 @@ class ServerDevices {
         now.difference(held.at) < sdkFreshFor) {
       return held.sdk;
     }
-    final found = await (_findSdk?.call(handSet) ??
-        AndroidSdkDiscoveryService(
-          runner: _runner,
-          environment: environment,
-          handSetRoot: handSet,
-        ).discover());
+    final found =
+        await (_findSdk?.call(handSet) ??
+            AndroidSdkDiscoveryService(
+              runner: _runner,
+              environment: environment,
+              handSetRoot: handSet,
+            ).discover());
     _sdk = (handSet: handSet, at: now, sdk: found);
     return found;
   }
@@ -142,6 +146,15 @@ class ServerDevices {
       ? null
       : _backendFor(simctl!, _runner);
 
+  /// `devicectl`, for physical iPhones and iPads, or null off macOS. It ships
+  /// with the same Xcode as `simctl`, so the same gate decides.
+  late final DevicectlService? devicectl = _canRunSimulators
+      ? _devicectlFor(_runner)
+      : null;
+
+  static DevicectlService _devicectl(CommandRunner runner) =>
+      DevicectlService(runner: runner);
+
   static SimulatorBackend? _wdaBackend(
     SimctlService simctl,
     CommandRunner runner,
@@ -155,6 +168,7 @@ class ServerDevices {
   Future<DeviceFleet> fleet() async => DeviceFleet(
     adb: await adb(),
     simctl: simctl,
+    devicectl: devicectl,
     backend: backend,
     bootSimulator: _bootSimulator,
     simulatorIsBusy: _booting.contains,

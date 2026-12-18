@@ -1,3 +1,4 @@
+import 'package:karmashala_ui/panes.dart';
 import 'package:flutter/material.dart';
 import 'package:karmashala_core/util.dart';
 import 'package:karmashala_ui/primitives.dart';
@@ -325,7 +326,7 @@ class _CombinePickerState extends State<_CombinePicker> {
         ),
         Expanded(
           child: shown.isEmpty
-              ? Center(child: Text('No app matches.', style: muted))
+              ? const PanePlaceholder(message: 'No app matches.')
               : ListView(children: tiles),
         ),
       ],

@@ -65,6 +65,10 @@ DataRequest<Object?>? _sessionWorkRequestFromJson(
     instruction: args.optionalString('instruction') ?? '',
     permissionMode: args.optionalString('permissionMode'),
   ),
+  SessionSwitchForm.name => SessionSwitchForm(
+    sessionId: args.string('sessionId'),
+    form: args.runForm('form'),
+  ),
   SessionFork.name => SessionFork(
     sessionId: args.string('sessionId'),
     instruction: args.optionalString('instruction') ?? '',
@@ -1113,6 +1117,30 @@ final class SessionSent {
     'queuedId': ?queuedId,
     'position': ?position,
     'messageId': ?messageId,
+  };
+}
+
+/// Moves session [sessionId] to its agent's other [form] — its terminal or its
+/// chat — on the same row and the same conversation, which the other form
+/// resumes by its id: nothing is typed and nothing handed over. Refused
+/// `invalid`, with the row as it was, mid-turn, where that form is not
+/// installed beside the session, where the two forms keep separate
+/// conversations, and when the other form could not resume it.
+final class SessionSwitchForm extends _StartedRequest {
+  const SessionSwitchForm({required this.sessionId, required this.form});
+
+  static const String name = 'sessions.switchForm';
+
+  final String sessionId;
+  final AgentRunForm form;
+
+  @override
+  String get kind => name;
+
+  @override
+  Map<String, Object?> argumentsToJson() => {
+    'sessionId': sessionId,
+    'form': form.name,
   };
 }
 

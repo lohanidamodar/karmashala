@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:agent_cli/descriptors.dart' hide AgentCapabilities;
+import 'package:agent_cli/stream.dart' show McpAppRef;
 import 'package:karmashala_acp/karmashala_acp.dart';
 import 'package:karmashala_agent_status/karmashala_agent_status.dart'
     show SessionPromptRefusal, kPromptChangedRefusal;
@@ -26,6 +27,9 @@ import 'package:path/path.dart' as p;
 import '../domain/screen_facts.dart';
 import '../domain/screen_session.dart';
 import '../domain/uuid.dart';
+import '../mcp_apps/mcp_app_call.dart';
+import '../mcp_apps/mcp_app_document.dart' show McpAppRefusal;
+import '../mcp_apps/mcp_app_tool.dart';
 import 'acp_conversation_writer.dart';
 import 'acp_extensions.dart';
 import 'acp_login_required.dart';
@@ -36,6 +40,16 @@ import 'acp_runtime_host.dart';
 import 'acp_terminals.dart';
 import 'acp_transport.dart';
 import 'acp_usage_limit.dart';
+
+/// A start that had to continue a conversation and could not.
+class _CannotResume implements Exception {
+  const _CannotResume(this.why);
+
+  final String why;
+
+  @override
+  String toString() => why;
+}
 
 /// What [AcpSessionRuntime.start] established.
 class AcpStartOutcome {
@@ -95,6 +109,7 @@ class AcpSessionRuntime implements ScreenSession {
     this.startModeId,
     this.startModelId,
     this.resumeSessionId,
+    this.mustResume = false,
     this.resumeAt,
     this.onCutTaken,
     this.clientVersion = kHostVersion,
@@ -161,6 +176,10 @@ class AcpSessionRuntime implements ScreenSession {
   /// The agent's session to `session/load`, when it can.
   final String? resumeSessionId;
 
+  /// Whether a start that cannot load [resumeSessionId] fails rather than
+  /// going on as a fresh conversation.
+  final bool mustResume;
+
   /// A rewind's cut: the entry of the agent's record to keep the loaded
   /// conversation up to ([AcpExtensions.resumeAt]).
   final String? resumeAt;
@@ -209,6 +228,19 @@ class AcpSessionRuntime implements ScreenSession {
   AcpAgentClient? _client;
   StreamSubscription<SessionUpdateEvent>? _updates;
   AgentCapabilities _capabilities = const AgentCapabilities();
+
+  /// What the agent said its release was in `initialize`, or null.
+  String? _agentVersion;
+
+  /// Whether this agent's own `session/resume`, `session/list` and
+  /// `session/close` are trusted at the release it reported
+  /// (`AcpLaunchSpec.sessionLifecycle`); each is still used only when
+  /// advertised. Agents with no such declaration keep `session/load`.
+  bool get _lifecycleTrusted =>
+      spec.sessionLifecycle?.supportedBy(_agentVersion) ?? false;
+
+  bool get _resumesWithoutReplay =>
+      _lifecycleTrusted && _capabilities.resumeSession;
   SessionModeState? _modes;
 
   /// The rung of the last working mode the person put the session in — at
@@ -369,6 +401,16 @@ class AcpSessionRuntime implements ScreenSession {
         ),
       );
       _capabilities = init.agentCapabilities;
+      _agentVersion = init.agentInfo?.version;
+      if (spec.sessionLifecycle case final lifecycle?
+          when !lifecycle.supportedBy(_agentVersion)) {
+        host.log(
+          'session $sessionId: $agentName ${_agentVersion ?? '(version not '
+                  'reported)'} is older than ${lifecycle.since}, so its '
+          'conversation is reopened with session/load and never closed or '
+          'listed over ACP.',
+        );
+      }
       final url = mcpUrl;
       final bridge = mcpBridge;
       final servers = <McpServerEntry>[
@@ -392,25 +434,42 @@ class AcpSessionRuntime implements ScreenSession {
       _toldRoots = directories;
       final resume = resumeSessionId;
       var resumed = false;
+      var reopenedWith = AcpMethods.sessionLoad;
       SessionModeState? modes;
       List<ConfigOption>? options;
       var forgotten = false;
-      if (resume != null && resume.isNotEmpty && _capabilities.loadSession) {
+      // `session/resume` reopens without replaying what this server already
+      // holds — only for an agent whose release is trusted for it and that
+      // advertises it, and never for a rewind, which a load carries.
+      final byResume = resumeAt == null && _resumesWithoutReplay;
+      if (resume != null &&
+          resume.isNotEmpty &&
+          (byResume || _capabilities.loadSession)) {
         _loading = true;
+        reopenedWith = byResume
+            ? AcpMethods.sessionResume
+            : AcpMethods.sessionLoad;
         try {
           final loaded = await _within(
-            AcpMethods.sessionLoad,
+            reopenedWith,
             _authenticating(
               init,
-              () => client.loadSession(
-                sessionId: resume,
-                cwd: workingDirectory,
-                mcpServers: servers,
-                additionalDirectories: directories,
-                meta: resumeAt == null
-                    ? null
-                    : {AcpExtensions.resumeAt: resumeAt},
-              ),
+              () => byResume
+                  ? client.resumeSession(
+                      sessionId: resume,
+                      cwd: workingDirectory,
+                      mcpServers: servers,
+                      additionalDirectories: directories,
+                    )
+                  : client.loadSession(
+                      sessionId: resume,
+                      cwd: workingDirectory,
+                      mcpServers: servers,
+                      additionalDirectories: directories,
+                      meta: resumeAt == null
+                          ? null
+                          : {AcpExtensions.resumeAt: resumeAt},
+                    ),
             ),
           );
           _cutPending = resumeAt != null;
@@ -430,6 +489,13 @@ class AcpSessionRuntime implements ScreenSession {
         }
       }
       if (!resumed) {
+        if (mustResume) {
+          throw _CannotResume(
+            forgotten
+                ? 'it holds no record of this conversation'
+                : 'it cannot reload a conversation',
+          );
+        }
         if (forgotten) {
           notices.add(
             '$agentName no longer holds this conversation, so this is a '
@@ -464,7 +530,7 @@ class AcpSessionRuntime implements ScreenSession {
       host.promptKindsChanged(promptKinds!);
       _publish(
         AgentActivityStatus.idle,
-        detail: resumed ? AcpMethods.sessionLoad : AcpMethods.sessionNew,
+        detail: resumed ? reopenedWith : AcpMethods.sessionNew,
       );
       return AcpStartOutcome(
         agentSessionId: _agentSessionId!,
@@ -515,6 +581,7 @@ class AcpSessionRuntime implements ScreenSession {
     host.checkpointPrompt(sessionId, text);
     _turnSince = _now();
     _publish(AgentActivityStatus.working, detail: AcpMethods.sessionPrompt);
+    _reshowPageAsk();
     final settled = _turnSettled = Completer<StopReason?>();
     final givenUp = _turnGivenUp = Completer<StopReason>();
     // A response after the turn was given up is dropped.
@@ -540,21 +607,31 @@ class AcpSessionRuntime implements ScreenSession {
   /// the next prompt, while it is idle. A load that fails leaves the old
   /// roots, said in the chat.
   Future<void> _retellRoots(AcpAgentClient client, String agent) async {
-    if (!_capabilities.loadSession || !_capabilities.additionalDirectories) {
+    final byResume = _resumesWithoutReplay;
+    if (!(byResume || _capabilities.loadSession) ||
+        !_capabilities.additionalDirectories) {
       return;
     }
     final roots = _files.attachedRoots;
     if (_sameRoots(roots, _toldRoots)) return;
     _loading = true;
     try {
+      // A resume carries the new roots too, without replaying the session.
       final loaded = await _within(
-        AcpMethods.sessionLoad,
-        client.loadSession(
-          sessionId: agent,
-          cwd: workingDirectory,
-          mcpServers: _servers,
-          additionalDirectories: roots,
-        ),
+        byResume ? AcpMethods.sessionResume : AcpMethods.sessionLoad,
+        byResume
+            ? client.resumeSession(
+                sessionId: agent,
+                cwd: workingDirectory,
+                mcpServers: _servers,
+                additionalDirectories: roots,
+              )
+            : client.loadSession(
+                sessionId: agent,
+                cwd: workingDirectory,
+                mcpServers: _servers,
+                additionalDirectories: roots,
+              ),
       );
       _toldRoots = roots;
       _relisted(loaded);
@@ -658,7 +735,9 @@ class AcpSessionRuntime implements ScreenSession {
     final client = _client;
     final agent = _agentSessionId;
     if (client == null || agent == null || !working) return false;
+    final hadAsk = hasOpenPermission;
     _resolvePending(const PermissionOutcome.cancelled());
+    if (hadAsk) _publish(AgentActivityStatus.working, inFlight: _agentInFlight);
     client.cancel(agent);
     final turn = _turn;
     final givenUp = _turnGivenUp;
@@ -889,9 +968,7 @@ class AcpSessionRuntime implements ScreenSession {
       throw const SessionPromptRefusal(kPromptChangedRefusal, stale: true);
     }
     pending.completer.complete(PermissionOutcome.selected(option.optionId));
-    if (!_drop(pending)) {
-      _publish(AgentActivityStatus.working, evidence: [pending.title]);
-    }
+    _drop(pending);
     return AcpPermissionAnswer(
       answered: option.name,
       effect:
@@ -930,7 +1007,7 @@ class AcpSessionRuntime implements ScreenSession {
         '${answers.length} answers were given',
       );
     }
-    final said = <String, String>{};
+    final said = <String>[];
     for (final (i, answer) in answers.indexed) {
       final q = asked[i];
       final text = answer.text?.trim();
@@ -944,10 +1021,9 @@ class AcpSessionRuntime implements ScreenSession {
             '${q.options.length} options and its own-words row',
           );
         }
-        said[q.question] = joinedChoices([
-          for (final c in chosen) q.options[c].label,
-          text,
-        ]);
+        said.add(
+          joinedChoices([for (final c in chosen) q.options[c].label, text]),
+        );
         continue;
       }
       if (text != null) {
@@ -961,7 +1037,7 @@ class AcpSessionRuntime implements ScreenSession {
             '"${q.question}" was answered with nothing',
           );
         }
-        said[q.question] = text;
+        said.add(text);
         continue;
       }
       final chosen = answer.chosen;
@@ -973,9 +1049,7 @@ class AcpSessionRuntime implements ScreenSession {
           '${q.options.length} options',
         );
       }
-      said[q.question] = joinedChoices([
-        for (final c in chosen) q.options[c].label,
-      ]);
+      said.add(joinedChoices([for (final c in chosen) q.options[c].label]));
     }
     final send = pending.options.where((o) => o.kind.allows).firstOrNull;
     if (send == null) {
@@ -983,19 +1057,22 @@ class AcpSessionRuntime implements ScreenSession {
         '$agentName offered no way to answer "${pending.title}"',
       );
     }
+    // Claude keys answers by question text. Codex can repeat that text.
+    final byText = {for (final (i, q) in asked.indexed) q.question: said[i]};
     pending.completer.complete(
       PermissionOutcome.selected(
         send.optionId,
         meta: {
-          'karmashala': {'answers': said},
+          'karmashala': {
+            'answers': byText,
+            if (byText.length != said.length) 'orderedAnswers': said,
+          },
         },
       ),
     );
-    if (!_drop(pending)) {
-      _publish(AgentActivityStatus.working, evidence: [pending.title]);
-    }
+    _drop(pending);
     return AcpPermissionAnswer(
-      answered: said.values.join('; '),
+      answered: said.join('; '),
       effect: 'Answered "${pending.title}".',
       granted: true,
       toolTitle: pending.title,
@@ -1007,6 +1084,9 @@ class AcpSessionRuntime implements ScreenSession {
   Future<SessionLifecycle> stop() async {
     _stopping = true;
     if (!_lifecycle.hasEnded) cancel();
+    // Only awaited when there is a session to close: a stop with none goes
+    // straight to the teardown, with no turn of the event loop between.
+    if (_closeAgentSession() case final closing?) await closing;
     await _tearDown();
     if (!_lifecycle.hasEnded) {
       _finish(
@@ -1050,7 +1130,7 @@ class AcpSessionRuntime implements ScreenSession {
       _cancelTimer = null;
     }
     _turnSince = _agentWorking ? _now() : null;
-    _resolvePending(const PermissionOutcome.cancelled());
+    _resolvePending(const PermissionOutcome.cancelled(), pages: false);
     if (failure != null && _stopping) {
       // The peer closed under the turn because this server stopped it.
       reason = StopReason.cancelled;
@@ -1086,6 +1166,7 @@ class AcpSessionRuntime implements ScreenSession {
         inFlight: _agentInFlight,
       );
     }
+    _reshowPageAsk();
     if (identical(_turnSettled, settled)) _turnSettled = null;
     if (!settled.isCompleted) settled.complete(reason);
   }
@@ -1103,11 +1184,14 @@ class AcpSessionRuntime implements ScreenSession {
     if (_turn != null) return;
     _turnSince = started ? (was ? _turnSince : _now()) : null;
     if (!started && was) _writer.turnEnded();
+    // A change in background work does not answer or withdraw a request.
+    if (hasOpenPermission) return;
     _publish(
       started ? AgentActivityStatus.working : AgentActivityStatus.idle,
       detail: _agentTurnDetail,
       inFlight: work,
     );
+    _reshowPageAsk();
   }
 
   /// Background work the agent said it is still running, while it works on
@@ -1192,14 +1276,7 @@ class AcpSessionRuntime implements ScreenSession {
           .firstOrNull;
       if (pending != null) {
         pending.completer.complete(const PermissionOutcome.cancelled());
-        if (!_drop(pending)) {
-          _publish(
-            _turn != null || _agentWorking
-                ? AgentActivityStatus.working
-                : AgentActivityStatus.idle,
-            evidence: [pending.title],
-          );
-        }
+        _drop(pending);
       }
       return;
     }
@@ -1212,6 +1289,11 @@ class AcpSessionRuntime implements ScreenSession {
       );
       return;
     }
+    if (update is UnknownUpdate && update.kind == AcpExtensions.mcpApp) {
+      // Only a bridge of ours says it, and only it answers for the app.
+      if (spec.nativeBridge != null) _appOffered(update.raw);
+      return;
+    }
     if (update is ToolCallUpdate) {
       final before = _writer.toolCall(update.toolCallId);
       _writer.update(_withTerminalOutput(update));
@@ -1219,6 +1301,109 @@ class AcpSessionRuntime implements ScreenSession {
       return;
     }
     _writer.update(update);
+  }
+
+  // MCP Apps.
+
+  /// The finished calls whose app may be opened, oldest first. Held here and
+  /// not in the rows, which keep no call's arguments and result whole.
+  final _apps = <String, McpAppCall>{};
+  static const _appsKept = 32;
+
+  void _appOffered(JsonMap json) {
+    final call = McpAppCall.fromUpdate(json);
+    final row = call == null ? null : _writer.toolCall(call.toolCallId);
+    if (call == null || row == null) return;
+    _apps.remove(call.toolCallId);
+    while (_apps.length >= _appsKept) {
+      _apps.remove(_apps.keys.first);
+    }
+    _apps[call.toolCallId] = call;
+    _writer.update(
+      ToolCallUpdate(
+        toolCallId: call.toolCallId,
+        meta: {
+          'karmashala': {
+            ...?asJsonMap(row.meta?['karmashala']),
+            'mcpApp': McpAppRef(
+              callId: call.toolCallId,
+              server: call.server,
+              tool: call.tool,
+            ).toJson(),
+          },
+        },
+      ),
+    );
+  }
+
+  /// The call [toolCallId] when its app can still be opened.
+  McpAppCall? appCall(String toolCallId) =>
+      _lifecycle.hasEnded ? null : _apps[toolCallId];
+
+  /// [uri] as [call]'s MCP server has it.
+  Future<JsonMap> readAppResource(McpAppCall call, String uri) => _forApp(
+    AcpExtensions.readAppResource,
+    {'server': call.server, 'uri': uri},
+  );
+
+  /// Runs [tool] on [call]'s MCP server for its page, once the person has
+  /// allowed it.
+  Future<JsonMap> callAppTool(McpAppCall call, String tool, JsonMap arguments) {
+    if (mcpAppArguments(arguments).length > kMcpAppMaxShown) {
+      throw const McpAppRefusal(
+        'The call\'s arguments are too long for the person to check, so it '
+        'was not run',
+      );
+    }
+    return _forApp(AcpExtensions.callAppTool, {
+      'server': call.server,
+      'tool': tool,
+      'arguments': arguments,
+    });
+  }
+
+  Future<JsonMap> _forApp(String method, JsonMap params) async {
+    final client = _client;
+    if (client == null || _torn) {
+      throw McpAppRefusal('$agentName has ended');
+    }
+    return asJsonMap(await client.peer.call(method, params)) ?? const {};
+  }
+
+  /// Whether the person lets [call]'s page send [text] as their message.
+  Future<bool> askAppMessage(McpAppCall call, String text) async {
+    if (_lifecycle.hasEnded) return false;
+    final outcome = await _requestPermission(
+      ToolCallUpdate.fromJson(
+        mcpAppAsk(
+          id: 'app-message-${++_appMessages}',
+          name: mcpToolName(call.server, 'send a message as you'),
+          message: text,
+        ),
+        isNew: false,
+      ),
+      const [
+        PermissionOption(
+          optionId: 'allow',
+          name: 'Send',
+          kind: PermissionOptionKind.allowOnce,
+        ),
+        PermissionOption(
+          optionId: 'reject',
+          name: 'Don\'t send',
+          kind: PermissionOptionKind.rejectOnce,
+        ),
+      ],
+    );
+    return outcome is PermissionSelected && outcome.optionId == 'allow';
+  }
+
+  var _appMessages = 0;
+
+  /// A page's ask outlives the turn it was raised beside, so it is shown
+  /// again after each status that turn publishes.
+  void _reshowPageAsk() {
+    if (_pending case final open? when open.forPage) _publishAsk(open);
   }
 
   // Terminals.
@@ -1653,8 +1838,10 @@ class AcpSessionRuntime implements ScreenSession {
     final title = _titleOf(call);
     final question = _questionIn(call);
     final rung = _chosenRung;
-    // A question is the person's to answer at any rung.
-    if (question == null) {
+    final forPage = isMcpAppAsk(call.meta);
+    // A question is the person's to answer at any rung, and so is what a
+    // page asks: no rung was chosen for it.
+    if (question == null && !forPage) {
       final switching = _modeSwitchingAllow(options);
       final allowOnce = options
           .where((o) => o.kind == PermissionOptionKind.allowOnce)
@@ -1688,7 +1875,14 @@ class AcpSessionRuntime implements ScreenSession {
         return PermissionOutcome.selected(unasked.optionId);
       }
     }
-    final pending = _PendingPermission(call, options, title, question, _now());
+    final pending = _PendingPermission(
+      call,
+      options,
+      title,
+      question,
+      _now(),
+      forPage: forPage,
+    );
     _pendings.add(pending);
     // One asked while another is open waits its turn behind it.
     if (identical(_pending, pending)) _publishAsk(pending);
@@ -1731,15 +1925,18 @@ class AcpSessionRuntime implements ScreenSession {
     );
   }
 
-  /// Takes [pending] off the line; true when another is still open, and
-  /// then published as the ask should [pending] have been the one shown.
-  bool _drop(_PendingPermission pending) {
+  /// Replace a closed card with the next ask or the current turn status.
+  void _drop(_PendingPermission pending) {
     final shown = identical(_pending, pending);
     _pendings.remove(pending);
+    if (!shown) return;
     final next = _pending;
-    if (next == null) return false;
-    if (shown) _publishAsk(next);
-    return true;
+    if (next != null) return _publishAsk(next);
+    _publish(
+      working ? AgentActivityStatus.working : AgentActivityStatus.idle,
+      evidence: [pending.title],
+      inFlight: _agentInFlight,
+    );
   }
 
   /// What a Karmashala bridge says of why it asks about [call]
@@ -1780,10 +1977,14 @@ class AcpSessionRuntime implements ScreenSession {
     });
   }
 
-  /// Answers every open request with [outcome].
-  void _resolvePending(PermissionOutcome outcome) {
-    final open = [..._pendings];
-    _pendings.clear();
+  /// Answers every open request with [outcome], but for what an MCP App's
+  /// page asked when not [pages].
+  void _resolvePending(PermissionOutcome outcome, {bool pages = true}) {
+    final open = [
+      for (final pending in _pendings)
+        if (pages || !pending.forPage) pending,
+    ];
+    _pendings.removeWhere(open.contains);
     for (final pending in open) {
       if (!pending.completer.isCompleted) pending.completer.complete(outcome);
     }
@@ -1797,9 +1998,7 @@ class AcpSessionRuntime implements ScreenSession {
         .firstOrNull;
     if (pending == null) return;
     pending.completer.complete(const PermissionOutcome.cancelled());
-    if (!_drop(pending)) {
-      _publish(AgentActivityStatus.working, evidence: [pending.title]);
-    }
+    _drop(pending);
   }
 
   PermissionOption? _optionFor(
@@ -2014,6 +2213,31 @@ class AcpSessionRuntime implements ScreenSession {
     if (!_ended.isCompleted) _ended.complete(end);
   }
 
+  /// How long `session/close` may take before the session is ended anyway.
+  static const Duration closePatience = Duration(seconds: 3);
+
+  /// Tells an agent that advertises `session/close`, at a release trusted
+  /// for it, that Karmashala ended the session — so it stops what it runs
+  /// for it (agy: subagents and background tasks). Never blocks the end:
+  /// a refusal or silence is logged and the teardown goes on.
+  Future<void>? _closeAgentSession() {
+    final client = _client;
+    final agent = _agentSessionId;
+    if (client == null ||
+        agent == null ||
+        _torn ||
+        _lifecycle.hasEnded ||
+        !_lifecycleTrusted ||
+        !_capabilities.closeSession) {
+      return null;
+    }
+    return client.closeSession(agent).timeout(closePatience).catchError((
+      Object error,
+    ) {
+      host.log('session $sessionId: session/close to $agentName: $error');
+    });
+  }
+
   /// Closes the peer (and so the agent's stdin), then waits for the exit —
   /// killing after [stopPatience], or at once with [killNow].
   /// Every caller waits on the one teardown, so none reads the exit early.
@@ -2065,13 +2289,17 @@ final class _PendingPermission {
     this.options,
     this.title,
     this.question,
-    this.at,
-  );
+    this.at, {
+    this.forPage = false,
+  });
 
   final ToolCallUpdate call;
   final List<PermissionOption> options;
   final String title;
   final DateTime at;
+
+  /// Whether an MCP App's page asked, rather than the agent's turn.
+  final bool forPage;
 
   /// The questions this request asks, when it is a question.
   final AgentQuestionSet? question;

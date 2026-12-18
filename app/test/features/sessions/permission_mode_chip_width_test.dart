@@ -32,8 +32,8 @@ void main() {
         status: SessionStatus.running,
         createdAt: testTime,
         surface: SessionSurface.pane,
-        // Codex's two axes: the longest label the chip draws.
-        permissionMode: 'approval=on-request;sandbox=workspace-write',
+        // Codex's Approve for me: the longest label the chip draws.
+        permissionMode: 'mode=auto',
       ),
     );
 

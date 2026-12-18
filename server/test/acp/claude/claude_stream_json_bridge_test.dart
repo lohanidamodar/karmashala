@@ -444,6 +444,38 @@ void main() {
   });
 
   group('a turn', () {
+    for (final thinking in [true, false]) {
+      test('a streamed ${thinking ? 'thought' : 'reply'} keeps the other '
+          'block from the final message', () async {
+        final machine = FakeClaudeMachine(
+          turns: [
+            (c, user) async {
+              c.init();
+              c.streamText('msg1', [
+                thinking ? 'Considering.' : 'Hello.',
+              ], thinking: thinking);
+              c.streamText('msg1', [''], thinking: !thinking);
+              c.assistant('msg1', [
+                {'type': 'thinking', 'thinking': 'Considering.'},
+                {'type': 'text', 'text': 'Hello.'},
+              ]);
+              c.result();
+            },
+          ],
+        );
+        final rt = runtime(machine);
+        await rt.start();
+        await rt.send('Say hello');
+        await rt.awaitTurn();
+        final agent = rows().singleWhere(
+          (r) => r.role == SessionMessageRole.agent,
+        );
+        expect(agent.text, 'Hello.');
+        expect(agent.thinking, 'Considering.');
+        await rt.stop();
+      });
+    }
+
     test('streamed text and thinking become one agent row, the full message '
         'is not written twice, and the result ends the turn with its usage '
         'and cost', () async {
@@ -728,6 +760,51 @@ void main() {
       await rt.stop();
     });
 
+    test('subagent tasks cannot overwrite the parent plan', () async {
+      final machine = FakeClaudeMachine(
+        turns: [
+          (c, user) async {
+            c.toolUse('create', 'TaskCreate', {'subject': 'Parent'});
+            c.toolResult(
+              'create',
+              'Created',
+              toolUseResult: {
+                'task': {'id': '1', 'subject': 'Parent'},
+              },
+            );
+            c.toolUse('ag', 'Agent', {'description': 'Look', 'prompt': 'x'});
+            c.toolUse('child', 'TaskCreate', {
+              'subject': 'Child',
+            }, parentToolUseId: 'ag');
+            c.toolResult(
+              'child',
+              'Created',
+              parentToolUseId: 'ag',
+              toolUseResult: {
+                'task': {'id': '1', 'subject': 'Child'},
+              },
+            );
+            c.toolUse('update', 'TaskUpdate', {
+              'taskId': '1',
+              'status': 'completed',
+            }, parentToolUseId: 'ag');
+            c.toolResult('update', 'Updated', parentToolUseId: 'ag');
+            c.toolResult('ag', 'Done');
+            c.result();
+          },
+        ],
+      );
+      final rt = runtime(machine);
+      await rt.start();
+      await rt.send('Delegate');
+      await rt.awaitTurn();
+      expect(updates('plan'), hasLength(1));
+      expect(updates('plan').single['entries'], [
+        {'content': 'Parent', 'priority': 'medium', 'status': 'pending'},
+      ]);
+      await rt.stop();
+    });
+
     test("a subagent's work shows on its Task call: its text, its own tool "
         'calls tied to the parent in _meta, and its end', () async {
       final machine = FakeClaudeMachine(
@@ -743,6 +820,7 @@ void main() {
               'tool_use_id': 'ag',
               'description': 'List files',
               'subagent_type': 'Explore',
+              'is_backgrounded': true,
             });
             c.toolResult('ag', 'Async agent launched successfully.');
             c.toolUse(
@@ -2493,6 +2571,8 @@ void main() {
 
       expect(host.statuses.last.status, AgentActivityStatus.idle);
       expect(host.statuses.last.inFlight, isEmpty);
+      expect(tools().single['status'], 'completed');
+      expect(tools().single['rawOutput'], 'Found it.');
       await rt.stop();
     });
 

@@ -1,3 +1,4 @@
+import 'package:karmashala_ui/panes.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -72,7 +73,10 @@ class _ImportedSessionViewState extends ConsumerState<ImportedSessionView> {
         .getById(widget.sessionId);
 
     if (session == null) {
-      return const Center(child: Text('Imported session not found.'));
+      return const PanePlaceholder(
+        message: 'Imported session not found.',
+        icon: AppIcons.warningCircle,
+      );
     }
 
     final transcript = ref.watch(importedTranscriptProvider(widget.sessionId));
@@ -146,8 +150,10 @@ class _ImportedSessionViewState extends ConsumerState<ImportedSessionView> {
               loading: () => const Center(
                 child: InlineSpinner(size: InlineSpinnerSize.large),
               ),
-              error: (e, _) =>
-                  Center(child: Text('Could not read history: $e')),
+              error: (e, _) => PanePlaceholder(
+                message: 'Could not read history: $e',
+                icon: AppIcons.warningCircle,
+              ),
               data: (messages) => ChatTranscriptView(
                 // Per session, or a switch keeps the last one's scroll offset.
                 key: ValueKey(widget.sessionId),

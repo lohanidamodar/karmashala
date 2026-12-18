@@ -146,7 +146,7 @@ class _SectionTitle extends StatelessWidget {
         if (refresh case final refresh?)
           IconButton(
             tooltip: 'Refresh from GitHub',
-            visualDensity: VisualDensity.compact,
+            visualDensity: UiDensity.of(context).controlDensity,
             iconSize: Chrome.iconSmall,
             icon: const Icon(AppIcons.arrowsClockwise),
             onPressed: refresh,

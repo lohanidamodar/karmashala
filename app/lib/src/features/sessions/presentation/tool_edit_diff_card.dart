@@ -154,7 +154,7 @@ class _FileEditDiffsState extends State<FileEditDiffs> {
                   'Show ${edits.length - kDiffCardShownFiles} more files',
                 ),
                 style: TextButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
+                  visualDensity: UiDensity.of(context).controlDensity,
                   textStyle: theme.textTheme.labelSmall,
                 ),
               ),
@@ -333,7 +333,7 @@ class _EditDiffState extends State<_EditDiff> {
                         : 'Show $hiddenLines more line${hiddenLines == 1 ? '' : 's'}',
                   ),
                   style: TextButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
+                    visualDensity: UiDensity.of(context).controlDensity,
                     padding: const EdgeInsets.symmetric(horizontal: Insets.sm),
                     minimumSize: const Size(0, Chrome.row),
                     textStyle: theme.textTheme.labelSmall,

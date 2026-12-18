@@ -23,6 +23,28 @@ final simctlServiceProvider = Provider<SimctlService?>((ref) {
   );
 });
 
+/// `devicectl` access for physical iPhones and iPads, or `null` off macOS. The
+/// same Xcode as `simctl`, so the same gate.
+final devicectlServiceProvider = Provider<DevicectlService?>((ref) {
+  if (!ref.watch(hostCanRunSimulatorsProvider)) return null;
+  final environment = localHostEnvironment(DateTime.now().toUtc());
+  return DevicectlService(
+    runner: ref
+        .watch(deviceCommandRunnerFactoryProvider)
+        .forEnvironment(environment),
+  );
+});
+
+/// The physical iPhones and iPads this Mac knows of, paired or not. Refresh
+/// with `ref.invalidate`; empty off macOS.
+final physicalIosDevicesProvider = FutureProvider<List<IosPhysicalDevice>>((
+  ref,
+) async {
+  final devicectl = ref.watch(devicectlServiceProvider);
+  if (devicectl == null) return const [];
+  return devicectl.listDevices();
+});
+
 /// Every simulator in the device set. Refresh with `ref.invalidate`. Includes
 /// unavailable ones: hiding a row the user made leaves them hunting for it.
 final iosSimulatorsProvider = FutureProvider<List<IosSimulator>>((ref) async {

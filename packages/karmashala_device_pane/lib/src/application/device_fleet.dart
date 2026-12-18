@@ -14,6 +14,7 @@ final deviceFleetProvider = Provider<DeviceFleetFactory>((ref) {
     return DeviceFleet(
       adb: ref.read(adbServiceProvider),
       simctl: ref.read(simctlServiceProvider),
+      devicectl: ref.read(devicectlServiceProvider),
       backend: ref.read(simulatorBackendProvider),
       bootSimulator: transitions.boot,
       simulatorIsBusy: transitions.isBusy,

@@ -5,7 +5,6 @@ import 'package:karmashala_core/util.dart';
 import 'package:karmashala_ui/primitives.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:karmashala_ui/code.dart' show CodeEditorKeys;
-import 'package:karmashala_ui/icons.dart';
 import 'package:karmashala_ui/tokens.dart';
 
 import '../../../app/shell/keymap.dart';
@@ -135,12 +134,7 @@ class _KeyboardSectionState extends ConsumerState<KeyboardSection> {
                 child: SearchField(
                   key: const ValueKey('keymap-filter'),
                   controller: _filter,
-                  decoration: const InputDecoration(
-                    isDense: true,
-                    prefixIcon: Icon(
-                      AppIcons.magnifyingGlass,
-                      size: Chrome.icon,
-                    ),
+                  decoration: compactSearchDecoration(
                     hintText: 'Filter by what it does, command id or keys',
                   ),
                 ),

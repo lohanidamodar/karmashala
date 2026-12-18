@@ -6,6 +6,7 @@ import '../../agents/application/installation_labels.dart';
 import '../../environments/data/environments_data.dart';
 import 'package:agent_cli/descriptors.dart';
 import 'package:agent_cli/discovery.dart';
+import 'package:agent_cli/process.dart' show EnvironmentKind;
 import 'package:karmashala_data_protocol/karmashala_data_protocol.dart'
     show
         SessionFork,
@@ -13,15 +14,20 @@ import 'package:karmashala_data_protocol/karmashala_data_protocol.dart'
         SessionHandoffPreview,
         SessionStarted,
         SessionAgentChanged,
-        SessionSwitchAgent;
+        SessionSwitchAgent,
+        SessionSwitchForm;
 import 'package:karmashala_session/lineage.dart';
 import 'package:karmashala_session/launch.dart';
+import 'package:karmashala_session/session.dart';
+import 'package:karmashala_terminal_core/geometry.dart' show chatPaneId;
+import '../../../core/capabilities/capabilities.dart';
 import '../../../core/data/data_providers.dart';
 import '../data/sessions_client.dart';
 import 'session_chat_source.dart';
 import 'session_launcher.dart';
 import 'session_providers.dart';
-import 'session_signals.dart';
+import 'session_status_providers.dart';
+import 'session_ui_providers.dart';
 import '../../terminal/application/terminal_sessions_controller.dart';
 
 /// One agent this session could be continued in — including the one already
@@ -64,6 +70,21 @@ class HandoffTarget {
   final bool resumesConversation;
 
   bool get canReceive => refusal == null;
+}
+
+/// Moving a session to its agent's other [form] on the same conversation, as
+/// a menu offers it.
+class SessionFormMove {
+  const SessionFormMove(this.form, {this.blocked});
+
+  final AgentRunForm form;
+
+  /// Why it cannot be picked now, in a few words; null when it can.
+  final String? blocked;
+
+  String get verb => 'Move to ${form.label}';
+
+  String get label => blocked == null ? verb : '$verb — $blocked';
 }
 
 /// What the Continue-with dialog offers, and its verbs. The packet, the new
@@ -200,6 +221,98 @@ class SessionHandoffService {
     }
   }
 
+  /// The move [session] is offered, or null where there is none to speak of:
+  /// an agent with one form, an archived session, the bot, a session in a
+  /// window of its own, or a server that cannot.
+  SessionFormMove? formMoveFor(Session session) {
+    if (!_ref.read(capabilitiesProvider).switchForm) return null;
+    if (session.isArchived ||
+        session.isBot ||
+        session.surface == SessionSurface.external) {
+      return null;
+    }
+    final registry = _ref.read(agentRegistryProvider);
+    final installations = _ref.read(agentInstallationsDataProvider);
+    final source = installations.getById(session.agentInstallationId);
+    if (source == null || !registry.formsOf(source.agentId).hasBoth) {
+      return null;
+    }
+    final form = registry.formOf(source.agentId) == AgentRunForm.chat
+        ? AgentRunForm.terminal
+        : AgentRunForm.chat;
+    final target = registry.inForm(
+      source,
+      installations.getByEnvironment(source.environmentId),
+      form,
+    );
+    return SessionFormMove(
+      form,
+      blocked: _whyNotMoved(session, source, target, form, registry),
+    );
+  }
+
+  String? _whyNotMoved(
+    Session session,
+    AgentInstallation source,
+    AgentInstallation? target,
+    AgentRunForm form,
+    AgentRegistry registry,
+  ) {
+    if (target == null) return 'not installed here';
+    if (form == AgentRunForm.chat &&
+        _ref
+                .read(environmentsDataProvider)
+                .getById(source.environmentId)
+                ?.kind ==
+            EnvironmentKind.ssh) {
+      return 'not over SSH yet';
+    }
+    if (!registry.shareConversations(source, target)) {
+      return 'keeps its own conversations';
+    }
+    if (session.externalSessionId?.isEmpty ?? true) return 'nothing said yet';
+    if (_ref.read(sessionsStartingProvider).contains(session.id)) {
+      return 'resuming…';
+    }
+    // A killed agent's last report can still say it works.
+    final launcher = _ref.read(sessionLauncherProvider);
+    if (launcher.livePaneFor(session.id) == null &&
+        !launcher.heldByHostOnly(session.id)) {
+      return null;
+    }
+    return switch (_ref.read(sessionActivityLookupProvider)(session.id)) {
+      AgentActivityStatus.working => 'agent working…',
+      AgentActivityStatus.awaitingApproval => 'waiting for you',
+      _ => null,
+    };
+  }
+
+  /// Moves [sessionId] to its agent's other [form] on the same conversation,
+  /// then shows it there: the chat tab, or the terminal in front with the
+  /// chat tab it came from gone. A refusal moves no tab.
+  Future<SessionStarted> switchForm({
+    required String sessionId,
+    required AgentRunForm form,
+  }) async {
+    final outgoing = _ref.read(paneSessionsProvider).terminalPanesOf(sessionId);
+    _switching.add(sessionId);
+    try {
+      final started = await _server.switchForm(
+        SessionSwitchForm(sessionId: sessionId, form: form),
+      );
+      _place(
+        sessionId,
+        started,
+        outgoing,
+        terminalInFront: form == AgentRunForm.terminal,
+      );
+      return started;
+    } finally {
+      _switching.remove(sessionId);
+      _switchedHere[sessionId] = DateTime.now();
+    }
+  }
+
   /// Sessions this window is switching, and when it last did: the server's
   /// announcement of a switch made here must not place it a second time.
   final _switching = <String>{};
@@ -232,7 +345,12 @@ class SessionHandoffService {
     _place(sessionId, started, outgoing);
   }
 
-  void _place(String sessionId, SessionStarted started, List<String> outgoing) {
+  void _place(
+    String sessionId,
+    SessionStarted started,
+    List<String> outgoing, {
+    bool terminalInFront = false,
+  }) {
     final terminals = _ref.read(terminalSessionsControllerProvider.notifier);
     // The chat first, so the session keeps a place on screen while the old
     // terminal goes; its Restart would have relaunched the old agent.
@@ -243,7 +361,9 @@ class SessionHandoffService {
     String? paneId;
     if (started.launch case final launch?) {
       paneId = terminals.openAgentTab(launch).paneId;
-      terminals.openChatTab(sessionId);
+      terminalInFront
+          ? terminals.closePane(chatPaneId(sessionId))
+          : terminals.openChatTab(sessionId);
     }
     _ref.read(sessionsDataProvider).updatePaneId(sessionId, paneId);
     _ref.publishSessionChange(
@@ -255,6 +375,10 @@ class SessionHandoffService {
         },
       ),
     );
+    // Last: opening a session puts its group on the face it opens on.
+    if (terminalInFront && paneId != null) {
+      terminals.showTerminalForPane(paneId);
+    }
   }
 
   /// What forking [sessionId] would actually do.
@@ -356,9 +480,11 @@ class SessionHandoffService {
     bool intoNewWorktree = false,
     PermissionSelection? permissionMode,
     HandoffSourceBrief? sourceBrief,
+    bool openTab = true,
   }) async => _ref
       .read(sessionLauncherProvider)
       .showStarted(
+        openTab: openTab,
         await _server.fork(
           SessionFork(
             sessionId: sessionId,

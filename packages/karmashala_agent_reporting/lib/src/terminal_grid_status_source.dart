@@ -69,7 +69,11 @@ class TerminalGridStatusSource {
       if (prompt && !choicesDrawn) continue;
       // A prompt under a composer is read off the rows under it alone.
       final rows = prompt && modalBelow ? belowComposer : tailLines;
-      final hit = _firstMatch(matchers, rows);
+      final hit =
+          _firstMatch(matchers, rows) ??
+          (status == AgentActivityStatus.idle && !choicesDrawn
+              ? menus.inputBoxHint(rows)
+              : null);
       if (hit == null) continue;
       return AgentStatusReport(
         agentId: descriptor.id,
