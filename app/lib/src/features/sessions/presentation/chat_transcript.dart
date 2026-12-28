@@ -234,6 +234,9 @@ class _ChatTranscriptViewState extends State<ChatTranscriptView>
   /// kept at its end by [_onMetrics] whatever moves that end.
   bool _stickToBottom = true;
 
+  /// Where the list was at the last scroll, to tell a step up from one down.
+  double _lastPixels = 0;
+
   /// Whether the list was on screen at the last build — see [_followVisibility].
   bool _visible = true;
 
@@ -369,10 +372,26 @@ class _ChatTranscriptViewState extends State<ChatTranscriptView>
     _stickToBottom = pos.pixels >= pos.maxScrollExtent;
   }
 
+  /// Whether the reader is at the newest message after a scroll. Any step up
+  /// leaves it, however small: a trackpad moves a few pixels at a time, and
+  /// a slack here had each subagent update pull the reader back down before
+  /// they got clear of it (owner, 2026-12-28). Coming back down has a slack.
+  bool _followsAfter(ScrollPosition pos) {
+    if (pos.pixels >= pos.maxScrollExtent) return true;
+    final up = switch (pos.userScrollDirection) {
+      ScrollDirection.forward => true,
+      ScrollDirection.reverse => false,
+      ScrollDirection.idle when pos.pixels == _lastPixels => !_stickToBottom,
+      ScrollDirection.idle => pos.pixels < _lastPixels,
+    };
+    return !up && pos.pixels >= pos.maxScrollExtent - 24;
+  }
+
   void _onScroll() {
     if (!_scroll.hasClients) return;
     final pos = _scroll.position;
-    _stickToBottom = pos.pixels >= pos.maxScrollExtent - 24;
+    _stickToBottom = _followsAfter(pos);
+    _lastPixels = pos.pixels;
     if (_awayFromLatest == _stickToBottom) {
       setState(() {
         _awayFromLatest = !_stickToBottom;
@@ -484,6 +503,7 @@ class _ChatTranscriptViewState extends State<ChatTranscriptView>
     _placed = true;
     _currentAsk.value = index;
     _scroll.position.correctPixels(-Insets.sm);
+    _lastPixels = -Insets.sm;
     setState(() => _awayFromLatest = true);
     // Near the end there may be less than a view below it: settle in range
     // rather than leave the physics to slide it back.
@@ -540,6 +560,7 @@ class _ChatTranscriptViewState extends State<ChatTranscriptView>
     final start = math.max(0, widget.messages.length - _shown);
     _anchorOrdinal = widget.firstOrdinal + start;
     pos.correctPixels(pos.pixels - (Insets.xl + leadHeight));
+    _lastPixels = pos.pixels;
     setState(() {});
   }
 
