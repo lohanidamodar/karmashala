@@ -32,6 +32,7 @@ class GitService {
     this.hostPathOf = sameEnvironmentPath,
     this.networkTimeout = const Duration(minutes: 5),
     this.mutationTimeout = const Duration(minutes: 2),
+    this.readTimeout = const Duration(minutes: 2),
     this.untrackedFileLimit = 2000,
   });
 
@@ -49,8 +50,12 @@ class GitService {
   /// nobody can see, or a stalled fetch, ends here instead of never.
   final Duration networkTimeout;
 
-  /// How long a command that changes the repository may take. Reads get none.
+  /// How long a command that changes the repository may take.
   final Duration mutationTimeout;
+
+  /// How long any other command may take: a ceiling for an environment that
+  /// stopped answering (a WSL out of memory), not a budget for a big repository.
+  final Duration readTimeout;
 
   static const Set<String> _networkVerbs = {
     'push',
@@ -72,11 +77,11 @@ class GitService {
     'init',
   };
 
-  Duration? _timeoutFor(List<String> args) {
+  Duration _timeoutFor(List<String> args) {
     final verb = args.firstOrNull;
     if (_networkVerbs.contains(verb)) return networkTimeout;
     if (_mutatingVerbs.contains(verb)) return mutationTimeout;
-    return null;
+    return readTimeout;
   }
 
   Future<CommandResult> _git(EnvironmentPath repo, List<String> args) async {

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:agent_cli/process.dart';
 import 'package:karmashala_automations/check_runner.dart'
@@ -11,6 +12,7 @@ import 'package:karmashala_projects/store.dart';
 
 import '../mcp/tools/checkout_delivery.dart';
 import '../mcp/tools/checkout_reach.dart';
+import 'shared_reads.dart';
 
 /// **One checkout's git, at the server**: a client's reads and writes of it,
 /// run where its files live — reads through the runner that owns them (a WSL
@@ -102,10 +104,15 @@ class CheckoutGit {
   static const int readConcurrency = 4;
 
   final _slots = _Slots(readConcurrency);
+  final _shared = SharedReads();
 
   /// A read of [request]'s checkout, taking its turn among [readConcurrency].
-  Future<Object?> read(CheckoutRequest<Object?> request) =>
-      _slots.run(() => _read(request));
+  /// The same read asked again while it runs is shared ([SharedReads]), so
+  /// repeats never pile up behind a checkout that stopped answering.
+  Future<Object?> read(CheckoutRequest<Object?> request) => _shared.run(
+    jsonEncode([request.kind, request.argumentsToJson()]),
+    () => _slots.run(() => _read(request)),
+  );
 
   Future<Object?> _read(CheckoutRequest<Object?> request) async {
     final at = request.checkout;

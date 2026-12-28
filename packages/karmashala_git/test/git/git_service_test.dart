@@ -199,9 +199,10 @@ prunable gitdir file points to non-existent location
       expect(captured.arguments, ['-C', r'C:\app', 'commit', '-m', 'msg']);
     });
 
-    test('a push is bounded, a read is not', () async {
+    test('every command is bounded: a push, a read, a write', () async {
       // A credential prompt nobody can see, or a stalled remote, used to hold
-      // the caller forever: no request carried a timeout.
+      // the caller forever: no request carried a timeout. A read of a
+      // WSL that had stopped answering did the same.
       final requests = <CommandRequest>[];
       final runner = FakeCommandRunner(
         responder: (req) {
@@ -213,13 +214,14 @@ prunable gitdir file points to non-existent location
         runner,
         networkTimeout: const Duration(seconds: 7),
         mutationTimeout: const Duration(seconds: 3),
+        readTimeout: const Duration(seconds: 2),
       );
       await service.push(repo(r'C:\app'));
       await service.currentBranch(repo(r'C:\app'));
       await service.commit(repo(r'C:\app'), 'm');
 
       expect(requests[0].timeout, const Duration(seconds: 7));
-      expect(requests[1].timeout, isNull);
+      expect(requests[1].timeout, const Duration(seconds: 2));
       expect(requests[2].timeout, const Duration(seconds: 3));
     });
 

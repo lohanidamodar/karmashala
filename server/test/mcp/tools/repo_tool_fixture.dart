@@ -17,13 +17,13 @@ import 'package:path/path.dart' as p;
 /// real `git` repositories made in it: what the workspace, project and
 /// worktree tool families run against in their tests.
 class RepoToolFixture {
-  RepoToolFixture._(this.root, this.database, this.data, this.context)
-    : reach = CheckoutReach(database, runners: const _NoGitHub()) {
+  RepoToolFixture._(this.root, this.database, this.data, this.context, this.ran)
+    : reach = CheckoutReach(database, runners: _NoGitHub(ran)) {
     // The "home" a `~/karmashala` default lands in: the temp folder, never
     // the machine's own.
     folders = ProjectFolders(context, reach, localHome: home, now: () => now);
     worktrees = WorktreeService(
-      runnerFactory: const _NoGitHub(),
+      runnerFactory: _NoGitHub(ran),
       environmentOf: reach.environmentOf,
     );
   }
@@ -53,10 +53,13 @@ class RepoToolFixture {
       dataDirectory: p.join(root.path, 'data'),
       clock: () => now,
     );
-    return RepoToolFixture._(root, database, data, context);
+    return RepoToolFixture._(root, database, data, context, []);
   }
 
   final Directory root;
+
+  /// Every command run to completion, in order.
+  final List<CommandRequest> ran;
   final AppDatabase database;
   final DataService data;
   final ServerToolContext context;
@@ -191,33 +194,38 @@ class RepoToolFixture {
 /// one — but the "box" is this machine, so its checkouts are real folders
 /// under the temp directory and real git answers about them.
 class _NoGitHub extends CommandRunnerFactory {
-  const _NoGitHub();
+  const _NoGitHub(this._ran);
+
+  final List<CommandRequest> _ran;
 
   @override
   bool get canReachRemote => true;
 
   @override
   CommandRunner unsupported(ExecutionEnvironment environment) =>
-      _NoGitHubRunner(const LocalCommandRunner());
+      _NoGitHubRunner(const LocalCommandRunner(), _ran);
 
   @override
   CommandRunner forEnvironment(ExecutionEnvironment environment) =>
-      _NoGitHubRunner(super.forEnvironment(environment));
+      _NoGitHubRunner(super.forEnvironment(environment), _ran);
 }
 
 class _NoGitHubRunner implements CommandRunner {
-  _NoGitHubRunner(this._inner);
+  _NoGitHubRunner(this._inner, this._ran);
 
   final CommandRunner _inner;
+  final List<CommandRequest> _ran;
 
   @override
   String get environmentId => _inner.environmentId;
 
   @override
-  Future<CommandResult> run(CommandRequest request) async =>
-      request.executable == 'gh'
-      ? const CommandResult(exitCode: 1, stdout: '', stderr: 'gh: not here')
-      : await _inner.run(request);
+  Future<CommandResult> run(CommandRequest request) async {
+    _ran.add(request);
+    return request.executable == 'gh'
+        ? const CommandResult(exitCode: 1, stdout: '', stderr: 'gh: not here')
+        : await _inner.run(request);
+  }
 
   @override
   Future<ProcessHandle> start(CommandRequest request) {

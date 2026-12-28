@@ -95,6 +95,20 @@ void main() {
       expect(stats.containsKey('new.txt'), isFalse, reason: 'untracked');
     });
 
+    test('the same status asked many times at once is read twice at most, '
+        'and every asker is answered', () async {
+      File(p.join(app, 'new.txt')).writeAsStringSync('new\n');
+      f.ran.clear();
+      final answers = await Future.wait([
+        for (var i = 0; i < 12; i++) ask(GitStatusOf(at(app))),
+      ]);
+      expect(answers.map((a) => a.changes.single.path).toSet(), {'new.txt'});
+      expect(
+        f.ran.where((c) => c.arguments.contains('--branch')),
+        hasLength(2),
+      );
+    });
+
     test('a staged change reads in a diff against HEAD, not a bare one — '
         'what a row counts is what its tab can show', () async {
       File(p.join(app, 'README.md')).writeAsStringSync('staged\n');
