@@ -17,6 +17,17 @@ installs claim the same version name.
 
 ---
 
+## 1.34.38 — 2026-12-28 (build 105)
+
+- **Chat stays where you scrolled.** New messages no longer move the text you are reading, and **Jump to latest** counts what came in below. Any step up, however small, now stops Chat following the newest message; before, slow trackpad or wheel steps near the bottom were pulled back down each time a working subagent's row changed height. Scrolling back to the end, or sending a message, follows again.
+- **Ask another session with `@ask:`.** Pick a session with `@ask:` in the message box and this session's agent may message that one, without Operate Karmashala. The answer comes back to the asker as a message. Session details lists each permission, with a way to take it back.
+- **A session manages its own sub-sessions.** It can end and delete the sessions it started, and remove worktrees only they used, without Operate Karmashala. A setting you turned off still refuses, and so do a live session and a worktree with unsaved, unmerged or unpushed work.
+- **A hung WSL no longer collects `git status` processes.** Git reads had no time limit, so when WSL stopped answering each one waited forever and every turn added more. They now stop after two minutes, and repeats of the same read share one.
+- **Quitting on Windows no longer risks a blue screen.** 1.34.35 crashed Windows (afunix.sys) as the app quit. The app now ends without closing its local sockets behind the exit's back.
+- **A save that finishes after its server session closes is reported as saved,** not as an error.
+
+Checked by automated tests; the scroll fix was not tried with live subagents, nor the git fix against a WSL that was really hung. The quit fix was measured with TCP sockets only.
+
 ## 1.34.37 — 2026-12-17 (build 104)
 
 - **A simulator's live view opens in a tab of its own, with Stop.** An Android device's live view opened as a tab, while an iOS Simulator's took over the Devices pane with no way to stop it. The simulator row's live view now opens a tab named for the simulator, beside the Android previews, with the same Live view / Stop / Restart toolbar. Switching to another tab leaves it running, since WebDriverAgent takes about 20 seconds to come back; closing the tab stops it. One simulator streams at a time: starting a second one's tab takes the picture, and the first says its live view is off.
