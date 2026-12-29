@@ -28,7 +28,7 @@ typedef InlineImagePlace = EnvironmentPath? Function(String path);
 /// Lets the rows below draw the pictures their text names, and the ones their
 /// tools returned, read through the server wherever the session runs. With
 /// none above, rows draw no named pictures.
-class TranscriptInlineImages extends StatelessWidget {
+class TranscriptInlineImages extends StatefulWidget {
   const TranscriptInlineImages({
     required this.place,
     required this.child,
@@ -43,10 +43,21 @@ class TranscriptInlineImages extends StatelessWidget {
   final Widget child;
 
   @override
+  State<TranscriptInlineImages> createState() => _TranscriptInlineImagesState();
+}
+
+class _TranscriptInlineImagesState extends State<TranscriptInlineImages> {
+  /// What each picture's last read came to, without its bytes. A lazy list
+  /// lets go of a row scrolled away, and one built again as a tall "reading"
+  /// frame changed height under the reader every time.
+  final _known = <String, TranscriptImageRead>{};
+
+  @override
   Widget build(BuildContext context) => _InlineImageScope(
-    place: place,
-    onOpen: onOpen,
-    child: MarkdownImageScope(builder: _markdownImage, child: child),
+    place: widget.place,
+    onOpen: widget.onOpen,
+    known: _known,
+    child: MarkdownImageScope(builder: _markdownImage, child: widget.child),
   );
 }
 
@@ -57,11 +68,13 @@ class _InlineImageScope extends InheritedWidget {
   const _InlineImageScope({
     required this.place,
     required this.onOpen,
+    required this.known,
     required super.child,
   });
 
   final InlineImagePlace place;
   final ValueChanged<String>? onOpen;
+  final Map<String, TranscriptImageRead> known;
 
   static _InlineImageScope? of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<_InlineImageScope>();
@@ -292,13 +305,19 @@ class _TranscriptImageStripState extends ConsumerState<TranscriptImageStrip> {
     VoidCallback? onOpen,
   }) {
     final key = '$where|${_sameFile(copyPath)}';
+    final known = _InlineImageScope.of(context)?.known;
     return (
       key,
       TranscriptImageView(
         path: path,
         copyPath: copyPath,
         environmentId: environmentId,
-        read: () => _reads.putIfAbsent(key, start),
+        read: () => _reads.putIfAbsent(key, () async {
+          final read = await start();
+          known?[key] = read.shape;
+          return read;
+        }),
+        known: known == null ? null : () => known[key],
         onOpen: onOpen,
       ),
     );

@@ -38,6 +38,7 @@ import '../../automations/presentation/automation_sent_label.dart';
 import 'package:karmashala_ui/transcript.dart';
 import '../domain/message_reply.dart';
 import 'chat_cards/plan_update_card.dart';
+import 'chat_transcript/steady_sliver_list.dart';
 import 'queued_messages_strip.dart' show splitAttachedImages;
 import 'reply_quote.dart';
 import 'tool_activity_row.dart';
@@ -387,8 +388,18 @@ class _ChatTranscriptViewState extends State<ChatTranscriptView>
     return !up && pos.pixels >= pos.maxScrollExtent - 24;
   }
 
+  /// Whether the reader last scrolled, rather than pressed something.
+  bool _scrolledLast = false;
+
+  bool _holdsPastFirst() => _scrolledLast;
+
+  /// Layout moved the offset to keep the text in place: no step of the
+  /// reader's, so the next one is measured from there.
+  void _onCorrected(double by) => _lastPixels += by;
+
   void _onScroll() {
     if (!_scroll.hasClients) return;
+    _scrolledLast = true;
     final pos = _scroll.position;
     _stickToBottom = _followsAfter(pos);
     _lastPixels = pos.pixels;
@@ -845,7 +856,9 @@ class _ChatTranscriptViewState extends State<ChatTranscriptView>
           ),
         SliverPadding(
           padding: pad,
-          sliver: SliverList(
+          sliver: SteadySliverList(
+            holdsPastFirst: _holdsPastFirst,
+            onCorrected: _onCorrected,
             delegate: SliverChildBuilderDelegate(
               (context, i) => item(split - 1 - i),
               childCount: split,
@@ -859,7 +872,9 @@ class _ChatTranscriptViewState extends State<ChatTranscriptView>
         SliverPadding(
           key: _centerKey,
           padding: pad,
-          sliver: SliverList(
+          sliver: SteadySliverList(
+            holdsPastFirst: _holdsPastFirst,
+            onCorrected: _onCorrected,
             delegate: SliverChildBuilderDelegate(
               (context, i) => item(split + i),
               childCount: rows.length - split,
@@ -877,11 +892,14 @@ class _ChatTranscriptViewState extends State<ChatTranscriptView>
           ),
         const SliverToBoxAdapter(child: SizedBox(height: Insets.xl)),
       ];
-      return CustomScrollView(
-        key: const ValueKey('chat-transcript-list'),
-        controller: _scroll,
-        center: _anchorOrdinal == null ? null : _centerKey,
-        slivers: slivers,
+      return Listener(
+        onPointerDown: (_) => _scrolledLast = false,
+        child: CustomScrollView(
+          key: const ValueKey('chat-transcript-list'),
+          controller: _scroll,
+          center: _anchorOrdinal == null ? null : _centerKey,
+          slivers: slivers,
+        ),
       );
     }
 

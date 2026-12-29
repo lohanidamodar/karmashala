@@ -22,6 +22,18 @@ class TranscriptImageRead {
       size = null,
       dimensions = null;
 
+  TranscriptImageRead._shape(TranscriptImageRead read)
+    : bytes = null,
+      size = read.size,
+      dimensions = read.dimensions,
+      note = read.note,
+      gone = read.gone;
+
+  /// This read with its bytes let go: what a picture's row needs to take its
+  /// size before the bytes are read again.
+  TranscriptImageRead get shape =>
+      bytes == null ? this : TranscriptImageRead._shape(this);
+
   final Uint8List? bytes;
   final int? size;
 

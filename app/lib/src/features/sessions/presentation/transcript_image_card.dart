@@ -21,6 +21,7 @@ class TranscriptImageView {
     required this.path,
     required this.copyPath,
     required this.read,
+    this.known,
     this.environmentId,
     this.onOpen,
   });
@@ -37,6 +38,10 @@ class TranscriptImageView {
   /// Starts the read once and answers the same future after; a transcript
   /// rebuilds on every poll and must not read or decode again.
   final Future<TranscriptImageRead> Function() read;
+
+  /// What an earlier read of this picture came to, its bytes left out: a row
+  /// built again takes its size from the first frame.
+  final TranscriptImageRead? Function()? known;
 
   /// Reveals the path as a click on it does; null hides Open.
   final VoidCallback? onOpen;
@@ -145,10 +150,9 @@ class TranscriptImageCard extends ConsumerWidget {
       FutureBuilder<TranscriptImageRead>(
         future: image.read(),
         builder: (context, snapshot) {
-          final read = snapshot.data;
-          if (read == null) return _card(context, ref, null);
-          if (read.bytes == null) {
-            return TranscriptImageNote(name: image.name, note: read.note!);
+          final read = snapshot.data ?? image.known?.call();
+          if (read?.note case final note?) {
+            return TranscriptImageNote(name: image.name, note: note);
           }
           return _card(context, ref, read);
         },
@@ -272,12 +276,12 @@ class TranscriptImageThumb extends StatelessWidget {
   Widget build(BuildContext context) => FutureBuilder<TranscriptImageRead>(
     future: image.read(),
     builder: (context, snapshot) {
-      final read = snapshot.data;
+      final read = snapshot.data ?? image.known?.call();
       final scheme = Theme.of(context).colorScheme;
-      if (read != null && read.bytes == null) {
+      if (read?.note case final note?) {
         return TranscriptImageNote(
           name: image.name,
-          note: read.note!,
+          note: note,
           square: true,
         );
       }
