@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:agent_cli/process.dart' show ExecutionEnvironment;
 import 'package:agent_cli/descriptors.dart';
 import 'package:agent_cli/discovery.dart';
 import 'package:agent_cli/usage.dart';
@@ -38,6 +39,7 @@ class ServerUsage {
     required AgentUsageService service,
     this.registry = AgentRegistry.builtIn,
     Clock clock = const SystemClock(),
+    this.mayReach,
   }) : _data = data,
        _service = service,
        _clock = clock {
@@ -48,6 +50,9 @@ class ServerUsage {
   final AgentUsageService _service;
   final AgentRegistry registry;
   final Clock _clock;
+
+  /// Whether an account's environment may be read unasked; null reads any.
+  final Future<bool> Function(ExecutionEnvironment? environment)? mayReach;
 
   /// The service every usage read on this server goes through — the phone's
   /// `usage.get` too, so the throttle is one per account.
@@ -236,6 +241,16 @@ class ServerUsage {
     bool asked = false,
   }) async {
     final now = _clock.nowUtc();
+    if (!asked && !await _reachable(installation)) {
+      // As it stands, and looked at again later.
+      _put(
+        installation,
+        usage: _service.remembered(installation),
+        failure: _stateOf(installation).failure,
+        nextAt: now.add(kUsageRetryAfterFailure),
+      );
+      return;
+    }
     try {
       final usage = await _service.fetch(
         installation,
@@ -280,6 +295,14 @@ class ServerUsage {
       );
     }
   }
+
+  Future<bool> _reachable(AgentInstallation installation) async =>
+      await mayReach?.call(
+        _data.environments
+            .where((e) => e.id == installation.environmentId)
+            .firstOrNull,
+      ) ??
+      true;
 
   void _put(
     AgentInstallation installation, {

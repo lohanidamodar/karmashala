@@ -60,6 +60,7 @@ class DeliveryWatch {
     this.lookingAt,
     this.runs,
     this.working,
+    this.mayReach,
     this.interval = kDeliveryPollInterval,
     this.touchFloor = kDeliveryTouchFloor,
     this.idleRefresh = kDeliveryIdleRefresh,
@@ -89,6 +90,9 @@ class DeliveryWatch {
   /// Whether the agent of a session is working a turn now: its checkout is
   /// read every sweep, as one being looked at is.
   final bool Function(String sessionId)? working;
+
+  /// Whether a checkout may be read now; null reads any.
+  final Future<bool> Function(EnvironmentPath checkout)? mayReach;
 
   final Duration interval;
   final Duration touchFloor;
@@ -229,6 +233,7 @@ class DeliveryWatch {
   }
 
   Future<void> _read(EnvironmentPath checkout, List<Session> sessions) async {
+    if (!(await mayReach?.call(checkout) ?? true)) return;
     _lastRead[_key(checkout)] = _now();
     final first = sessions.first;
     final repository = first.worktree == null

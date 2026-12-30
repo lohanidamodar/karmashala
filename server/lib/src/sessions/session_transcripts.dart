@@ -47,6 +47,7 @@ class SessionTranscripts {
     this.messages,
     this.spans,
     this.openingBehindPointer,
+    this.mayPoll,
     bool Function(String sessionId)? servesFromMessages,
     this.interval = const Duration(seconds: 1),
     this.tick = const Duration(milliseconds: 250),
@@ -69,6 +70,10 @@ class SessionTranscripts {
   /// The opening message a session's agent was pointed at a file for, while
   /// it is held: shown as its first turn in place of the pointer.
   final String? Function(String sessionId)? openingBehindPointer;
+
+  /// Whether a session's record, at `path` once located, may be looked at by
+  /// the poll. Null looks at any. Opening a chat does not ask.
+  final Future<bool> Function(String sessionId, String? path)? mayPoll;
 
   /// Whether a session's transcript is the server's own rows rather than its
   /// agent's file. The runtime wires it to "this session's agent is ACP".
@@ -291,6 +296,7 @@ class SessionTranscripts {
   Future<void> _poll(_Held held) async {
     held.polling = true;
     try {
+      if (!(await mayPoll?.call(held.sessionId, held.file) ?? true)) return;
       await _refresh(held);
     } finally {
       held.polling = false;

@@ -42,6 +42,8 @@ class ServerAgentWork implements AgentWork {
     AgentUsageService Function(CliStoreLocator stores)? usageService,
     ClaudeAuthService? claudeAuth,
     this.acpAuth,
+    Future<bool> Function(ExecutionEnvironment? environment)? mayReach,
+    this.mayRead,
     this.onItsOwn = true,
   }) : _data = data {
     final generator = ids ?? RandomIdGenerator();
@@ -67,6 +69,7 @@ class ServerAgentWork implements AgentWork {
           ),
       registry: registry,
       clock: clock,
+      mayReach: mayReach,
     );
     accounts = ServerAccounts(
       data: data,
@@ -89,6 +92,7 @@ class ServerAgentWork implements AgentWork {
       acpVersion: acpVersion,
       pathProbe: pathProbe,
       hostEnvironment: hostEnvironment,
+      mayReach: mayReach,
     );
     imports = ServerImports(
       data: data,
@@ -117,6 +121,9 @@ class ServerAgentWork implements AgentWork {
   /// start by itself; off, it works only when a client asks (tests).
   final bool onItsOwn;
 
+  /// Whether a file may be read unasked; null reads any.
+  final Future<bool> Function(String path)? mayRead;
+
   late final ServerUsage usage;
   late final ServerAccounts accounts;
   late final ServerDetection detection;
@@ -144,7 +151,7 @@ class ServerAgentWork implements AgentWork {
     usage.start();
     await detection.startup(log: log);
     // Rows an older import took for conversations; cheap, one line a row.
-    await imports.pruneNonConversations(log: log);
+    await imports.pruneNonConversations(log: log, mayRead: mayRead);
   }
 
   void stop() {

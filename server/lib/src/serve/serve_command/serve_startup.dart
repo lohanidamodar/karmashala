@@ -8,17 +8,20 @@ part of '../serve_command.dart';
 /// read afresh each time (a distribution added later is drained too).
 Future<List<HookSpoolSource>> Function() _wslSpoolSources(
   AppDatabase database,
+  WslRunning wsl,
 ) {
   final environments = ExecutionEnvironmentDao(database);
+  // One for the server's life: it keeps each distribution's home, which is a
+  // `wsl.exe` to ask.
+  final locator = RunningStoreLocator(
+    wsl: wsl,
+    runnerFor: (id) => const CommandRunnerFactory().forEnvironment(
+      environments.getById(id) ?? localHostEnvironment(DateTime.now().toUtc()),
+    ),
+  );
   return () async {
     final all = environments.getAll();
     if (!all.any((e) => e.kind == EnvironmentKind.wsl)) return const [];
-    final locator = CliStoreLocator(
-      runnerFor: (id) => const CommandRunnerFactory().forEnvironment(
-        environments.getById(id) ??
-            localHostEnvironment(DateTime.now().toUtc()),
-      ),
-    );
     return wslHookSpoolSources(
       stores: await locator.locate(all),
       environments: all,

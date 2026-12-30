@@ -11,6 +11,7 @@ class ArtifactWatcher {
     this._library, {
     required this._sources,
     Duration Function(String environmentId)? intervalOf,
+    this.mayLook,
     DateTime Function()? now,
   }) : _intervalOf = intervalOf ?? ((_) => const Duration(seconds: 2)),
        _now = now ?? DateTime.now;
@@ -18,6 +19,10 @@ class ArtifactWatcher {
   final ArtifactLibrary _library;
   final ArtifactSources _sources;
   final Duration Function(String environmentId) _intervalOf;
+
+  /// Whether a host may be looked at now; one that may not is as last seen.
+  /// Null looks at every one.
+  final Future<bool> Function(String environmentId)? mayLook;
   final DateTime Function() _now;
 
   final _stamps = <String, String>{};
@@ -51,6 +56,7 @@ class ArtifactWatcher {
           continue;
         }
         _lookedAt[artifact.id] = now;
+        if (!(await mayLook?.call(source.environmentId) ?? true)) continue;
         String stamp;
         try {
           stamp = (await _sources.stat(source)).stamp;

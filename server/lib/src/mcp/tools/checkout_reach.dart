@@ -6,6 +6,8 @@ import 'package:karmashala_git/git.dart';
 import 'package:karmashala_git/github.dart';
 import 'package:karmashala_store/database.dart';
 
+import '../../wsl/wsl_running.dart';
+
 /// **Which checkouts the server can touch itself**, and git, `gh` and the
 /// folder reads for them. The server runs processes on its own machine: its
 /// own environment, a WSL distribution when that machine is Windows, and an
@@ -18,6 +20,7 @@ class CheckoutReach {
     this.runners = const CommandRunnerFactory(),
     this.files = const HostGitFiles(),
     GithubClient? github,
+    this.wsl,
   }) : _environments = ExecutionEnvironmentDao(database),
        github =
            github ??
@@ -27,6 +30,19 @@ class CheckoutReach {
        _windows = windows ?? Platform.isWindows;
 
   final ExecutionEnvironmentDao _environments;
+
+  /// Which distributions run; null reaches into any.
+  final WslRunning? wsl;
+
+  /// Whether a read of [path] nobody asked for may be made: one that would
+  /// start a stopped distribution may not.
+  Future<bool> mayReach(EnvironmentPath path) async {
+    final recorded = environment(path.environmentId);
+    if (recorded == null || wsl == null) return true;
+    final target = gitProbeTargetFor(path, recorded, windowsHost: () => host);
+    return wsl!.mayReach(target.environment);
+  }
+
   final bool _windows;
 
   /// Where git and the clone commands run.
@@ -110,9 +126,10 @@ class CheckoutReach {
   }
 
   /// Whether [path] is under git, from `stat`s alone.
-  Future<GitPresence> presenceOf(EnvironmentPath path) {
+  /// Rows ask it to be drawn, so a stopped distribution is not started for it.
+  Future<GitPresence> presenceOf(EnvironmentPath path) async {
     final recorded = environment(path.environmentId);
-    if (recorded == null) return Future.value(GitPresence.unknown);
+    if (recorded == null || !await mayReach(path)) return GitPresence.unknown;
     return GitPresenceReader(
       files: files,
       hostPathOf: hostPathMapperFor(recorded),

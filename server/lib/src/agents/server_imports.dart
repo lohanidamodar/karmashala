@@ -186,11 +186,16 @@ class ServerImports {
   /// adapter says how its records are told apart ([AgentImportAudit]); only a
   /// record whose own file says so is removed — nothing is taken on a guess.
   /// Answers how many went.
-  Future<int> pruneNonConversations({void Function(String line)? log}) async {
+  Future<int> pruneNonConversations({
+    void Function(String line)? log,
+    Future<bool> Function(String path)? mayRead,
+  }) async {
     final removedBy = <String, int>{};
     for (final row in _data.importedSessions) {
       final audit = _registry.adapterFor(row.cli)?.importAudit;
-      if (audit == null || !await audit.isNotConversation(row.filePath)) {
+      if (audit == null ||
+          !(await mayRead?.call(row.filePath) ?? true) ||
+          !await audit.isNotConversation(row.filePath)) {
         continue;
       }
       _data.applyAsServer(ImportedDelete(row.id));

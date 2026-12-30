@@ -10,6 +10,7 @@ import '../data/data_service.dart';
 import '../data/files_work.dart';
 import 'file_watches.dart';
 import 'recycle_bin.dart';
+import '../wsl/wsl_running.dart';
 
 /// **A machine's files, for every client** (slice 3c): the file pane, the
 /// editor's reads and saves, the "Browse…" dialogs, the Files tab's copies
@@ -28,6 +29,7 @@ class ServerFiles implements FilesWork {
     this.remoteSpace,
     this.defaultDirectoryOf,
     this.uploadsDirectory,
+    this.wsl,
     bool? windowsHost,
     FileWatches? watches,
     RepoFileIndex? index,
@@ -37,7 +39,12 @@ class ServerFiles implements FilesWork {
     this.watches =
         watches ??
         FileWatches(
-          stat: (path) async => (await _stat(path)).stamp,
+          stat: (path) async {
+            if (!await mayLook(path.environmentId)) {
+              throw FileUnreachableException('${path.path}: WSL is stopped');
+            }
+            return (await _stat(path)).stamp;
+          },
           // Looked over at least as often as the shortest cadence wants.
           tick: localInterval < const Duration(milliseconds: 500)
               ? localInterval
@@ -60,6 +67,16 @@ class ServerFiles implements FilesWork {
   /// Where an upload that names no folder lands on this machine (slice 5e):
   /// `<data dir>/uploads`. Null refuses such an upload.
   final String? uploadsDirectory;
+
+  /// Which distributions run; null looks into any.
+  final WslRunning? wsl;
+
+  /// Whether a poll may look into [environmentId]: it never starts WSL.
+  Future<bool> mayLook(String environmentId) async =>
+      await wsl?.mayReach(
+        data.environments.where((e) => e.id == environmentId).firstOrNull,
+      ) ??
+      true;
 
   /// Whether WSL's share is there to read a distribution through.
   final bool _windowsHost;
@@ -283,7 +300,10 @@ class ServerFiles implements FilesWork {
     }
   }
 
-  Future<String> _beginUpload(FilesUploadBegin request, FileWatchLink link) async {
+  Future<String> _beginUpload(
+    FilesUploadBegin request,
+    FileWatchLink link,
+  ) async {
     _name(request.fileName);
     if (request.size < 0 || request.size > kMaxUploadBytes) {
       throw DataRefused.invalid(

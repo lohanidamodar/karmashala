@@ -293,6 +293,7 @@ import 'package:agent_cli/stream.dart'
     show kToolImageFolderName, useToolImageDirectory;
 import 'session_store.dart';
 import 'surviving_sink.dart';
+import '../wsl/wsl_running.dart';
 
 part 'serve_command/serve_startup.dart';
 
@@ -577,8 +578,12 @@ Future<int> _serve(
   // A machine's files for every client (slice 3c): the file pane, the
   // editor's reads and saves, Quick Open's index and the watches, over the
   // same SSH pool.
+  // Asked before anything here reads WSL on its own: none of it starts a
+  // distribution somebody stopped.
+  final wsl = WslRunning();
   final files = ServerFiles(
     data: data,
+    wsl: wsl,
     remoteSpace: ssh.fileSpaceFor,
     defaultDirectoryOf: ssh.defaultDirectoryOf,
     uploadsDirectory: p.join(dataDirectory, 'uploads'),
@@ -591,6 +596,7 @@ Future<int> _serve(
     spaceFor: files.spaceFor,
     tell: data.announce,
     isRemote: (id) => files.spaceFor(id) is SftpFileSpace,
+    mayLook: files.mayLook,
   )..start();
   data.artifactsWork = artifacts;
   // The variables every terminal this server starts is given (slice 5a):
@@ -739,6 +745,8 @@ Future<int> _serve(
   final agentWork = ServerAgentWork(
     data: data,
     acpAuth: acpAuth,
+    mayReach: wsl.mayReach,
+    mayRead: wsl.mayRead,
     runners: ssh.runners,
     acpVersion: acpVersions.read,
     hostEnvironment: hostEnvironment,
@@ -772,12 +780,13 @@ Future<int> _serve(
   // — the agents this server runs from its own reading, the rest from hooks
   // and transcripts — what needs a person, and the inbox; decided here and
   // told to every client, a desktop open or not. Phones hear it too.
-  final transcripts = TranscriptStores.over(database);
+  final transcripts = TranscriptStores.over(database, wsl: wsl);
   final attention = DaemonAttention(
     database: database,
     data: data,
     agentStatus: status,
-    transcripts: transcripts.all,
+    transcripts: transcripts.allRunning,
+    mayRead: wsl.mayRead,
     onNewItems: companion.attentionFiled,
     onApprovalRequested: companion.approvalRequested,
     onStatusMoved: companion.sessionsMoved,
@@ -810,6 +819,7 @@ Future<int> _serve(
     database,
     runners: ssh.runners,
     github: github.client,
+    wsl: wsl,
   );
   // Which code a checkout holds — read where its files are — so a check or
   // a verification is tied to the code it ran on.
@@ -1152,6 +1162,7 @@ Future<int> _serve(
     data: data,
     heldHere: status.runsHere,
     ownsConversation: status.ownsConversation,
+    mayReach: wsl.mayReach,
     log: (message) => errSink.writeln('karmashala_host: $message'),
   );
   data.checkpointWork = checkpoints.handle;
@@ -1234,6 +1245,7 @@ Future<int> _serve(
     // screens; no client reports them.
     panes: terminals,
     openFiles: sessionOpenFilesOnThisMachine(),
+    wsl: wsl,
     log: (message) => errSink.writeln('karmashala_host: $message'),
   );
   terminals.onPanesChanged = sessionSync.panesChanged;
@@ -1274,6 +1286,7 @@ Future<int> _serve(
   final delivery = DeliveryWatch(
     database: database,
     git: git.handle,
+    mayReach: reach.mayReach,
     tell: data.announce,
     news: attention.attention.deliveryRead,
     lookingAt: () => attention.attention.lookingAt,
@@ -1318,7 +1331,8 @@ Future<int> _serve(
           hostEnvironment[kAgentWorkVariable] != 'off' &&
           hostEnvironment[kHookSpoolsVariable] != 'off'
       ? (HookSpools(
-          sources: _wslSpoolSources(database),
+          sources: _wslSpoolSources(database, wsl),
+          wsl: wsl,
           onHook: (hook) {
             checkpoints.spooled(hook);
             status.hook(hook);
@@ -2015,6 +2029,18 @@ Future<int> _serve(
     servesFromMessages: speaksAcp,
     // A pointer opening reads as the message it stood for.
     openingBehindPointer: handoffs.openingBehindPointer,
+    mayPoll: (sessionId, path) {
+      if (path != null) return wsl.mayRead(path);
+      final row = sessionRows.getById(sessionId);
+      final installation = row == null
+          ? null
+          : checkoutRows.installation(row.agentInstallationId);
+      return wsl.mayReach(
+        installation == null
+            ? null
+            : checkoutRows.environment(installation.environmentId),
+      );
+    },
     // A session that switched agent is read span by span.
     spans: AgentSpanReaders(
       spansOf: (sessionId) {

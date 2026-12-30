@@ -39,6 +39,7 @@ class ServerArtifacts implements ArtifactsWork {
     required FileSpace? Function(String environmentId) spaceFor,
     required void Function(List<DataChange> changes) tell,
     bool Function(String environmentId)? isRemote,
+    Future<bool> Function(String environmentId)? mayLook,
   }) {
     final sources = ServerArtifactSources(spaceFor);
     final library = ArtifactLibrary(
@@ -56,6 +57,7 @@ class ServerArtifacts implements ArtifactsWork {
       watcher: ArtifactWatcher(
         library,
         sources: sources,
+        mayLook: mayLook,
         intervalOf: (id) => isRemote?.call(id) ?? false
             ? const Duration(seconds: 5)
             : const Duration(seconds: 1),

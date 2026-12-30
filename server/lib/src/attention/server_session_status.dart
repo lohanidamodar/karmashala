@@ -57,6 +57,7 @@ class ServerSessionStatus {
     this.log,
     this.toolAsks,
     this.backgroundRunsOf,
+    this.mayRead,
     this.stateFileSource = const AgentStateFileStatusSource(),
     this.probeBudget = kStatusProbeBudget,
     this.probeConcurrency = kStatusProbeConcurrency,
@@ -120,6 +121,9 @@ class ServerSessionStatus {
   backgroundRunsOf;
 
   final AgentStateFileStatusSource stateFileSource;
+
+  /// Whether a transcript may be read now; null reads any.
+  final Future<bool> Function(String path)? mayRead;
   final int probeBudget;
   final int probeConcurrency;
   final Duration interval;
@@ -184,8 +188,7 @@ class ServerSessionStatus {
 
   /// When a workspace row's agent last produced evidence — see
   /// [_Tracked.evidenceAt] — or null while nothing has said anything.
-  DateTime? evidenceAtForOpenId(String openId) =>
-      _byOpenId[openId]?.evidenceAt;
+  DateTime? evidenceAtForOpenId(String openId) => _byOpenId[openId]?.evidenceAt;
 
   /// The transcript read for [openId], when one was located.
   String? transcriptPathForOpenId(String openId) =>
@@ -787,6 +790,7 @@ class ServerSessionStatus {
     final path = tracked.statePath;
     if (path == null) return;
     tracked.lastProbedAt = now;
+    if (!(await mayRead?.call(path) ?? true)) return;
     probes++;
     final known = tracked.snapshot;
     final snapshot = await stateFileSource.probe(path, known: known);

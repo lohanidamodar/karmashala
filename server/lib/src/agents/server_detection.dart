@@ -29,42 +29,58 @@ class ServerDetection {
     AcpVersionReader? acpVersion,
     PathProbe pathProbe = const LocalPathProbe(),
     Map<String, String> hostEnvironment = const {},
+    Future<bool> Function(ExecutionEnvironment? environment)? mayReach,
   }) : _data = data,
-       sweep = AgentSweep(
-         environments: () => data.environments,
-         installations: () => data.installations,
-         reconcile:
-             ({
-               required environmentId,
-               required readAt,
-               required found,
-               required probed,
-               required readings,
-             }) async => data.reconcileProbe(
-               environmentId: environmentId,
-               readAt: readAt,
-               found: found,
-               probed: probed,
-               readings: readings,
-             ),
-         recordVersion: (id, version, readAt) async =>
-             data.recordInstallationVersion(id, version, readAt),
-         runnerFor: runnerFor,
-         probeLog: AgentProbeLog(
-           read: () => data.serverValue(AgentProbeLog.key),
-           write: (json) => data.setServerValue(AgentProbeLog.key, json),
-         ),
-         ids: ids,
-         clock: clock,
-         registry: registry,
-         registryNow: registryNow,
-         readAcpVersion: acpVersion,
-         pathProbe: pathProbe,
-         hostEnvironment: hostEnvironment,
-       );
+       _mayReach = mayReach {
+    _sweepOf = ([within]) => AgentSweep(
+      environments: () => [
+        for (final e in data.environments)
+          if (within?.contains(e.id) ?? true) e,
+      ],
+      installations: () => [
+        for (final row in data.installations)
+          if (within?.contains(row.environmentId) ?? true) row,
+      ],
+      reconcile:
+          ({
+            required environmentId,
+            required readAt,
+            required found,
+            required probed,
+            required readings,
+          }) async => data.reconcileProbe(
+            environmentId: environmentId,
+            readAt: readAt,
+            found: found,
+            probed: probed,
+            readings: readings,
+          ),
+      recordVersion: (id, version, readAt) async =>
+          data.recordInstallationVersion(id, version, readAt),
+      runnerFor: runnerFor,
+      probeLog: AgentProbeLog(
+        read: () => data.serverValue(AgentProbeLog.key),
+        write: (json) => data.setServerValue(AgentProbeLog.key, json),
+      ),
+      ids: ids,
+      clock: clock,
+      registry: registry,
+      registryNow: registryNow,
+      readAcpVersion: acpVersion,
+      pathProbe: pathProbe,
+      hostEnvironment: hostEnvironment,
+    );
+    sweep = _sweepOf();
+  }
 
   final DataService _data;
-  final AgentSweep sweep;
+  late final AgentSweep sweep;
+
+  /// A sweep over the environments named alone, or over every one.
+  late final AgentSweep Function([Set<String>? within]) _sweepOf;
+
+  /// Whether an environment may be looked into unasked; null looks into any.
+  final Future<bool> Function(ExecutionEnvironment? environment)? _mayReach;
 
   Future<AgentPathRepairReport>? _repairing;
   Future<AgentDiscoveryReport>? _detecting;
@@ -103,7 +119,9 @@ class ServerDetection {
 
   /// What the server checks on its own at start, in order: a rotted path is
   /// repaired before anything reads a version through it. Each step's
-  /// failure is logged and leaves the rows as they were.
+  /// failure is logged and leaves the rows as they were. A distribution that
+  /// is stopped is left out, not started: the next start finds it running, or
+  /// a person asks.
   Future<void> startup({void Function(String line)? log}) async {
     Future<void> step(String what, Future<Object?> Function() run) async {
       try {
@@ -114,14 +132,23 @@ class ServerDetection {
       }
     }
 
-    await step('paths', () async => (await repair()).summary);
+    final reachable = <String>{
+      for (final environment in _data.environments)
+        if (await _mayReach?.call(environment) ?? true) environment.id,
+    };
+    final all = reachable.length == _data.environments.length;
+    final sweep = all ? this.sweep : _sweepOf(reachable);
+    await step(
+      'paths',
+      () async => (await (all ? repair() : sweep.repairBrokenPaths())).summary,
+    );
     await step(
       'never searched',
-      () async => '${(await discoverUnprobed()).length} found',
+      () async => '${(await sweep.discoverUnprobed()).length} found',
     );
     await step(
       'versions',
-      () async => '${(await refreshVersions()).length} changed',
+      () async => '${(await sweep.refreshStaleVersions()).length} changed',
     );
   }
 }

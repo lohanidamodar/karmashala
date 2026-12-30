@@ -11,6 +11,7 @@ import 'package:karmashala_data_protocol/karmashala_data_protocol.dart';
 import 'package:karmashala_environments/store.dart'
     show ExecutionEnvironmentDao;
 import 'package:karmashala_store/database.dart';
+import '../wsl/wsl_running.dart';
 
 /// The conversation index, kept by the server: it reads the transcripts of
 /// the conversations its session rows and imported history name, through the
@@ -116,7 +117,10 @@ class ConversationsHandler {
       await _draining;
     }
     if (!indexer.hasWork) return 0;
-    final run = indexer.drain(stores.locate);
+    final run = indexer.drain(
+      stores.locateRunning,
+      mayRead: stores.wsl?.mayRead,
+    );
     _draining = run;
     try {
       return await run;
@@ -229,12 +233,13 @@ class TranscriptStores {
     required this.environments,
     this.registry = AgentRegistry.builtIn,
     this.fresh = const Duration(seconds: 30),
+    this.wsl,
     DateTime Function()? clock,
   }) : _now = clock ?? DateTime.now;
 
   /// The server's own stores: this machine and the environments recorded in
   /// [database], each reached the way the companion reaches them.
-  factory TranscriptStores.over(AppDatabase database) {
+  factory TranscriptStores.over(AppDatabase database, {WslRunning? wsl}) {
     final environments = ExecutionEnvironmentDao(database);
     return TranscriptStores(
       locator: CliStoreLocator(
@@ -244,6 +249,7 @@ class TranscriptStores {
         ),
       ),
       environments: environments.getAll,
+      wsl: wsl,
     );
   }
 
@@ -251,6 +257,9 @@ class TranscriptStores {
   final List<ExecutionEnvironment> Function() environments;
   final AgentRegistry registry;
   final Duration fresh;
+
+  /// Which distributions run; null looks into any.
+  final WslRunning? wsl;
   final DateTime Function() _now;
 
   Map<String, String>? _last;
@@ -270,6 +279,29 @@ class TranscriptStores {
     }
     return _walking ??= _walk().whenComplete(() => _walking = null);
   }
+
+  Map<String, String> _lastRunning = const {};
+  DateTime? _lastRunningAt;
+
+  /// [all] for a look nobody asked for: without the stores of a distribution
+  /// that is stopped, which the walk would start.
+  Future<Map<String, String>> allRunning() async {
+    final recorded = environments();
+    final reachable = [
+      for (final environment in recorded)
+        if (await wsl?.mayReach(environment) ?? true) environment,
+    ];
+    if (reachable.length == recorded.length) return all();
+    final at = _lastRunningAt;
+    if (at != null && _now().difference(at) < fresh) return _lastRunning;
+    final found = await _found(reachable);
+    _lastRunningAt = _now();
+    return _lastRunning = found;
+  }
+
+  /// [locate], over [allRunning].
+  Future<String?> locateRunning(String cli, String conversationId) async =>
+      (await allRunning())['$cli/$conversationId'];
 
   /// Agent [agentId]'s store home in environment [environmentId], else in
   /// any environment that has one — a session whose environment row went
@@ -333,10 +365,17 @@ class TranscriptStores {
   // the `session_meta` id the client reads. Unlike it, a record with no cwd
   // yet is kept, so a first turn is found sooner.
   Future<Map<String, String>> _walk() async {
+    final found = await _found(environments());
+    _last = found;
+    _lastAt = _now();
+    return found;
+  }
+
+  Future<Map<String, String>> _found(List<ExecutionEnvironment> within) async {
     walks++;
     final found = <String, String>{};
     try {
-      for (final store in await locator.locate(environments())) {
+      for (final store in await locator.locate(within)) {
         for (final adapter in registry.adapters) {
           final layout = adapter.store;
           final home = store.homeFor(adapter.id);
@@ -354,8 +393,6 @@ class TranscriptStores {
     } on Object {
       // No store located is the same answer as stores with nothing in them.
     }
-    _last = found;
-    _lastAt = _now();
     return found;
   }
 }

@@ -105,7 +105,11 @@ class ConversationIndexer {
   /// Indexes everything queued. A want with no path takes the one the index
   /// or the imported history already holds, and only then asks [locate] — the
   /// agent's store, by the conversation's id. Returns how many changed.
-  Future<int> drain(TranscriptLocate locate) async {
+  /// A path [mayRead] refuses is left for the next trigger.
+  Future<int> drain(
+    TranscriptLocate locate, {
+    Future<bool> Function(String path)? mayRead,
+  }) async {
     if (_wanted.isEmpty) return 0;
     final queued = Map.of(_wanted);
     _wanted.clear();
@@ -130,6 +134,7 @@ class ConversationIndexer {
         }
       }
       if (path == null) continue;
+      if (!(await mayRead?.call(path) ?? true)) continue;
       if (await indexConversation(
         conversationId: entry.key,
         cli: cli,

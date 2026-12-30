@@ -51,6 +51,7 @@ class DaemonCheckpoints {
     String Function()? newId,
     this.hold = kCheckpointHookHold,
     bool Function(EnvironmentPath directory)? present,
+    Future<bool> Function(ExecutionEnvironment? environment)? mayReach,
     void Function(String message)? log,
   }) : _heldHere = heldHere,
        _ownsConversation = ownsConversation,
@@ -84,6 +85,7 @@ class DaemonCheckpoints {
         present: present,
       ),
       hints: hints,
+      mayReach: mayReach,
       tell: data.announce,
       fileDecision: (decision) async =>
           _decisions.handle(DecisionAppend(decision)),

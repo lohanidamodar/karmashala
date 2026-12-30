@@ -158,7 +158,18 @@ class ServerGit implements GitWork {
         session.workingDirectory ??
         _repositories.getById(session.repositoryId)?.path;
     if (directory == null) return;
-    checkouts.touched(directory, CheckoutTouchCause.turnEnded);
+    // Every client reads a touched checkout again, and a session that ended
+    // because WSL was shut down must not start it.
+    void tell() => checkouts.touched(directory, CheckoutTouchCause.turnEnded);
+    if (reach.environment(directory.environmentId)?.kind !=
+        EnvironmentKind.wsl) {
+      return tell();
+    }
+    unawaited(
+      reach.mayReach(directory).then((may) {
+        if (may) tell();
+      }),
+    );
   }
 
   @override

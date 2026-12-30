@@ -18,6 +18,7 @@ import '../domain/session_registry.dart';
 import '../domain/uuid.dart';
 import 'package:karmashala_host_protocol/protocol.dart' show AgentHookEvent;
 import 'pane_source.dart';
+import '../wsl/wsl_running.dart';
 import 'directory_attribution.dart';
 import 'launched_attribution.dart';
 import 'session_adoption.dart';
@@ -59,11 +60,13 @@ class DaemonSessionSync {
     this.interval = kSessionSyncInterval,
     this.openFiles,
     this.openFilesEvery = kOpenFilesInterval,
+    this.wsl,
     void Function(String message)? log,
   }) : rows = SessionSyncRows(database, data, log: log),
        _clock = clock,
        _log = log {
-    final locate = locateStores ?? _machineStores(database);
+    final locate =
+        locateStores ?? _machineStores(database, wsl ?? WslRunning());
     _scanner = scan == null
         ? StoreSessionScanner(locate: locate, log: log)
         : null;
@@ -102,6 +105,9 @@ class DaemonSessionSync {
   /// Null looks nowhere.
   final SessionOpenFiles? openFiles;
 
+  /// Which distributions run: only those are looked into.
+  final WslRunning? wsl;
+
   /// How often one environment is looked inside while a row there waits.
   final Duration openFilesEvery;
   final Map<String, DateTime> _openFilesAt = {};
@@ -125,9 +131,11 @@ class DaemonSessionSync {
   /// reached the way the conversation index reaches them.
   static Future<List<CliStore>> Function() _machineStores(
     AppDatabase database,
+    WslRunning wsl,
   ) {
     final environments = ExecutionEnvironmentDao(database);
-    final locator = CliStoreLocator(
+    final locator = RunningStoreLocator(
+      wsl: wsl,
       runnerFor: (id) => const CommandRunnerFactory().forEnvironment(
         environments.getById(id) ??
             localHostEnvironment(DateTime.now().toUtc()),
@@ -249,6 +257,7 @@ class DaemonSessionSync {
         in launched.waitingByEnvironment().entries) {
       final environment = environments[environmentId];
       if (environment == null) continue;
+      if (!(await wsl?.mayReach(environment) ?? true)) continue;
       final last = _openFilesAt[environmentId];
       if (last != null && now.difference(last) < openFilesEvery) continue;
       _openFilesAt[environmentId] = now;

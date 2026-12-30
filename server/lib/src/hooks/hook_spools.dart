@@ -9,6 +9,8 @@ import 'package:karmashala_agent_reporting/hooks.dart';
 
 import 'package:karmashala_host_protocol/protocol.dart' show AgentHookEvent;
 
+import '../wsl/wsl_running.dart';
+
 /// Set to `off` and a server drains no WSL hook spool — a test's server, whose
 /// temporary HOME is not where the owner's distributions write theirs.
 const String kHookSpoolsVariable = 'KARMASHALA_HOOK_SPOOLS';
@@ -74,8 +76,8 @@ List<HookSpoolSource> wslHookSpoolSources({
 
 /// Drains the WSL agents' hook spools into the server's own hook intake
 /// (slice 5a; the app's `AgentHookSpoolDrainer`, moved). A poll, because
-/// `Directory.watch` never fires over `\\wsl.localhost` — and a stopped
-/// distribution is never polled, so none is woken. Each payload is read from
+/// `Directory.watch` never fires over `\\wsl.localhost` — and only of a
+/// distribution known to run ([WslRunning]), so none is woken. Each payload is read from
 /// **inside** its distribution over `wsl.exe`, crossing on a pipe; a hook is
 /// never held (its tool has already run).
 class HookSpools {
@@ -84,13 +86,14 @@ class HookSpools {
     required this.onHook,
     Future<CommandResult> Function(CommandRequest request)? run,
     Future<bool> Function(String directory)? hasPayloads,
+    WslRunning? wsl,
     this.interval = const Duration(milliseconds: 400),
     this.sourcesRefresh = const Duration(minutes: 1),
-    this.runningRefresh = const Duration(seconds: 15),
     this.maxPerTick = 64,
     DateTime Function()? clock,
   }) : _run = run ?? sharedProcessSpawner.run,
        _hasPayloads = hasPayloads ?? _listedPayloads,
+       _wsl = wsl ?? WslRunning(run: run),
        _now = clock ?? DateTime.now;
 
   /// Where the spools are now: re-read every [sourcesRefresh], so a
@@ -102,10 +105,10 @@ class HookSpools {
 
   final Future<CommandResult> Function(CommandRequest request) _run;
   final Future<bool> Function(String directory) _hasPayloads;
+  final WslRunning _wsl;
   final DateTime Function() _now;
   final Duration interval;
   final Duration sourcesRefresh;
-  final Duration runningRefresh;
 
   /// How many payloads one tick takes from one spool, so a backlog left by an
   /// unclean exit is spread over ticks.
@@ -116,8 +119,6 @@ class HookSpools {
   Timer? _timer;
   List<HookSpoolSource> _sources = const [];
   DateTime? _sourcesAt;
-  Set<String>? _running;
-  DateTime? _runningAt;
   var _draining = false;
   var _closed = false;
 
@@ -142,15 +143,11 @@ class HookSpools {
     _draining = true;
     try {
       await _refreshSources();
-      if (_sources.isEmpty) return;
-      final running = await _runningSet();
       for (final source in _sources) {
         // Checked between spools: a pass awaiting a distribution must not
         // take payloads after the server was told to stop.
         if (_closed) return;
-        if (running != null && !running.contains(source.distribution)) {
-          continue;
-        }
+        if (await _wsl.isRunning(source.distribution) != true) continue;
         for (final event in await _drain(source)) {
           if (_closed) return;
           final hook = _asHook(event);
@@ -167,7 +164,16 @@ class HookSpools {
     if (at != null && _now().difference(at) < sourcesRefresh) return;
     _sourcesAt = _now();
     try {
-      _sources = List.unmodifiable(await sources());
+      final found = await sources();
+      // A stopped distribution is not asked where its stores are, so its
+      // spools are kept as they were for when it runs again.
+      _sources = List.unmodifiable([
+        ...found,
+        for (final kept in _sources)
+          if (!found.contains(kept) &&
+              await _wsl.isRunning(kept.distribution) != true)
+            kept,
+      ]);
     } on Object {
       // Kept as they were: a store that did not answer this minute still
       // holds the spools it held.
@@ -196,30 +202,6 @@ class HookSpools {
     } on Object {
       return const [];
     }
-  }
-
-  /// The running distributions, asked of Windows without starting any, at
-  /// most every [runningRefresh]; null polls them all (an empty or failed
-  /// answer fails open: a missed status costs more than one wake-up).
-  Future<Set<String>?> _runningSet() async {
-    final at = _runningAt;
-    if (at != null && _now().difference(at) < runningRefresh) return _running;
-    _runningAt = _now();
-    try {
-      final result = await _run(
-        const CommandRequest(
-          executable: 'wsl.exe',
-          arguments: ['-l', '--running', '-q'],
-        ),
-      );
-      final names = result.exitCode == 0
-          ? parseWslDistributions(result.stdout).toSet()
-          : const <String>{};
-      _running = names.isEmpty ? null : names;
-    } on Object {
-      _running = null;
-    }
-    return _running;
   }
 
   /// A payload as the loopback endpoint would have taken it; one that is not

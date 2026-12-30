@@ -62,12 +62,14 @@ void main() {
     late Set<String> running;
     late String drained;
     late bool payloads;
+    late int listed;
 
     setUp(() {
       ran = [];
       taken = [];
       running = {'Ubuntu'};
       payloads = true;
+      listed = 0;
       drained = '';
     });
 
@@ -83,7 +85,10 @@ void main() {
         ),
       ],
       onHook: taken.add,
-      hasPayloads: (_) async => payloads,
+      hasPayloads: (_) async {
+        listed++;
+        return payloads;
+      },
       run: (request) async {
         ran.add(request);
         if (request.arguments.contains('--running')) {
@@ -127,6 +132,14 @@ void main() {
       await spools().drainOnce();
       expect(ran.map((r) => r.arguments.first), ['-l']);
       expect(taken, isEmpty);
+    });
+
+    test('with every distribution stopped none is looked at: listing its '
+        'share would start it again', () async {
+      running = {};
+      await spools().drainOnce();
+      expect(ran.map((r) => r.arguments.first), ['-l']);
+      expect(listed, 0);
     });
 
     test(

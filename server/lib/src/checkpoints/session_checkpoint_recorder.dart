@@ -32,6 +32,7 @@ class ServerCheckpointRecorder {
     required this.hints,
     required void Function(List<DataChange> changes) tell,
     required Future<void> Function(DecisionRecord decision) fileDecision,
+    this.mayReach,
     DateTime Function()? clock,
     void Function(String message)? log,
   }) : _tell = tell,
@@ -42,6 +43,9 @@ class ServerCheckpointRecorder {
   final AppDatabase database;
   final CheckpointService service;
   final ServerCheckpointTargets targets;
+
+  /// Whether an environment may be read when a turn ends; null reads any.
+  final Future<bool> Function(ExecutionEnvironment? environment)? mayReach;
   final CheckpointTurnHints hints;
   final void Function(List<DataChange> changes) _tell;
   final Future<void> Function(DecisionRecord decision) _fileDecision;
@@ -233,6 +237,12 @@ class ServerCheckpointRecorder {
     final turn = starting
         ? _beginTurn(sessionId)
         : _current.remove(sessionId) ?? _beginTurn(sessionId);
+    if (!starting && !await _reachable(sessionId)) {
+      hints.clearPaths(sessionId);
+      _startedIn.remove(sessionId);
+      _skip(sessionId, 'its WSL distribution is stopped');
+      return;
+    }
     final found = await targets.of(
       sessionId,
       touched: hints.pathsOf(sessionId),
@@ -262,6 +272,17 @@ class ServerCheckpointRecorder {
         await _prune(sessionId, repo, keep);
       }
     }
+  }
+
+  /// Whether [sessionId]'s checkout can be read without starting WSL: a turn
+  /// also ends because its distribution was shut down.
+  Future<bool> _reachable(String sessionId) async {
+    final ask = mayReach;
+    final session = targets.sessions.getById(sessionId);
+    if (ask == null || session == null) return true;
+    final path = targets.primaryOf(session) ?? session.workingDirectory;
+    return path == null ||
+        await ask(targets.environments.getById(path.environmentId));
   }
 
   /// Checkpoints each of [repos]: every snapshot first, then [snapshotted] —

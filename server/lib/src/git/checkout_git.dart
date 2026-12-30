@@ -24,8 +24,7 @@ class CheckoutGit {
     required this.reach,
     required RepositoryDao repositories,
     required void Function(List<DataChange> changes) tell,
-    required void Function(EnvironmentPath path, String? canonicalId)
-    identify,
+    required void Function(EnvironmentPath path, String? canonicalId) identify,
   }) : _repositories = repositories,
        _tell = tell,
        _identifyRows = identify,
@@ -34,8 +33,7 @@ class CheckoutGit {
   final CheckoutReach reach;
   final RepositoryDao _repositories;
   final void Function(List<DataChange> changes) _tell;
-  final void Function(EnvironmentPath path, String? canonicalId)
-  _identifyRows;
+  final void Function(EnvironmentPath path, String? canonicalId) _identifyRows;
 
   /// The local half of a checkout's delivery, and its pull request.
   final CheckoutDeliveryReader delivery;
@@ -155,6 +153,10 @@ class CheckoutGit {
       ).freshnessOf(identity),
       GitDelivery(:final repository) => () async {
         final path = pathOf(at);
+        // Drawn on rows and polled: never a reason to start WSL.
+        if (!await reach.mayReach(path)) {
+          throw const DataRefused.unavailable('WSL is stopped.');
+        }
         final reading = repository == null
             ? await delivery.local(path)
             : await delivery.worktree(repository, path);
@@ -247,8 +249,8 @@ class CheckoutGit {
   Future<String?> headOf(EnvironmentPath path) async {
     final environment = reach.environment(path.environmentId);
     final here = switch (environment?.kind) {
-      EnvironmentKind.localPosix || EnvironmentKind.windowsNative =>
-        reach.reaches(environment!),
+      EnvironmentKind.localPosix ||
+      EnvironmentKind.windowsNative => reach.reaches(environment!),
       _ => false,
     };
     if (!here || path.path.startsWith(r'\\') || path.path.startsWith('//')) {
@@ -307,10 +309,9 @@ DataRefused gitRefusalOf(Object error) => switch (error) {
   CommandException(:final message) => DataRefused.unavailable(message),
   GitException(:final message) => DataRefused(DataRefusalCode.failed, message),
   GitHubException(:final message) ||
-  RepositoryDiscoveryException(:final message) => DataRefused(
-    DataRefusalCode.failed,
-    message,
-  ),
+  RepositoryDiscoveryException(
+    :final message,
+  ) => DataRefused(DataRefusalCode.failed, message),
   _ => DataRefused(DataRefusalCode.failed, '$error'),
 };
 
