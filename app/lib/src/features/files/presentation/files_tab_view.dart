@@ -18,6 +18,7 @@ import '../../../core/data/data_client.dart' show DataLinkState;
 import '../../../core/data/data_providers.dart';
 import '../../editor/application/editor_tab_actions.dart';
 import '../../environments/application/browse_sources.dart';
+import '../../environments/application/wsl_distributions.dart';
 import '../../explorer/application/project_head.dart'
     show windowRefocusCountProvider;
 import '../../settings/application/settings_controller.dart';
@@ -76,6 +77,17 @@ class _FilesTabViewState extends ConsumerState<FilesTabView> {
     });
   }
 
+  /// Lists [side]'s folder again though nobody asked, unless that would start
+  /// a stopped WSL distribution.
+  void _unasked(_Side side, void Function(FileBrowserController) list) {
+    final browser = side.controller;
+    final machine = browser?.source?.id;
+    if (browser == null || machine == null) return;
+    whenItMay(ref.read(mayReadUnaskedProvider)(machine), () {
+      if (mounted && identical(side.controller, browser)) list(browser);
+    });
+  }
+
   @override
   void dispose() {
     unawaited(_touched?.cancel());
@@ -103,15 +115,20 @@ class _FilesTabViewState extends ConsumerState<FilesTabView> {
     // Refreshed, never watched: on coming back to the front, and once when
     // the link to the server returns.
     ref.listen(windowRefocusCountProvider, (_, _) {
-      _left.controller?.relistUnlessFresh(kListingRefocusFloor);
-      _right.controller?.relistUnlessFresh(kListingRefocusFloor);
+      for (final side in [_left, _right]) {
+        _unasked(
+          side,
+          (browser) => browser.relistUnlessFresh(kListingRefocusFloor),
+        );
+      }
     });
     ref.listen(dataConnectionProvider, (previous, next) {
       final was = previous?.value?.state;
       if (next.value?.state != DataLinkState.connected) return;
       if (was == null || was == DataLinkState.connected) return;
-      unawaited(_left.controller?.relist());
-      unawaited(_right.controller?.relist());
+      for (final side in [_left, _right]) {
+        _unasked(side, (browser) => unawaited(browser.relist()));
+      }
     });
 
     return Column(

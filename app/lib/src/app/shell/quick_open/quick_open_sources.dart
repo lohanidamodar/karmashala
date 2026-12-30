@@ -81,7 +81,9 @@ import '../../../core/logging/diagnostics_providers.dart'
 import '../../../features/server/application/server_commands.dart';
 import '../../../features/server/application/server_files.dart';
 import '../../../features/server/application/server_overview.dart';
+import '../../../features/server/application/wsl_control.dart';
 import '../../../features/server/presentation/server_command_actions.dart';
+import '../../../features/server/presentation/wsl_stop_action.dart';
 import '../../../features/workflows/application/workflows_state.dart';
 import '../../../features/settings/presentation/settings_catalog.dart'
     show settingsEntries;

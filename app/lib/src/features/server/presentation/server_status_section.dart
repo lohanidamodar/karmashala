@@ -17,7 +17,9 @@ import '../../ssh/application/host_install_controller.dart';
 import '../../terminal/application/local_host_providers.dart';
 import '../application/server_files.dart';
 import '../application/server_overview.dart';
+import '../application/wsl_control.dart';
 import 'server_command_actions.dart';
+import 'wsl_stop_action.dart';
 
 /// Settings → Server → Status and controls. A phone sees a read-only summary
 /// of the server it is connected to; Restart and Stop are a desktop's.
@@ -134,6 +136,8 @@ class ServerStatusSection extends ConsumerWidget {
       if (desktop && overview.socketPath != null)
         _Details(socketPath: overview.socketPath!),
       if (desktop) _ControlsRow(overview: overview),
+      if (desktop)
+        for (final wsl in ref.watch(stoppableWslProvider)) _WslRow(wsl: wsl),
     ];
   }
 
@@ -197,8 +201,10 @@ class _ControlsRow extends ConsumerWidget {
               ? 'Nothing is running to restart or stop. Start is in the line '
                     'below.'
               : 'Restart replaces the server with this app\'s build.'),
-      control: Row(
-        mainAxisSize: MainAxisSize.min,
+      // Wraps: Restart names what it ends, which large text makes long.
+      control: Wrap(
+        spacing: Insets.xs,
+        runSpacing: Insets.xs,
         children: [
           OutlinedButton(
             onPressed: refusal == null && overview.canRestart
@@ -208,11 +214,52 @@ class _ControlsRow extends ConsumerWidget {
               sessionHostRestartLabel(ref.watch(localHostStatusProvider)),
             ),
           ),
-          const SizedBox(width: Insets.xs),
           OutlinedButton(
             onPressed: refusal == null && overview.canStop
                 ? () => confirmServerStop(context, overview)
                 : null,
+            child: const Text('Stop'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One WSL distribution: whether it runs, and Stop. No Start: a session or
+/// terminal in it starts it.
+class _WslRow extends ConsumerWidget {
+  const _WslRow({required this.wsl});
+
+  final StoppableWsl wsl;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final distribution = wsl.distribution;
+    final reading = ref.watch(wslRunsProvider(distribution));
+    final runs = reading.value;
+    return SettingsRow(
+      label: 'WSL ($distribution)',
+      help: runs == false
+          ? 'A session or terminal in it starts it again.'
+          : 'Stop ends its sessions and terminals. Windows sessions keep '
+                'running.',
+      control: Wrap(
+        spacing: Insets.xs,
+        runSpacing: Insets.xs,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          SettingsValue(
+            label: switch (runs) {
+              true => 'Running',
+              false => 'Stopped',
+              null => reading.isLoading ? 'Checking…' : 'Not known',
+            },
+          ),
+          OutlinedButton(
+            onPressed: runs == false || reading.isLoading
+                ? null
+                : () => confirmWslStop(context, wsl),
             child: const Text('Stop'),
           ),
         ],

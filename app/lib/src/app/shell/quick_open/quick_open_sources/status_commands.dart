@@ -73,6 +73,15 @@ extension _StatusCommandSources on QuickOpenSources {
           onlyWhenSearched: true,
           onSelect: () => unawaited(runServerCommand(context, command)),
         ),
+      for (final wsl in ref.read(stoppableWslProvider))
+        _command(
+          'Stop WSL (${wsl.distribution})',
+          subtitle: 'Ends its sessions and terminals; Windows keeps running',
+          icon: AppIcons.stop,
+          keywords: const ['wsl', 'linux', 'shutdown', 'terminate', 'host'],
+          onlyWhenSearched: true,
+          onSelect: () => unawaited(confirmWslStop(context, wsl)),
+        ),
       _command(
         'Open Server settings',
         subtitle:

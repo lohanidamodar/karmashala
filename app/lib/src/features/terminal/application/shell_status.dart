@@ -11,6 +11,7 @@ import 'package:riverpod/riverpod.dart';
 
 import '../../environments/application/environment_providers.dart';
 import '../../environments/application/environments_controller.dart';
+import '../../environments/application/wsl_distributions.dart';
 import '../../explorer/application/environment_terminals_providers.dart';
 import '../../explorer/application/project_head.dart';
 import '../../git/application/changes_providers.dart';
@@ -66,10 +67,12 @@ final shellBranchProvider = FutureProvider.autoDispose
       // Read before the await: a `Ref` disposed in the gap throws on a read.
       final git = ref.read(gitDataProvider);
       final presence = ref.watch(checkoutGitPresenceProvider(directory).future);
+      final mayRead = ref.read(mayReadUnaskedProvider);
       try {
         // An unknown answer (an SSH box) is not an absence, so git is still
         // asked; only a filesystem that said "no .git" is spared the spawn.
         if (await presence == GitPresence.notARepository) return null;
+        if (!await mayRead(directory.environmentId)) return null;
         return await git.currentBranch(directory);
       } on Object {
         return null;

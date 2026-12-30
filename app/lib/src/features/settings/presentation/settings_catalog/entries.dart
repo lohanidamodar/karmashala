@@ -283,6 +283,14 @@ const settingsEntries = <SettingsEntry>[
     keywords: ['restart', 'stop', 'session host'],
   ),
   SettingsEntry(
+    'WSL distributions',
+    anchor: SettingsAnchor.serverStatus,
+    description:
+        'Stops one WSL distribution, asking first with the sessions it ends. '
+        'Windows sessions keep running.',
+    keywords: ['stop wsl', 'linux', 'shutdown', 'terminate', 'memory'],
+  ),
+  SettingsEntry(
     'Keep sessions running when Karmashala quits',
     anchor: SettingsAnchor.serverStatus,
     description:

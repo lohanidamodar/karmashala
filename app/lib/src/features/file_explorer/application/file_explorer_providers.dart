@@ -7,6 +7,7 @@ import 'package:karmashala_terminal_core/geometry.dart';
 import '../../../core/data/data_client.dart' show DataLinkState;
 import '../../../core/data/data_providers.dart';
 import '../../editor/domain/document_id.dart';
+import '../../environments/application/wsl_distributions.dart';
 import '../../explorer/application/project_head.dart'
     show windowRefocusCountProvider;
 import '../../files/data/files_client.dart';
@@ -39,7 +40,8 @@ final fileListingRefreshProvider =
 /// The entries of [directory], listed by the server when the folder is first
 /// shown, and again on Refresh, when the window comes back to the front, when
 /// the link to the server comes back, and after this app's own operation
-/// changed it. Never watched: a watcher over the WSL share or SSH costs more
+/// changed it. What nobody asked for never starts a stopped WSL distribution.
+/// Never watched: a watcher over the WSL share or SSH costs more
 /// than a listing.
 final directoryListingProvider = FutureProvider.autoDispose
     .family<List<FileEntry>, EnvironmentPath>((ref, directory) async {
@@ -47,13 +49,23 @@ final directoryListingProvider = FutureProvider.autoDispose
       final listedAt = DateTime.now();
       ref.listen(windowRefocusCountProvider, (_, _) {
         if (DateTime.now().difference(listedAt) < kListingRefocusFloor) return;
-        ref.invalidateSelf();
+        whenItMay(
+          ref.read(mayReadUnaskedProvider)(directory.environmentId),
+          () {
+            if (ref.mounted) ref.invalidateSelf();
+          },
+        );
       });
       ref.listen(dataConnectionProvider, (previous, next) {
         final was = previous?.value?.state;
         if (next.value?.state != DataLinkState.connected) return;
         if (was == null || was == DataLinkState.connected) return;
-        ref.invalidateSelf();
+        whenItMay(
+          ref.read(mayReadUnaskedProvider)(directory.environmentId),
+          () {
+            if (ref.mounted) ref.invalidateSelf();
+          },
+        );
       });
       final files = ref.read(filesClientProvider);
       final key = pathKey(directory);
