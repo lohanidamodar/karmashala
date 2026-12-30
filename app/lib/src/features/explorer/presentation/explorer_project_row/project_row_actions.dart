@@ -83,20 +83,45 @@ class ProjectRowActions {
     }
   }
 
+  /// Whether a session started now stays on the Agent dashboard, as its own
+  /// New session does: the dashboard is showing, and the person has not
+  /// turned background starts off.
+  bool get _staysOnDashboard =>
+      ref.read(overviewOnScreenProvider) > 0 &&
+      ref.read(launchInBackgroundProvider);
+
   Future<void> _startSession({
     required Repository repository,
     AgentInstallation? installation,
+    bool openTab = true,
   }) async {
+    // Taken now: the row may be gone by the time the session has started.
+    final container = ProviderScope.containerOf(context, listen: false);
+    final messenger = ScaffoldMessenger.maybeOf(context);
     final result = await ref
         .read(explorerActionsProvider)
-        .startSession(repository: repository, installation: installation);
+        .startSession(
+          repository: repository,
+          installation: installation,
+          openTab: openTab,
+        );
     final message = result.message;
     if (message != null) _say(message);
+    final sessionId = result.sessionId;
+    if (openTab || sessionId == null) return;
+    announceBackgroundLaunch(
+      container,
+      sessionId: sessionId,
+      messenger: messenger,
+      started: true,
+    );
   }
 
   /// The `+`: starts a session with [SessionDefaults] and no dialog — unless a
-  /// piece is missing, when the dialog opens to name it.
+  /// piece is missing, when the dialog opens to name it. Pressed with the
+  /// Agent dashboard showing, the session opens there and not in a tab.
   Future<void> startWithDefaults() async {
+    final stays = _staysOnDashboard;
     final repository = await _runLocation();
     // Null only once `_runLocation` has said why; opening the dialog would ask
     // the same question again and answer it with the same sentence.
@@ -104,6 +129,17 @@ class ProjectRowActions {
     final defaults = ref.read(sessionDefaultsProvider).forCheckout(repository);
     if (!defaults.isComplete) {
       await newSessionDialog(repository: repository);
+      return;
+    }
+    if (!context.mounted) return;
+    // Nothing is selected: following the row would bring a tab up over the
+    // dashboard, where the session's card is.
+    if (stays) {
+      await _startSession(
+        repository: repository,
+        installation: defaults.installation,
+        openTab: false,
+      );
       return;
     }
     // The card the session appears on has to be on screen: a start nobody can
@@ -119,6 +155,7 @@ class ProjectRowActions {
   }
 
   Future<void> newSessionDialog({Repository? repository}) async {
+    final stays = _staysOnDashboard;
     ref.read(selectedProjectIdProvider.notifier).select(project.id);
     ref.read(explorerExpandedProjectsProvider.notifier).open(project.id);
     final repo = repository ?? await _runLocation();
@@ -127,7 +164,24 @@ class ProjectRowActions {
     // `_runLocation` has already said why there is nowhere.
     if (repo == null || !context.mounted) return;
     ref.read(selectedRepositoryIdProvider.notifier).select(repo.id);
-    unawaited(NewSessionDialog.show(context));
+    final container = ProviderScope.containerOf(context, listen: false);
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    unawaited(
+      NewSessionDialog.show(
+        context,
+        keepHere: stays,
+        preferChat: stays,
+        onStarted: (session, {required keptHere}) {
+          if (!keptHere) return;
+          announceBackgroundLaunch(
+            container,
+            sessionId: session.id,
+            messenger: messenger,
+            started: true,
+          );
+        },
+      ),
+    );
   }
 
   /// Opens a shell on the project's machine, in its folder or in [at].

@@ -1,6 +1,11 @@
 import 'package:karmashala/src/core/process/command_runner_providers.dart';
 import 'package:karmashala/src/features/cli_detection/application/cli_detection_providers.dart';
 import 'package:karmashala/src/features/explorer/presentation/explorer_panel.dart';
+import 'package:karmashala/src/features/sessions/application/session_ui_providers.dart';
+import 'package:karmashala/src/features/overview/application/overview_on_screen.dart';
+import 'package:karmashala/src/features/overview/application/overview_prefs.dart';
+import 'package:karmashala/src/features/overview/application/overview_providers.dart';
+import 'package:karmashala/src/features/terminal/application/terminal_sessions_controller.dart';
 import 'package:karmashala_ui/rows.dart';
 import 'package:karmashala/src/features/sessions/application/new_session_memory.dart';
 import 'package:karmashala/src/features/sessions/presentation/new_session_dialog.dart';
@@ -159,5 +164,93 @@ void main() {
     );
     expect(db.server.sessionRows.getByRepository('r1'), isEmpty);
     expect(find.textContaining('No agent is installed in'), findsOneWidget);
+  });
+
+  group('with the Agent dashboard showing', () {
+    /// The dashboard as the shell has it: drawn, with its focus alive.
+    Future<ProviderContainer> onDashboard(WidgetTester tester) async {
+      final container = await pump(tester);
+      container.read(overviewOnScreenProvider.notifier).add();
+      container.listen(overviewFocusProvider, (_, _) {});
+      return container;
+    }
+
+    Future<void> press(WidgetTester tester) async {
+      final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await gesture.addPointer(location: Offset.zero);
+      addTearDown(() => gesture.removePointer());
+      await gesture.moveTo(tester.getCenter(find.byType(ProjectCard)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip(plus));
+      await tester.pumpAndSettle();
+    }
+
+    int tabs(ProviderContainer container) =>
+        container.read(terminalSessionsControllerProvider).tabs.length;
+
+    testWidgets('the + opens no tab and shows the session there', (
+      tester,
+    ) async {
+      db = seed();
+      final container = await onDashboard(tester);
+      final before = tabs(container);
+      await press(tester);
+
+      final started = db.server.sessionRows.getByRepository('r1').single;
+      expect(tabs(container), before);
+      expect(container.read(overviewFocusProvider).peeked, started.id);
+      expect(
+        container.read(selectedSessionIdProvider),
+        isNull,
+        reason: 'following the row would bring a tab up over the dashboard',
+      );
+    });
+
+    testWidgets('the + opens a tab when background starts are turned off', (
+      tester,
+    ) async {
+      db = seed();
+      final container = await onDashboard(tester);
+      container
+          .read(overviewPrefsProvider.notifier)
+          .setLaunchInBackground(false);
+      final before = tabs(container);
+      await press(tester);
+
+      expect(tabs(container), before + 1);
+      expect(container.read(overviewFocusProvider).peeked, isNull);
+    });
+
+    testWidgets('the dialog a + falls back to stays on the dashboard too', (
+      tester,
+    ) async {
+      db = seed(withAgent: false);
+      await onDashboard(tester);
+      await press(tester);
+
+      final dialog = tester.widget<NewSessionDialog>(
+        find.byType(NewSessionDialog),
+      );
+      expect(dialog.keepHere, isTrue);
+      expect(dialog.preferChat, isTrue);
+    });
+  });
+
+  testWidgets('away from the dashboard the + opens a tab', (tester) async {
+    db = seed();
+    final container = await pump(tester);
+    final before = container.read(terminalSessionsControllerProvider).tabs;
+    final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await gesture.addPointer(location: Offset.zero);
+    addTearDown(() => gesture.removePointer());
+    await gesture.moveTo(tester.getCenter(find.byType(ProjectCard)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip(plus));
+    await tester.pumpAndSettle();
+
+    expect(
+      container.read(terminalSessionsControllerProvider).tabs,
+      hasLength(before.length + 1),
+    );
   });
 }
