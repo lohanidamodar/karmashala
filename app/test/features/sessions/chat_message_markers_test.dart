@@ -127,6 +127,61 @@ void main() {
     );
   });
 
+  testWidgets('the list opens over the ticks alone, not down the whole edge', (
+    tester,
+  ) async {
+    await pump(tester, conversation(3));
+    final ticks = tester.getRect(rail);
+    final view = viewport(tester);
+    expect(ticks.height, lessThan(100));
+
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    addTearDown(mouse.removePointer);
+    await mouse.addPointer(location: Offset.zero);
+    for (final y in [view.top + 60, ticks.top - 20, ticks.bottom + 20]) {
+      await mouse.moveTo(Offset(ticks.center.dx, y));
+      await tester.pumpAndSettle();
+      expect(panel, findsNothing, reason: 'at $y');
+    }
+    await mouse.moveTo(ticks.center);
+    await tester.pumpAndSettle();
+    expect(panel, findsOneWidget);
+
+    // On to the list and a row in it: still open.
+    await mouse.moveTo(tester.getCenter(panel));
+    await tester.pumpAndSettle();
+    expect(panel, findsOneWidget);
+    await mouse.moveTo(Offset(ticks.center.dx, view.top + 60));
+    await tester.pumpAndSettle(const Duration(seconds: 1));
+    expect(panel, findsNothing);
+  });
+
+  testWidgets('a background run\'s notice is not a message of theirs', (
+    tester,
+  ) async {
+    await pump(tester, [
+      ...conversation(2),
+      const ChatMessage(
+        role: 'user',
+        text:
+            '<task-notification>\n<task-id>b1</task-id>\n'
+            '<summary>Build finished</summary>\n</task-notification>',
+      ),
+    ]);
+    await hoverRail(tester);
+    expect(
+      find.descendant(of: panel, matching: find.byType(InkWell)),
+      findsNWidgets(2),
+    );
+    expect(
+      find.descendant(
+        of: panel,
+        matching: find.textContaining('task-notification'),
+      ),
+      findsNothing,
+    );
+  });
+
   testWidgets('a click lands that message at the top of the view', (
     tester,
   ) async {

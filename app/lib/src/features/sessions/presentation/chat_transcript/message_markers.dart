@@ -17,7 +17,8 @@ class _Marker {
 }
 
 /// The person's own messages among [messages], each by its first line;
-/// [hidden] leaves out the ones a closed rewind fold hides.
+/// [hidden] leaves out the ones a closed rewind fold hides. A background run's
+/// notice comes in the person's name and is not theirs.
 List<_Marker> _markersOf(
   List<ChatMessage> messages, {
   bool Function(int index)? hidden,
@@ -25,7 +26,8 @@ List<_Marker> _markersOf(
   for (var i = 0; i < messages.length; i++)
     if (messages[i].role == 'user' &&
         messages[i].queueState != QueuedState.retired &&
-        !(hidden?.call(i) ?? false))
+        !(hidden?.call(i) ?? false) &&
+        taskNotificationLine(messages[i].text) == null)
       if (_firstLineOf(messages[i].text) case final line?)
         _Marker(i, line, messages[i].at),
 ];
@@ -92,8 +94,8 @@ class _RowMarkState extends State<_RowMark> {
 }
 
 /// **The rail**: a tick per message the person sent, the one in view longer
-/// and in the accent; hovering it opens the list beside it, a click on a tick
-/// or a row jumps there.
+/// and in the accent; hovering the ticks opens the list beside them, a click on a
+/// tick or a row jumps there. The edge above and below them is the chat's.
 class _MarkerRail extends StatefulWidget {
   const _MarkerRail({
     required this.markers,
@@ -146,7 +148,13 @@ class _MarkerRailState extends State<_MarkerRail> {
     builder: (context, constraints) {
       // The list takes what the pane can spare beside the rail.
       final room = constraints.maxWidth - Chrome.chatMarkerRail - Insets.sm;
+      final count = widget.markers.length;
+      final height = math.min(
+        constraints.maxHeight,
+        Chrome.chatMarkerGap * (count - 1) + Insets.md * 2,
+      );
       return MouseRegion(
+        hitTestBehavior: HitTestBehavior.deferToChild,
         onEnter: (_) => _show(),
         onExit: (_) => _hideSoon(),
         child: Row(
@@ -169,35 +177,30 @@ class _MarkerRailState extends State<_MarkerRail> {
                   ),
                 ),
               ),
-            Semantics(
-              label: 'Your messages',
-              child: GestureDetector(
-                key: const ValueKey('chat-markers-rail'),
-                behavior: HitTestBehavior.opaque,
-                onTapUp: (details) {
-                  final box = context.findRenderObject();
-                  final height = box is RenderBox && box.hasSize
-                      ? box.size.height
-                      : constraints.maxHeight;
-                  final at = _tickAt(
-                    details.localPosition.dy,
-                    height,
-                    widget.markers.length,
-                  );
-                  if (at != null) _jump(widget.markers[at].index);
-                },
-                child: SizedBox(
-                  width: Chrome.chatMarkerRail,
-                  child: ValueListenableBuilder<int?>(
-                    valueListenable: widget.current,
-                    builder: (context, current, _) => CustomPaint(
-                      painter: _MarkerTicks(
-                        count: widget.markers.length,
-                        current: widget.markers.indexWhere(
-                          (m) => m.index == current,
+            Center(
+              child: Semantics(
+                label: 'Your messages',
+                child: GestureDetector(
+                  key: const ValueKey('chat-markers-rail'),
+                  behavior: HitTestBehavior.opaque,
+                  onTapUp: (details) {
+                    final at = _tickAt(details.localPosition.dy, height, count);
+                    if (at != null) _jump(widget.markers[at].index);
+                  },
+                  child: SizedBox(
+                    width: Chrome.chatMarkerRail,
+                    height: height,
+                    child: ValueListenableBuilder<int?>(
+                      valueListenable: widget.current,
+                      builder: (context, current, _) => CustomPaint(
+                        painter: _MarkerTicks(
+                          count: widget.markers.length,
+                          current: widget.markers.indexWhere(
+                            (m) => m.index == current,
+                          ),
+                          tick: Theme.of(context).colorScheme.outline,
+                          accent: Theme.of(context).colorScheme.primary,
                         ),
-                        tick: Theme.of(context).colorScheme.outline,
-                        accent: Theme.of(context).colorScheme.primary,
                       ),
                     ),
                   ),
@@ -316,9 +319,7 @@ class _MarkerList extends StatelessWidget {
         final marker = markers[i];
         final own = marker.index == now;
         return Material(
-          color: own
-              ? StateLayers.selected(scheme)
-              : Colors.transparent,
+          color: own ? StateLayers.selected(scheme) : Colors.transparent,
           child: InkWell(
             onTap: () => onJump(marker.index),
             child: Padding(
