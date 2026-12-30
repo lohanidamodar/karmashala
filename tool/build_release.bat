@@ -116,6 +116,16 @@ rem this version built from an older commit - would otherwise be shipped: the
 rem installer packs every bundle in Release, and a same-named stale one made
 rem the WSL build below think it had nothing to do.
 del /q "%RELEASE%\karmashala_host-*-linux-*.tar.gz" 2>nul
+rem KARMASHALA_LINUX_BUNDLES names a folder that already holds this version's
+rem bundles: they are taken from there and WSL is not started at all.
+if defined KARMASHALA_LINUX_BUNDLES (
+  echo linux host bundles taken from !KARMASHALA_LINUX_BUNDLES! >> "%LOG%"
+  for %%a in (x64 arm64) do (
+    copy /y "!KARMASHALA_LINUX_BUNDLES!\karmashala_host-!APPVERSHORT!-linux-%%a.tar.gz" "%RELEASE%\" >> "%LOG%" 2>&1
+    if errorlevel 1 goto :fail
+  )
+  goto :linuxbundled
+)
 rem Windows' gh, or else WSL's: gh signed in inside WSL downloads straight
 rem into the Release folder through its /mnt path.
 set GH=
@@ -155,6 +165,7 @@ if not exist "%RELEASE%\karmashala_host-!APPVERSHORT!-linux-x64.tar.gz" (
   )
 )
 
+:linuxbundled
 rem Signed with this PC's own certificate, when it has one: a self-signed
 rem "Karmashala Local Build" in the person's own certificate store, whose key
 rem never leaves it. Trusted only where its owner chose to trust it, so this is
