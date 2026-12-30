@@ -155,8 +155,33 @@ if not exist "%RELEASE%\karmashala_host-!APPVERSHORT!-linux-x64.tar.gz" (
   )
 )
 
+rem Signed with this PC's own certificate, when it has one: a self-signed
+rem "Karmashala Local Build" in the person's own certificate store, whose key
+rem never leaves it. Trusted only where its owner chose to trust it, so this is
+rem for this machine and never for a release. Without one nothing is signed.
+rem Files another publisher already signed validly keep that signature.
+set SIGNTOOL=
+certutil -user -store My "Karmashala Local Build" >nul 2>nul
+if not errorlevel 1 (
+  for /f "delims=" %%s in ('dir /b /s /o:n "%ProgramFiles(x86)%\Windows Kits\10\bin\signtool.exe" 2^>nul ^| findstr /i "x64"') do set "SIGNTOOL=%%s"
+)
+set SIGNSETUP=
+if defined SIGNTOOL (
+  echo === SIGNING ^(this PC's certificate^) === >> "%LOG%"
+  for /r "%RELEASE%" %%f in (*.exe *.dll) do (
+    "!SIGNTOOL!" verify /pa /q "%%f" >nul 2>nul
+    if errorlevel 1 (
+      "!SIGNTOOL!" sign /n "Karmashala Local Build" /fd SHA256 "%%f" >> "%LOG%" 2>&1
+      if errorlevel 1 goto :fail
+    )
+  )
+  set SIGNSETUP=/DLocalSign "/Slocal=$q!SIGNTOOL!$q sign /n $qKarmashala Local Build$q /fd SHA256 $f"
+) else (
+  echo not signed: no "Karmashala Local Build" certificate or no signtool >> "%LOG%"
+)
+
 echo === INSTALLER === >> "%LOG%"
-"%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe" /DMyAppVersion=!APPVERSHORT! app\windows\installer\karmashala.iss >> "%LOG%" 2>&1
+"%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe" /DMyAppVersion=!APPVERSHORT! !SIGNSETUP! app\windows\installer\karmashala.iss >> "%LOG%" 2>&1
 if errorlevel 1 goto :fail
 
 if defined WINDOWS_ONLY (

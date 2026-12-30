@@ -43,6 +43,11 @@ SolidCompression=yes
 WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
+; Setup and the uninstaller, signed with the building PC's own certificate:
+; tool/build_release.bat defines both when that PC has one.
+#ifdef LocalSign
+SignTool=local
+#endif
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
