@@ -13,6 +13,7 @@ import 'package:karmashala_ui/menus.dart'
     show DesktopMenuDetailItem, DesktopMenuItem;
 import '../../../app/widgets/row_menu_sheet.dart';
 import '../../agents/presentation/agent_logo.dart';
+import '../application/named_picture_places.dart';
 import '../application/turn_fork_points.dart';
 import '../application/turn_rewinds.dart';
 import 'package:karmashala_ui/tokens.dart';
@@ -540,6 +541,23 @@ class _ChatTranscriptViewState extends State<ChatTranscriptView>
   String _turnTextAt(int ordinal) =>
       transcriptTurnMarkdown(widget.messages, ordinal);
 
+  /// Where the messages up to the one at [ordinal] say the picture [path]
+  /// names is.
+  List<NamedPlace> _picturePlaces(String path, int ordinal) {
+    final messages = widget.messages;
+    final at = ordinal - widget.firstOrdinal;
+    if (at < 0 || at >= messages.length) return const [];
+    return namedPicturePlaces(
+      path,
+      at: at,
+      textsAt: (i) => [
+        if (messages[i].text case final text when text.isNotEmpty) text,
+        ?messages[i].tool?.subject,
+        ?messages[i].tool?.output,
+      ],
+    );
+  }
+
   void _showMoreHeld() {
     _anchorAtFirstRow();
     setState(() => _shown = math.min(_shown + _page, widget.messages.length));
@@ -764,7 +782,14 @@ class _ChatTranscriptViewState extends State<ChatTranscriptView>
         rows: _rows,
         lit: _lit,
         onPressed: _press,
-        child: _TappedTurn(notifier: _tappedTurn, child: row),
+        child: _TappedTurn(
+          notifier: _tappedTurn,
+          child: TranscriptPictureRow(
+            ordinal: base + offset,
+            places: _picturePlaces,
+            child: row,
+          ),
+        ),
       );
     }
 
@@ -773,12 +798,16 @@ class _ChatTranscriptViewState extends State<ChatTranscriptView>
     Widget plain(int index, TranscriptRow row) {
       final drawn = !row.isBatch
           ? rowAt(row.from)
-          : _ToolBatchTile(
+          : TranscriptPictureRow(
               key: keyOf(row),
-              messages: visible,
-              row: row,
-              rowAt: rowAt,
-              resolveHostPath: widget.resolveHostPath,
+              ordinal: base + row.to - 1,
+              places: _picturePlaces,
+              child: _ToolBatchTile(
+                messages: visible,
+                row: row,
+                rowAt: rowAt,
+                resolveHostPath: widget.resolveHostPath,
+              ),
             );
       if (index != newRow) return drawn;
       return Column(

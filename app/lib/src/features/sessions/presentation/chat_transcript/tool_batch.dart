@@ -9,7 +9,6 @@ class _ToolBatchTile extends StatefulWidget {
     required this.row,
     required this.rowAt,
     this.resolveHostPath,
-    super.key,
   });
 
   /// The whole loaded window; [row] indexes into it.
@@ -30,6 +29,9 @@ class _ToolBatchTileState extends State<_ToolBatchTile> {
   List<String> _named = const [];
   List<String> _returned = const [];
 
+  /// How many of the calls have answered.
+  int _answered = 0;
+
   /// The pictures the folded calls named or answered with, so a fold never
   /// hides one. A pinned call draws its own.
   void _foldedImages() {
@@ -43,6 +45,7 @@ class _ToolBatchTileState extends State<_ToolBatchTile> {
     _imagesFor = key;
     final named = <String>{};
     final returned = <String>{};
+    var answered = 0;
     final row = widget.row;
     for (var i = row.from; i < row.to; i++) {
       if (row.pinned.contains(i)) continue;
@@ -52,9 +55,11 @@ class _ToolBatchTileState extends State<_ToolBatchTile> {
         ..addAll(inlineImagePaths(tool.subject))
         ..addAll(inlineImagePaths(tool.output));
       if (tool.imagePath case final path?) returned.add(path);
+      if (tool.output != null) answered++;
     }
     _named = named.toList();
     _returned = returned.toList();
+    _answered = answered;
   }
 
   Widget _folded() {
@@ -66,6 +71,8 @@ class _ToolBatchTileState extends State<_ToolBatchTile> {
         TranscriptImageStrip(
           paths: _named,
           returned: _returned,
+          namedByTool: true,
+          toolSaid: _answered,
           resolveHostPath: widget.resolveHostPath,
         ),
       ],

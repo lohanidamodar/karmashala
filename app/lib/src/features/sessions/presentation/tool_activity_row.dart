@@ -115,6 +115,8 @@ class _ToolActivityBodyState extends State<ToolActivityBody> {
         TranscriptImageStrip(
           paths: _namedImages(),
           returned: [?imagePath],
+          namedByTool: true,
+          toolSaid: widget.activity.output,
           resolveHostPath: widget.resolveHostPath,
         ),
         if (widget.activity.edits.isNotEmpty)

@@ -41,8 +41,10 @@ mixin _TranscriptPlaces on ConsumerState<SessionTranscriptView> {
 
   /// Where this session's agent was standing. Null means **unknown**, never
   /// "the repository root", so the fallback is made here and out loud.
-  EnvironmentPath? _workingDirectory() {
-    final session = ref.read(sessionsDataProvider).getById(widget.sessionId);
+  EnvironmentPath? _workingDirectory() => _folderOf(widget.sessionId);
+
+  EnvironmentPath? _folderOf(String sessionId) {
+    final session = ref.read(sessionsDataProvider).getById(sessionId);
     if (session == null) return null;
     return session.workingDirectory ??
         ref.read(workspaceDataProvider).repository(session.repositoryId)?.path;
@@ -120,6 +122,32 @@ mixin _TranscriptPlaces on ConsumerState<SessionTranscriptView> {
   /// rows below can tell it has not changed.
   EnvironmentPath? _placeImage(String path) => _placeToken(path)?.$1;
 
+  /// Where the conversation says a picture is: in the folder, and on the
+  /// machine, of the sub-session that said so.
+  EnvironmentPath? _placeNamed(NamedPlace named) {
+    final own = _workingDirectory();
+    final base = switch (named.sessionId) {
+      final id? => _folderOf(id),
+      null => own,
+    };
+    // Its row is gone: a full path still says where, a name does not.
+    if (base == null && !named.path.contains(RegExp(r'^([A-Za-z]:)?[\\/]'))) {
+      return null;
+    }
+    final folder = base ?? own;
+    if (folder == null) return null;
+    final kind = _environmentKind(folder.environmentId);
+    return placeTranscriptPath(
+      kind != null && usesWindowsPaths(kind)
+          ? windowsDrivePath(named.path)
+          : named.path,
+      folder: folder,
+      kind: kind,
+    );
+  }
+
+  void _openPlacedImage(EnvironmentPath path) => unawaited(_openPlaced(path));
+
   /// Reveals a picture's path as a click on it would.
   void _openImage(String path) => unawaited(_openPath(path));
 
@@ -149,8 +177,6 @@ mixin _TranscriptPlaces on ConsumerState<SessionTranscriptView> {
   /// What a click on a file path does: **it reveals; it does not open**. Also
   /// the only place the feature touches a disk — detection is by shape.
   Future<void> _openPath(String token) async {
-    // The phone's page has no file panel beside it: a file opens as a tab.
-    final compact = CompactWorkbenchScope.of(context);
     final parsed = tokenForMatch(token);
     final base = _workingDirectory();
     if (base == null) {
@@ -165,6 +191,12 @@ mixin _TranscriptPlaces on ConsumerState<SessionTranscriptView> {
       folder: base,
       kind: _environmentKind(base.environmentId),
     );
+    return _openPlaced(path, line: parsed.line);
+  }
+
+  Future<void> _openPlaced(EnvironmentPath path, {int? line}) async {
+    // The phone's page has no file panel beside it: a file opens as a tab.
+    final compact = CompactWorkbenchScope.of(context);
     final resolved = path.path;
 
     // The server looks, wherever the session's files are: this machine, WSL
@@ -187,7 +219,7 @@ mixin _TranscriptPlaces on ConsumerState<SessionTranscriptView> {
       if (isDirectory) {
         _say('$resolved is a folder.');
       } else {
-        ref.read(editorTabActionsProvider).openAt(path, line: parsed.line);
+        ref.read(editorTabActionsProvider).openAt(path, line: line);
       }
       return;
     }

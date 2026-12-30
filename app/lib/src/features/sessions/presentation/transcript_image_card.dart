@@ -12,6 +12,8 @@ import 'package:karmashala_ui/transcript.dart';
 
 import '../../../core/clipboard/image_clipboard.dart'
     show imageClipboardProvider;
+import '../../environments/application/environment_values.dart'
+    show EnvironmentPath;
 import '../application/transcript_image_reads.dart';
 import '../domain/file_preview_kind.dart';
 
@@ -19,21 +21,29 @@ import '../domain/file_preview_kind.dart';
 class TranscriptImageView {
   const TranscriptImageView({
     required this.path,
-    required this.copyPath,
+    required String copyPath,
     required this.read,
     this.known,
-    this.environmentId,
+    this.foundAt,
+    String? environmentId,
     this.onOpen,
-  });
+  }) : _placedPath = copyPath,
+       _placedIn = environmentId;
 
   /// As the conversation wrote it; the card's key is made from it.
   final String path;
 
+  final String _placedPath;
+  final String? _placedIn;
+
+  /// Where the read found it, when that was not where the name says.
+  final EnvironmentPath? Function()? foundAt;
+
   /// As the session's environment spells it: what Copy path copies.
-  final String copyPath;
+  String get copyPath => foundAt?.call()?.path ?? _placedPath;
 
   /// Where [copyPath] lives, when the chat placed it.
-  final String? environmentId;
+  String? get environmentId => foundAt?.call()?.environmentId ?? _placedIn;
 
   /// Starts the read once and answers the same future after; a transcript
   /// rebuilds on every poll and must not read or decode again.

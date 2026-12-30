@@ -12,6 +12,7 @@ import 'package:karmashala_ui/transcript.dart';
 import '../../environments/application/environment_values.dart'
     show EnvironmentPath, localHostEnvironmentId;
 import '../application/file_preview_loader.dart';
+import '../application/named_picture_places.dart';
 import '../application/transcript_image_reads.dart';
 import 'transcript_image_card.dart';
 import 'transcript_image_preview.dart'
@@ -25,6 +26,61 @@ const int kInlineImageStripMax = 24;
 /// when there is no record of where the session runs.
 typedef InlineImagePlace = EnvironmentPath? Function(String path);
 
+/// Where the conversation says a picture that is not in the session's folder
+/// may be, as the row at [ordinal] sees it — see [namedPicturePlaces].
+typedef NamedPlacesOf = List<NamedPlace> Function(String path, int ordinal);
+
+/// Tells the pictures below which row of the conversation they are in, so a
+/// file named without its folder is looked for where the texts up to that
+/// row say it is.
+class TranscriptPictureRow extends InheritedWidget {
+  const TranscriptPictureRow({
+    required this.ordinal,
+    required this.places,
+    required super.child,
+    super.key,
+  });
+
+  /// The row's place in the whole conversation.
+  final int ordinal;
+  final NamedPlacesOf places;
+
+  @override
+  bool updateShouldNotify(TranscriptPictureRow old) => ordinal != old.ordinal;
+}
+
+/// What the pictures of one conversation came to, kept past their rows.
+class _Pictures extends ChangeNotifier {
+  /// Each picture's last read, without its bytes. A lazy list lets go of a
+  /// row scrolled away, and one built again as a tall "reading" frame changed
+  /// height under the reader every time.
+  final reads = <String, TranscriptImageRead>{};
+
+  /// Where one was found, when not where its name says.
+  final found = <String, EnvironmentPath>{};
+
+  /// Where one not in the session's folder was looked for.
+  final places = <String, List<NamedPlace>>{};
+
+  /// The pictures a tool call names that are nowhere: file names in a
+  /// listing, a scratch file since deleted. The call draws none of them, so
+  /// the agent's words in the same turn do not leave theirs out.
+  final absent = <String>{};
+
+  /// The conversation has closed: a read still out has nobody to tell.
+  bool closed = false;
+
+  @override
+  void dispose() {
+    closed = true;
+    super.dispose();
+  }
+
+  void toolNamed(String key, {required bool isAbsent}) {
+    if (isAbsent ? absent.add(key) : absent.remove(key)) notifyListeners();
+  }
+}
+
 /// Lets the rows below draw the pictures their text names, and the ones their
 /// tools returned, read through the server wherever the session runs. With
 /// none above, rows draw no named pictures.
@@ -32,14 +88,23 @@ class TranscriptInlineImages extends StatefulWidget {
   const TranscriptInlineImages({
     required this.place,
     required this.child,
+    this.placeNamed,
     this.onOpen,
+    this.onOpenPlaced,
     super.key,
   });
 
   final InlineImagePlace place;
 
+  /// Places what a row's texts say of a picture [place] did not find: in the
+  /// session that said it. Null looks nowhere else.
+  final EnvironmentPath? Function(NamedPlace named)? placeNamed;
+
   /// Reveals a path as a click on it does; null hides Open.
   final ValueChanged<String>? onOpen;
+
+  /// [onOpen] for a picture found through [placeNamed].
+  final ValueChanged<EnvironmentPath>? onOpenPlaced;
   final Widget child;
 
   @override
@@ -47,16 +112,21 @@ class TranscriptInlineImages extends StatefulWidget {
 }
 
 class _TranscriptInlineImagesState extends State<TranscriptInlineImages> {
-  /// What each picture's last read came to, without its bytes. A lazy list
-  /// lets go of a row scrolled away, and one built again as a tall "reading"
-  /// frame changed height under the reader every time.
-  final _known = <String, TranscriptImageRead>{};
+  final _pictures = _Pictures();
+
+  @override
+  void dispose() {
+    _pictures.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) => _InlineImageScope(
     place: widget.place,
+    placeNamed: widget.placeNamed,
     onOpen: widget.onOpen,
-    known: _known,
+    onOpenPlaced: widget.onOpenPlaced,
+    pictures: _pictures,
     child: MarkdownImageScope(builder: _markdownImage, child: widget.child),
   );
 }
@@ -67,14 +137,18 @@ Widget _markdownImage(BuildContext context, String path, String? alt) =>
 class _InlineImageScope extends InheritedWidget {
   const _InlineImageScope({
     required this.place,
+    required this.placeNamed,
     required this.onOpen,
-    required this.known,
+    required this.onOpenPlaced,
+    required this.pictures,
     required super.child,
   });
 
   final InlineImagePlace place;
   final ValueChanged<String>? onOpen;
-  final Map<String, TranscriptImageRead> known;
+  final EnvironmentPath? Function(NamedPlace named)? placeNamed;
+  final ValueChanged<EnvironmentPath>? onOpenPlaced;
+  final _Pictures pictures;
 
   static _InlineImageScope? of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<_InlineImageScope>();
@@ -142,6 +216,8 @@ class TranscriptImageStrip extends ConsumerStatefulWidget {
     this.maxBytes = kMaxImagePreviewBytes,
     this.details = true,
     this.drawnElsewhere = const [],
+    this.namedByTool = false,
+    this.toolSaid,
     super.key,
   });
 
@@ -152,6 +228,14 @@ class TranscriptImageStrip extends ConsumerStatefulWidget {
   /// beside the act that made them — so this row leaves them out, however
   /// they are spelled.
   final List<String> drawnElsewhere;
+
+  /// Whether [paths] are only named by a tool call. One that is nowhere is
+  /// then left out rather than drawn as missing: nobody said it was there.
+  final bool namedByTool;
+
+  /// What the call answered so far. A call that makes a picture names it
+  /// before it exists, so a new answer has the missing ones read again.
+  final Object? toolSaid;
 
   /// Translates a returned path for this disk, when it is read here.
   final String? Function(String path)? resolveHostPath;
@@ -175,16 +259,51 @@ class _TranscriptImageStripState extends ConsumerState<TranscriptImageStrip> {
   Object? _source;
   ValueChanged<String>? _onOpen;
   List<TranscriptImageView>? _images;
+  _Pictures? _pictures;
+  TranscriptPictureRow? _row;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final row = context
+        .dependOnInheritedWidgetOfExactType<TranscriptPictureRow>();
+    if (row?.ordinal != _row?.ordinal) {
+      _reads.clear();
+      _images = null;
+    }
+    _row = row;
+    final pictures = _InlineImageScope.of(context)?.pictures;
+    if (!identical(pictures, _pictures)) {
+      _pictures?.removeListener(_picturesMoved);
+      _pictures = pictures?..addListener(_picturesMoved);
+    }
     _sourceChanged();
+  }
+
+  @override
+  void dispose() {
+    _pictures?.removeListener(_picturesMoved);
+    super.dispose();
+  }
+
+  void _picturesMoved() {
+    if (!mounted) return;
+    if (widget.namedByTool || widget.drawnElsewhere.isNotEmpty) {
+      setState(() => _images = null);
+    }
   }
 
   @override
   void didUpdateWidget(TranscriptImageStrip old) {
     super.didUpdateWidget(old);
+    if (old.toolSaid != widget.toolSaid) {
+      _reads.removeWhere((memo, _) {
+        final gone = _pictures?.reads[memo]?.gone ?? false;
+        if (gone) _pictures?.places.remove(memo);
+        return gone;
+      });
+      _images = null;
+    }
     if (!listEquals(old.paths, widget.paths) ||
         !listEquals(old.returned, widget.returned) ||
         !listEquals(old.drawnElsewhere, widget.drawnElsewhere) ||
@@ -218,13 +337,24 @@ class _TranscriptImageStripState extends ConsumerState<TranscriptImageStrip> {
     final scope = _InlineImageScope.of(context);
     final elsewhere = {
       for (final written in widget.drawnElsewhere)
-        ?_imageFor(pathFromFileUri(written), scope: scope, returned: true)?.$1,
+        if (_imageFor(pathFromFileUri(written), scope: scope, returned: true)
+            case (final key, _)
+            when !(scope?.pictures.absent.contains(key) ?? false))
+          key,
     };
     final byKey = <String, TranscriptImageView>{};
     void add(String written, {required bool returned}) {
       final path = pathFromFileUri(written);
       final image = _imageFor(path, scope: scope, returned: returned);
       if (image == null || elsewhere.contains(image.$1)) return;
+      if (!returned &&
+          widget.namedByTool &&
+          (image.$2.known?.call()?.gone ?? false)) {
+        // Known to be nowhere: looked for once more, unseen, as the row is
+        // built again. It is drawn if it has come since.
+        unawaited(image.$2.read());
+        return;
+      }
       byKey.putIfAbsent(image.$1, () => image.$2);
     }
 
@@ -248,7 +378,7 @@ class _TranscriptImageStripState extends ConsumerState<TranscriptImageStrip> {
   }) {
     final explicit = widget.fetch;
     if (explicit != null) {
-      return _view('fetch', path, path, null, () {
+      return _view('fetch', path, path, null, (_) {
         return readFetchedImage(explicit, path, maxBytes: widget.maxBytes);
       });
     }
@@ -264,7 +394,7 @@ class _TranscriptImageStripState extends ConsumerState<TranscriptImageStrip> {
           path,
           path,
           null,
-          () => Future.value(
+          (_) => Future.value(
             const TranscriptImageRead.failed(kUnplacedImageNote),
           ),
           onOpen: open == null ? null : () => open(path),
@@ -276,18 +406,22 @@ class _TranscriptImageStripState extends ConsumerState<TranscriptImageStrip> {
         path,
         placed.path,
         placed.environmentId,
-        () => readImageThroughServer(loader, placed),
+        (memo) => returned
+            ? readImageThroughServer(loader, placed)
+            : _readNamed(loader, placed, path, memo, scope),
+        namedByTool: widget.namedByTool && !returned,
         onOpen: open == null ? null : () => open(path),
+        onOpenPlaced: scope.onOpenPlaced,
       );
     }
     if (!returned) return null;
     if (TranscriptImageSource.of(context) case final fetch?) {
-      return _view('source', path, path, null, () {
+      return _view('source', path, path, null, (_) {
         return readFetchedImage(fetch, path, maxBytes: widget.maxBytes);
       });
     }
     final resolve = widget.resolveHostPath;
-    return _view('disk', path, path, null, () {
+    return _view('disk', path, path, null, (_) {
       return readImageFromDisk(
         path,
         resolveHostPath: resolve,
@@ -301,26 +435,73 @@ class _TranscriptImageStripState extends ConsumerState<TranscriptImageStrip> {
     String path,
     String copyPath,
     String? environmentId,
-    Future<TranscriptImageRead> Function() start, {
+    Future<TranscriptImageRead> Function(String memo) start, {
     VoidCallback? onOpen,
+    ValueChanged<EnvironmentPath>? onOpenPlaced,
+    bool namedByTool = false,
   }) {
     final key = '$where|${_sameFile(copyPath)}';
-    final known = _InlineImageScope.of(context)?.known;
+    final pictures = _InlineImageScope.of(context)?.pictures;
+    // Two rows may mean two files by one name.
+    final memo = '$key#${_row?.ordinal}';
+    EnvironmentPath? foundAt() => pictures?.found[memo];
     return (
       key,
       TranscriptImageView(
         path: path,
         copyPath: copyPath,
         environmentId: environmentId,
-        read: () => _reads.putIfAbsent(key, () async {
-          final read = await start();
-          known?[key] = read.shape;
+        read: () => _reads.putIfAbsent(memo, () async {
+          final read = await start(memo);
+          if (pictures == null || pictures.closed) return read;
+          pictures.reads[memo] = read.shape;
+          if (namedByTool) {
+            pictures.toolNamed(key, isAbsent: read.gone);
+            if (read.gone) _picturesMoved();
+          }
           return read;
         }),
-        known: known == null ? null : () => known[key],
-        onOpen: onOpen,
+        known: pictures == null ? null : () => pictures.reads[memo],
+        foundAt: foundAt,
+        onOpen: onOpen == null
+            ? null
+            : () => switch ((foundAt(), onOpenPlaced)) {
+                (final at?, final openPlaced?) => openPlaced(at),
+                _ => onOpen(),
+              },
       ),
     );
+  }
+
+  /// Reads a picture the text names where its name says, else where the
+  /// conversation says it is.
+  Future<TranscriptImageRead> _readNamed(
+    FilePreviewLoader loader,
+    EnvironmentPath placed,
+    String path,
+    String memo,
+    _InlineImageScope scope,
+  ) async {
+    final row = _row;
+    final pictures = scope.pictures;
+    final read = await readImageThroughServer(loader, placed);
+    if (!read.gone || pictures.closed) {
+      pictures.found.remove(memo);
+      return read;
+    }
+    final places = pictures.places[memo] ??=
+        row?.places(path, row.ordinal) ?? const [];
+    for (final named in places) {
+      if (pictures.closed) return read;
+      final at = scope.placeNamed?.call(named);
+      if (at == null || at == placed) continue;
+      final there = await readImageThroughServer(loader, at);
+      if (there.bytes == null) continue;
+      pictures.found[memo] = at;
+      return there;
+    }
+    pictures.found.remove(memo);
+    return read;
   }
 
   /// One spelling per file: `C:/tmp/a.png` and `c:\tmp\a.png` are one.

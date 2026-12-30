@@ -23,6 +23,7 @@ import 'package:karmashala_checkpoints/checkpoints.dart' show Checkpoint;
 import '../../checkpoints/application/checkpoint_providers.dart';
 import '../application/session_handoff_service.dart';
 import '../application/turn_forks.dart';
+import '../application/named_picture_places.dart';
 import '../application/file_preview_loader.dart';
 import '../application/side_questions.dart';
 import '../application/transcript_image_reads.dart';
@@ -755,7 +756,9 @@ class _SessionTranscriptViewState extends ConsumerState<SessionTranscriptView>
             // the server wherever the session runs.
             child: TranscriptInlineImages(
               place: _placeImage,
+              placeNamed: _placeNamed,
               onOpen: _openImage,
+              onOpenPlaced: _openPlacedImage,
               child: ChatAskScope(
                 notifier: _asks,
                 child: ChatTargetMenuScope(menu: _targetMenu, child: body),
