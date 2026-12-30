@@ -17,6 +17,14 @@ installs claim the same version name.
 
 ---
 
+## 1.34.39 — 2026-12-30 (build 106)
+
+- **Chat can be scrolled up again in sessions whose messages name pictures.** A picture that was not on disk drew a tall frame, then shrank to one line each time it came into view, which pulled the text back down and could drop you at the newest message. Whatever changes height above the text you are reading, the text now stays where it is, and a row comes back at its right size.
+- **Pictures a sub-session made are found.** When a message names a picture without its folder, Chat now also looks where the conversation says it is, such as the folder a sub-session's report gives, on that sub-session's machine. **Open** and **Copy path** use the place it was found.
+- **A missing picture that a tool call only lists is no longer drawn as missing.** One the agent names itself still says so.
+
+Checked by automated tests and against the record of a real session with sub-sessions; not tried in the running app.
+
 ## 1.34.38 — 2026-12-28 (build 105)
 
 - **Chat stays where you scrolled.** New messages no longer move the text you are reading, and **Jump to latest** counts what came in below. Any step up, however small, now stops Chat following the newest message; before, slow trackpad or wheel steps near the bottom were pulled back down each time a working subagent's row changed height. Scrolling back to the end, or sending a message, follows again.
