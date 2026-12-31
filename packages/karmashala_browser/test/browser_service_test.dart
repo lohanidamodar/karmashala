@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:karmashala_browser/browser.dart';
 import 'package:test/test.dart';
@@ -265,6 +266,62 @@ void main() {
         expect(service.session, isNull);
       },
     );
+
+    group('a connect that fails', () {
+      late Directory profile;
+      late FakeBrowserProcess process;
+
+      setUp(() async {
+        profile = await Directory.systemTemp.createTemp('karmashala-test-');
+        process = FakeBrowserProcess();
+      });
+      tearDown(() async {
+        if (profile.existsSync()) await profile.delete(recursive: true);
+      });
+
+      BrowserService serviceFor(FakeEndpoint endpoint) {
+        Future<BrowserProcess> start(String _, List<String> _) async {
+          endpoint.state = DevToolsEndpointState.available;
+          return process;
+        }
+
+        return BrowserService(
+          startProcess: start,
+          launcher: BrowserLauncher(
+            startProcess: start,
+            locateExecutable: () => r'C:\chrome.exe',
+            endpointFactory: (_) => endpoint,
+            createUserDataDir: () async => profile.path,
+            pollInterval: const Duration(milliseconds: 1),
+          ),
+          connectSocket: (_) async => throw StateError('refused'),
+        );
+      }
+
+      for (final (what, targets) in [
+        ('with no page', <BrowserTarget>[]),
+        ('with a page that refuses', [page('A')]),
+      ]) {
+        test('ends the browser it launched, $what', () async {
+          final service = serviceFor(
+            FakeEndpoint(
+              targets: targets,
+              state: DevToolsEndpointState.notListening,
+            ),
+          );
+          await expectLater(service.connect(), throwsA(anything));
+          expect(process.killed, isTrue);
+          expect(profile.existsSync(), isFalse);
+        });
+      }
+
+      test('leaves a browser it only attached to', () async {
+        final service = serviceFor(FakeEndpoint(targets: [page('A')]));
+        await expectLater(service.connect(), throwsStateError);
+        expect(process.killed, isFalse);
+        expect(profile.existsSync(), isTrue);
+      });
+    });
 
     test('connecting again replaces the previous session', () async {
       final fixture = build(targets: [page('A')]);

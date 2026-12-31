@@ -130,13 +130,13 @@ class BrowserService {
         target = await endpoint.http.openTab(url);
       }
     } on Object {
-      endpoint.http.close();
+      await _abandon(endpoint);
       rethrow;
     }
 
     final webSocketUrl = target.webSocketDebuggerUrl;
     if (webSocketUrl == null || webSocketUrl.isEmpty) {
-      endpoint.http.close();
+      await _abandon(endpoint);
       throw BrowserException(
         BrowserFailure.noTarget,
         describeBrowserFailure(
@@ -152,9 +152,9 @@ class BrowserService {
       page = CdpPage(connection: CdpConnection(socket), target: target);
       await page.enableDomains();
     } on Object {
-      endpoint.http.close();
       // A socket opened and then refused is still a debugger the page counts.
       await page?.close();
+      await _abandon(endpoint);
       rethrow;
     }
 
@@ -180,6 +180,13 @@ class BrowserService {
       ),
     );
     return session;
+  }
+
+  /// Lets go of a browser no session was made for, ending it if [connect]
+  /// launched it: nobody else holds its process or its throwaway profile.
+  Future<void> _abandon(BrowserEndpoint endpoint) async {
+    endpoint.http.close();
+    await endpoint.shutDown();
   }
 
   Future<void> disconnect() async {
