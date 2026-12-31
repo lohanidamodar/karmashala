@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:agent_cli/descriptors.dart';
 import 'package:agent_cli/process.dart';
@@ -18,6 +17,7 @@ import 'package:karmashala_store/database.dart';
 
 import '../data/data_service.dart';
 import '../domain/uuid.dart';
+import '../hooks/hook_body.dart';
 import 'package:karmashala_host_protocol/protocol.dart';
 import 'checkpoint_targets.dart';
 import 'checkpoint_turn_hints.dart';
@@ -180,7 +180,7 @@ class DaemonCheckpoints {
   /// owns.
   String? _intake(AgentHookEvent hook) {
     try {
-      final body = jsonEncode(hook.body);
+      final body = hookBodyJson(hook);
       final report = _classifier.classify(
         agentId: hook.agent,
         event: hook.event,

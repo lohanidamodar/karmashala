@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:karmashala_host_protocol/protocol.dart';
 import 'hook_endpoint_file.dart';
@@ -107,14 +108,14 @@ class HookServer {
     if (request.contentLength > kHookPayloadLimitBytes) {
       throw const FormatException('hook body over the limit');
     }
-    final bytes = <int>[];
+    final bytes = BytesBuilder();
     await for (final chunk in request) {
-      bytes.addAll(chunk);
+      bytes.add(chunk);
       if (bytes.length > kHookPayloadLimitBytes) {
         throw const FormatException('hook body over the limit');
       }
     }
-    return utf8.decode(bytes);
+    return utf8.decode(bytes.takeBytes());
   }
 
   static Map<String, Object?>? _decodeObject(String body) {

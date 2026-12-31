@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:agent_cli/descriptors.dart';
@@ -14,6 +13,7 @@ import '../domain/host_session.dart';
 import '../domain/hosted_process.dart';
 import '../domain/screen_session.dart';
 import '../domain/session_registry.dart';
+import '../hooks/hook_body.dart';
 import '../ssh/ssh_domain.dart';
 import 'package:karmashala_host_protocol/protocol.dart';
 import 'package:karmashala_session_engine/store.dart';
@@ -209,7 +209,7 @@ class DaemonAgentStatus {
   /// Folds in one hook the host took: the pane it names when its own agent
   /// fired it, else the row whose conversation it is about.
   void hook(AgentHookEvent hook) {
-    final body = jsonEncode(hook.body);
+    final body = hookBodyJson(hook);
     final report = keeper.classify(
       agentId: hook.agent,
       event: hook.event,

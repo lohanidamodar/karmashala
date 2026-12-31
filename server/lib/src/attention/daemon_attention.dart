@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:agent_cli/descriptors.dart';
 import 'package:agent_cli/discovery.dart' show AgentInstallation;
@@ -22,6 +21,7 @@ import 'package:karmashala_store/database.dart';
 
 import '../data/data_service.dart';
 import 'package:karmashala_host_protocol/protocol.dart' show AgentHookEvent;
+import '../hooks/hook_body.dart';
 import '../status/daemon_agent_status.dart';
 import 'server_attention.dart';
 import 'server_session_status.dart';
@@ -145,7 +145,7 @@ class DaemonAttention {
   /// One hook the server took, folded in now: the report the agent's
   /// adapter reads off it, then the session it names.
   void hook(AgentHookEvent hook) {
-    final body = jsonEncode(hook.body);
+    final body = hookBodyJson(hook);
     final report = receiver.handle(
       agentId: hook.agent,
       event: hook.event,
