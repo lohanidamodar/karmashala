@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import '../../agents/domain/file_edit.dart';
 import '../../util/bounded_lines.dart';
+import 'saved_readings.dart';
 
 /// Reads the edits one decoded transcript line records.
 typedef EditsOnLine = List<FileEditRecord> Function(Map<String, Object?> json);
@@ -22,6 +23,11 @@ class TranscriptEditsReader {
   final _seen = <(String, FileEditKind)>{};
   int _end = 0;
   Uint8List _anchor = Uint8List(0);
+  var _asked = false;
+
+  /// Names what [_toSaved] wrote. **Raise it whenever what an adapter's
+  /// `editsOnLine` finds changes**, or old answers are carried on.
+  static const String _savedAs = 'edits.1';
 
   /// Bytes pulled off the disk, over every read. The cost claim.
   int bytesRead = 0;
@@ -31,7 +37,11 @@ class TranscriptEditsReader {
   Future<List<({String path, FileEditKind kind})>> read() async {
     final file = File(filePath);
     final length = await file.length();
-    if (!await _resumes(file, length)) {
+    if (!_asked) {
+      _asked = true;
+      _restore(SavedReadings.here?.load(_savedAs, filePath));
+    }
+    if (_end == 0 || length < _end || !await anchorHolds(file, _end, _anchor)) {
       _seen.clear();
       _end = 0;
       _anchor = Uint8List(0);
@@ -45,6 +55,7 @@ class TranscriptEditsReader {
     );
     _end = step.end;
     _anchor = step.anchor;
+    SavedReadings.here?.save(_savedAs, filePath, _end, _toSaved);
     // A last line with no newline yet is counted for this answer alone: the
     // next read sees it whole.
     final answer = {..._seen};
@@ -52,19 +63,27 @@ class TranscriptEditsReader {
     return [for (final (path, kind) in answer) (path: path, kind: kind)];
   }
 
-  Future<bool> _resumes(File file, int length) async {
-    if (_end == 0 || length < _end) return false;
-    final open = await file.open();
+  Map<String, Object?> _toSaved() => {
+    'end': _end,
+    'anchor': savedBytes(_anchor),
+    'seen': [
+      for (final (path, kind) in _seen) [path, kind.name],
+    ],
+  };
+
+  void _restore(Map<String, Object?>? saved) {
+    if (saved == null) return;
     try {
-      await open.setPosition(_end - _anchor.length);
-      final now = await open.read(_anchor.length);
-      if (now.length != _anchor.length) return false;
-      for (var i = 0; i < now.length; i++) {
-        if (now[i] != _anchor[i]) return false;
-      }
-      return true;
-    } finally {
-      await open.close();
+      final seen = [
+        for (final each in saved['seen']! as List)
+          if (each case [final String path, final String kind])
+            (path, FileEditKind.values.byName(kind)),
+      ];
+      _anchor = bytesSaved(saved['anchor']);
+      _end = saved['end']! as int;
+      _seen.addAll(seen);
+    } on Object {
+      _end = 0;
     }
   }
 

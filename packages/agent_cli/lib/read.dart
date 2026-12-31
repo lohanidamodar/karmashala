@@ -36,6 +36,7 @@ export 'src/agents/codex/codex_store_reader.dart';
 export 'src/agents/codex/codex_store_server.dart';
 export 'src/agents/codex/codex_thread.dart';
 export 'src/cli_detection/data/conversation_store_index.dart';
+export 'src/cli_detection/data/saved_readings.dart' show SavedReadings;
 export 'src/cli_detection/data/store_scan_slots.dart';
 export 'src/cli_detection/data/store_session_reader.dart';
 export 'src/cli_detection/data/subagent_transcript.dart';

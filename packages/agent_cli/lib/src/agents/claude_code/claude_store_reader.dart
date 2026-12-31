@@ -10,6 +10,7 @@ import '../../cli_detection/domain/detected_session.dart';
 import '../../cli_detection/domain/session_stats.dart';
 import '../adapter/agent_stats.dart';
 import '../adapter/store_server_launch.dart';
+import '../../cli_detection/data/saved_readings.dart';
 import '../../cli_detection/data/store_scan_slots.dart';
 import '../../cli_detection/data/store_session_reader.dart';
 
@@ -170,7 +171,10 @@ class ClaudeStoreReader implements StoreSessionReader, SessionStatsReader {
     // throughout the file (1,034 times in the owner's largest) so only the
     // newest matters, and `cwd`, the preview and the entrypoint are first-wins
     // and already known.
-    final resume = cached != null && stat.size >= cached.consumed
+    final resume =
+        cached != null &&
+            stat.size >= cached.consumed &&
+            await anchorHolds(file, cached.consumed, cached.anchor)
         ? cached
         : null;
     var aiTitle = resume?.aiTitle;
@@ -185,6 +189,7 @@ class ClaudeStoreReader implements StoreSessionReader, SessionStatsReader {
     final counters = resume?.counters ?? _ClaudeCounters();
 
     var readable = true;
+    var anchor = Uint8List(0);
     try {
       // Byte-accurate rather than `LineSplitter`, because the offset to resume
       // from has to be a byte offset that lands on a line boundary — a file
@@ -236,6 +241,7 @@ class ClaudeStoreReader implements StoreSessionReader, SessionStatsReader {
       // Whatever is left has no newline after it: a record still being written.
       // It is deliberately not counted as consumed, so the next scan reads it
       // whole rather than resuming inside it.
+      anchor = await anchorBefore(file, consumed);
     } catch (_) {
       // Corrupt or unreadable — keep whatever was collected.
       readable = false;
@@ -245,6 +251,7 @@ class ClaudeStoreReader implements StoreSessionReader, SessionStatsReader {
       size: stat.size,
       modified: stat.modified,
       consumed: consumed,
+      anchor: anchor,
       aiTitle: aiTitle,
       customTitle: customTitle,
       preview: preview,
@@ -256,7 +263,8 @@ class ClaudeStoreReader implements StoreSessionReader, SessionStatsReader {
     // the next scan rather than being frozen at whatever it managed to say.
     // One that simply has no `cwd` yet *is* remembered: it still grows, and a
     // size change is what brings it back.
-    if (readable) _cache._store(path, entry);
+    // The entry resumed from goes too: its counters were moved past it.
+    readable ? _cache._store(path, entry) : _cache._forget(path);
     return entry;
   }
 
@@ -295,6 +303,7 @@ class _ClaudeStoreEntry {
     required this.size,
     required this.modified,
     required this.consumed,
+    required this.anchor,
     required this.aiTitle,
     required this.customTitle,
     required this.preview,
@@ -310,6 +319,9 @@ class _ClaudeStoreEntry {
   /// when it ends mid-record, so a resume cannot start inside one.
   final int consumed;
 
+  /// The bytes ending at [consumed]; see [anchorBefore].
+  final Uint8List anchor;
+
   final String? aiTitle;
   final String? customTitle;
   final String preview;
@@ -320,6 +332,35 @@ class _ClaudeStoreEntry {
   final _ClaudeCounters counters;
 
   SessionStats get stats => counters.toStats();
+
+  Map<String, Object?> toSaved() => {
+    'size': size,
+    'modified': savedTime(modified),
+    'consumed': consumed,
+    'anchor': savedBytes(anchor),
+    'aiTitle': aiTitle,
+    'customTitle': customTitle,
+    'preview': preview,
+    'cwd': cwd,
+    'entrypoint': entrypoint,
+    'counters': counters.toSaved(),
+  };
+
+  static _ClaudeStoreEntry fromSaved(Map<String, Object?> saved) =>
+      _ClaudeStoreEntry(
+        size: saved['size']! as int,
+        modified: timeSaved(saved['modified'])!,
+        consumed: saved['consumed']! as int,
+        anchor: bytesSaved(saved['anchor']),
+        aiTitle: saved['aiTitle'] as String?,
+        customTitle: saved['customTitle'] as String?,
+        preview: saved['preview']! as String,
+        cwd: saved['cwd'] as String?,
+        entrypoint: saved['entrypoint'] as String?,
+        counters: _ClaudeCounters.fromSaved(
+          saved['counters']! as Map<String, Object?>,
+        ),
+      );
 
   DetectedSession? toSession(
     String path,
@@ -348,6 +389,61 @@ class _ClaudeStoreEntry {
 /// tally from where the last one stopped instead of starting over — the same
 /// bargain the byte offset makes, applied to the numbers.
 class _ClaudeCounters {
+  _ClaudeCounters();
+
+  factory _ClaudeCounters.fromSaved(Map<String, Object?> saved) {
+    final counters = _ClaudeCounters()
+      ..turns = saved['turns']! as int
+      ..replies = saved['replies']! as int
+      ..toolCalls = saved['toolCalls']! as int
+      ..inputTokens = saved['input']! as int
+      ..outputTokens = saved['output']! as int
+      ..cacheCreatedTokens = saved['cacheCreated']! as int
+      ..cacheReadTokens = saved['cacheRead']! as int
+      ..reasoningTokens = saved['reasoning']! as int
+      ..sawUsage = saved['sawUsage']! as bool
+      ..sawThinking = saved['sawThinking']! as bool
+      ..lastPromptTokens = saved['lastPrompt'] as int?
+      ..firstAt = timeSaved(saved['firstAt'], utc: true)
+      ..lastAt = timeSaved(saved['lastAt'], utc: true)
+      ..lastReplyId = saved['lastReplyId'] as String?;
+    counters.toolCallsByName.addAll(countsSaved(saved['tools']));
+    counters.outputPerTurn.addAll((saved['outputPerTurn']! as List).cast());
+    counters.reasoningPerTurn.addAll(
+      (saved['reasoningPerTurn']! as List).cast(),
+    );
+    for (final MapEntry(:key, :value) in (saved['models']! as Map).entries) {
+      final [input, output, created, read] = (value as List).cast<int>();
+      counters.byModel[key as String] = _ModelTally()
+        ..add(input, output, created, read);
+    }
+    return counters;
+  }
+
+  Map<String, Object?> toSaved() => {
+    'turns': turns,
+    'replies': replies,
+    'toolCalls': toolCalls,
+    'input': inputTokens,
+    'output': outputTokens,
+    'cacheCreated': cacheCreatedTokens,
+    'cacheRead': cacheReadTokens,
+    'reasoning': reasoningTokens,
+    'sawUsage': sawUsage,
+    'sawThinking': sawThinking,
+    'lastPrompt': lastPromptTokens,
+    'firstAt': savedTime(firstAt),
+    'lastAt': savedTime(lastAt),
+    'lastReplyId': lastReplyId,
+    'tools': toolCallsByName,
+    'outputPerTurn': outputPerTurn,
+    'reasoningPerTurn': reasoningPerTurn,
+    'models': {
+      for (final MapEntry(:key, :value) in byModel.entries)
+        key: [value.input, value.output, value.cacheCreated, value.cacheRead],
+    },
+  };
+
   int turns = 0;
   int replies = 0;
   int toolCalls = 0;
@@ -547,13 +643,39 @@ class _ModelTally {
 class ClaudeStoreCache {
   /// The process-wide one. A scan is only cheaper than the last if it remembers
   /// across passes.
-  static final ClaudeStoreCache shared = ClaudeStoreCache();
+  static final ClaudeStoreCache shared = ClaudeStoreCache(
+    saved: () => SavedReadings.here,
+  );
+
+  ClaudeStoreCache({SavedReadings? Function()? saved}) : _saved = saved;
+
+  /// What outlives the process, when anything does.
+  final SavedReadings? Function()? _saved;
+
+  /// Names what [_ClaudeStoreEntry.toSaved] wrote. **Raise it whenever what is
+  /// read or counted changes**, or old counts are carried on.
+  static const String _savedAs = 'claude.1';
 
   final Map<String, _ClaudeStoreEntry> _byPath = {};
 
-  _ClaudeStoreEntry? _lookup(String path) => _byPath[path];
+  _ClaudeStoreEntry? _lookup(String path) {
+    final held = _byPath[path];
+    if (held != null) return held;
+    final saved = _saved?.call()?.load(_savedAs, path);
+    if (saved == null) return null;
+    try {
+      return _byPath[path] = _ClaudeStoreEntry.fromSaved(saved);
+    } on Object {
+      return null;
+    }
+  }
 
-  void _store(String path, _ClaudeStoreEntry entry) => _byPath[path] = entry;
+  void _store(String path, _ClaudeStoreEntry entry) {
+    _byPath[path] = entry;
+    _saved?.call()?.save(_savedAs, path, entry.consumed, entry.toSaved);
+  }
+
+  void _forget(String path) => _byPath.remove(path);
 
   /// Entries held — the cost claim, and what a test asserts on.
   int get length => _byPath.length;

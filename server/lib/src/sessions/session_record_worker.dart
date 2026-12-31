@@ -7,8 +7,10 @@ import 'package:agent_cli/descriptors.dart'
         SessionStatsReader,
         StoreServerFileChange,
         TranscriptFileEdits;
-import 'package:agent_cli/read.dart' show TranscriptEditsReader;
+import 'package:agent_cli/read.dart' show SavedReadings, TranscriptEditsReader;
 import 'package:agent_cli/usage.dart' show SessionStats;
+
+import 'saved_readings_db.dart';
 
 /// What reads whole session records: counts, and the files they changed.
 abstract interface class SessionRecordScans {
@@ -81,7 +83,15 @@ class InlineRecordScans implements SessionRecordScans {
 /// terminal's keys and output for as long as it took. Reads on the calling
 /// isolate only when a worker cannot be started.
 class SessionRecordWorker implements SessionRecordScans {
-  SessionRecordWorker({this.registry = AgentRegistry.builtIn, this.log});
+  SessionRecordWorker({
+    this.registry = AgentRegistry.builtIn,
+    this.savedReadings,
+    this.log,
+  });
+
+  /// The file the worker keeps what it read in (`savedReadingsFile`); null
+  /// reads every record whole after a restart.
+  final String? savedReadings;
 
   final AgentRegistry registry;
   final void Function(String message)? log;
@@ -150,7 +160,7 @@ class SessionRecordWorker implements SessionRecordScans {
     try {
       _isolate = await Isolate.spawn(
         _recordWorkerMain,
-        (replies.sendPort, registry),
+        (replies.sendPort, registry, savedReadings),
         debugName: 'karmashala.records',
         onExit: replies.sendPort,
       );
@@ -188,8 +198,9 @@ Future<Object?> _run(
   String path,
 ) => what == 'stats' ? scans.stats(agentId, path) : scans.edits(agentId, path);
 
-void _recordWorkerMain((SendPort, AgentRegistry) start) {
-  final (replies, registry) = start;
+void _recordWorkerMain((SendPort, AgentRegistry, String?) start) {
+  final (replies, registry, saved) = start;
+  if (saved != null) SavedReadings.here = SavedReadingsDb.open(saved);
   final jobs = ReceivePort('karmashala.records.jobs');
   replies.send(jobs.sendPort);
   final scans = InlineRecordScans(registry);

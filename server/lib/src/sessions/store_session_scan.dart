@@ -5,6 +5,8 @@ import 'package:agent_cli/descriptors.dart';
 import 'package:agent_cli/read.dart';
 import 'package:sqlite3/sqlite3.dart';
 
+import 'saved_readings_db.dart';
+
 /// Every conversation the agents' stores on this server's machines hold.
 typedef StoreScan = Future<List<DetectedSession>> Function();
 
@@ -72,6 +74,7 @@ class StoreSessionReaders {
 class StoreSessionScanner {
   StoreSessionScanner({
     required this.locate,
+    this.savedReadings,
     bool useWorker = true,
     void Function(String message)? log,
   }) : _useWorker = useWorker,
@@ -80,6 +83,10 @@ class StoreSessionScanner {
   /// Where each machine's stores are (`CliStoreLocator.locate` over the
   /// server's environments).
   final Future<List<CliStore>> Function() locate;
+
+  /// The file the worker keeps what it read in (`savedReadingsFile`); null
+  /// reads every store whole after a restart.
+  final String? savedReadings;
   final void Function(String message)? _log;
   bool _useWorker;
 
@@ -137,9 +144,9 @@ class StoreSessionScanner {
           }
       }
     });
-    _isolate = await Isolate.spawn<SendPort>(
+    _isolate = await Isolate.spawn(
       _scanWorkerMain,
-      replies.sendPort,
+      (replies.sendPort, savedReadings),
       debugName: 'karmashala.session-sync.scan',
       onExit: replies.sendPort,
     );
@@ -164,7 +171,9 @@ class StoreSessionScanner {
   }
 }
 
-void _scanWorkerMain(SendPort replies) {
+void _scanWorkerMain((SendPort, String?) start) {
+  final (replies, saved) = start;
+  if (saved != null) SavedReadings.here = SavedReadingsDb.open(saved);
   final jobs = ReceivePort('karmashala.session-sync.scan.jobs');
   replies.send(jobs.sendPort);
   final readers = StoreSessionReaders();

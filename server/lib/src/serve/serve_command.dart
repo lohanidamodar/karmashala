@@ -141,6 +141,7 @@ import '../sessions/idle_agent_sleep.dart';
 import '../sessions/session_ends_with_server.dart';
 import '../sessions/session_media.dart';
 import '../sessions/session_message_transcripts.dart';
+import '../sessions/saved_readings_db.dart';
 import '../sessions/session_record_readings.dart';
 import '../sessions/session_record_worker.dart';
 import '../sessions/session_records.dart';
@@ -1247,6 +1248,7 @@ Future<int> _serve(
     panes: terminals,
     openFiles: sessionOpenFilesOnThisMachine(),
     wsl: wsl,
+    savedReadings: savedReadingsFile(dataDirectory),
     log: (message) => errSink.writeln('karmashala_host: $message'),
   );
   terminals.onPanesChanged = sessionSync.panesChanged;
@@ -2091,6 +2093,7 @@ Future<int> _serve(
     speaksAcp: speaksAcp,
     scans: SessionRecordWorker(
       registry: transcripts.registry,
+      savedReadings: savedReadingsFile(dataDirectory),
       log: (message) => errSink.writeln('karmashala_host: $message'),
     ),
   );

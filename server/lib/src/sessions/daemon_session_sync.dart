@@ -61,6 +61,7 @@ class DaemonSessionSync {
     this.openFiles,
     this.openFilesEvery = kOpenFilesInterval,
     this.wsl,
+    String? savedReadings,
     void Function(String message)? log,
   }) : rows = SessionSyncRows(database, data, log: log),
        _clock = clock,
@@ -68,7 +69,11 @@ class DaemonSessionSync {
     final locate =
         locateStores ?? _machineStores(database, wsl ?? WslRunning());
     _scanner = scan == null
-        ? StoreSessionScanner(locate: locate, log: log)
+        ? StoreSessionScanner(
+            locate: locate,
+            savedReadings: savedReadings,
+            log: log,
+          )
         : null;
     _scan = scan ?? _scanner!.scan;
     adoption = SessionAdoption(

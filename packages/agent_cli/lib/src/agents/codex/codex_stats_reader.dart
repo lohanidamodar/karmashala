@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import '../../cli_detection/data/saved_readings.dart';
 import '../../cli_detection/domain/session_stats.dart';
 import '../adapter/agent_stats.dart';
 
@@ -76,7 +77,7 @@ class CodexStatsReader implements SessionStatsReader {
     }
     if (stat.type == FileSystemEntityType.notFound) return null;
 
-    final cached = _cache._byPath[filePath];
+    final cached = _cache._lookup(filePath);
     if (cached != null &&
         cached.size == stat.size &&
         cached.modified == stat.modified) {
@@ -85,7 +86,10 @@ class CodexStatsReader implements SessionStatsReader {
 
     // Only a rollout that *shrank* is read again from the top: a file replaced
     // under the same name is a different conversation.
-    final resume = cached != null && stat.size >= cached.consumed
+    final resume =
+        cached != null &&
+            stat.size >= cached.consumed &&
+            await anchorHolds(file, cached.consumed, cached.anchor)
         ? cached
         : null;
     final counters = resume?.counters.copy() ?? CodexStatsCounters();
@@ -94,11 +98,21 @@ class CodexStatsReader implements SessionStatsReader {
     final scan = await _scanForward(file, from: from, counters: counters);
     if (!scan.readable) return counters.toStats();
 
-    _cache._byPath[filePath] = _CodexStatsEntry(
-      size: stat.size,
-      modified: stat.modified,
-      consumed: scan.consumed,
-      counters: counters,
+    final Uint8List anchor;
+    try {
+      anchor = await anchorBefore(file, scan.consumed);
+    } on FileSystemException {
+      return counters.toStats();
+    }
+    _cache._store(
+      filePath,
+      _CodexStatsEntry(
+        size: stat.size,
+        modified: stat.modified,
+        consumed: scan.consumed,
+        anchor: anchor,
+        counters: counters,
+      ),
     );
     return counters.toStats();
   }
@@ -350,11 +364,37 @@ class _CodexScan {
 /// Shared by default: the saving is across *openings* of the stats dialog, and
 /// a fresh cache each time would re-read the rollout it just read.
 class CodexStatsCache {
-  CodexStatsCache();
+  CodexStatsCache({SavedReadings? Function()? saved}) : _saved = saved;
 
-  static final CodexStatsCache shared = CodexStatsCache();
+  static final CodexStatsCache shared = CodexStatsCache(
+    saved: () => SavedReadings.here,
+  );
+
+  /// What outlives the process, when anything does.
+  final SavedReadings? Function()? _saved;
+
+  /// Names what [_CodexStatsEntry.toSaved] wrote. **Raise it whenever what is
+  /// counted changes**, or old counts are carried on.
+  static const String _savedAs = 'codex.1';
 
   final Map<String, _CodexStatsEntry> _byPath = {};
+
+  _CodexStatsEntry? _lookup(String path) {
+    final held = _byPath[path];
+    if (held != null) return held;
+    final saved = _saved?.call()?.load(_savedAs, path);
+    if (saved == null) return null;
+    try {
+      return _byPath[path] = _CodexStatsEntry.fromSaved(saved);
+    } on Object {
+      return null;
+    }
+  }
+
+  void _store(String path, _CodexStatsEntry entry) {
+    _byPath[path] = entry;
+    _saved?.call()?.save(_savedAs, path, entry.consumed, entry.toSaved);
+  }
 
   /// Entries held — the cost claim, and what a test asserts on.
   int get length => _byPath.length;
@@ -367,6 +407,7 @@ class _CodexStatsEntry {
     required this.size,
     required this.modified,
     required this.consumed,
+    required this.anchor,
     required this.counters,
   });
 
@@ -377,12 +418,72 @@ class _CodexStatsEntry {
   /// start inside a record the CLI was still writing.
   final int consumed;
 
+  /// The bytes ending at [consumed]; see [anchorBefore].
+  final Uint8List anchor;
+
   final CodexStatsCounters counters;
+
+  Map<String, Object?> toSaved() => {
+    'size': size,
+    'modified': savedTime(modified),
+    'consumed': consumed,
+    'anchor': savedBytes(anchor),
+    'counters': counters.toSaved(),
+  };
+
+  static _CodexStatsEntry fromSaved(Map<String, Object?> saved) =>
+      _CodexStatsEntry(
+        size: saved['size']! as int,
+        modified: timeSaved(saved['modified'])!,
+        consumed: saved['consumed']! as int,
+        anchor: bytesSaved(saved['anchor']),
+        counters: CodexStatsCounters.fromSaved(
+          saved['counters']! as Map<String, Object?>,
+        ),
+      );
 }
 
 /// The running tally for one rollout.
 class CodexStatsCounters {
   CodexStatsCounters();
+
+  factory CodexStatsCounters.fromSaved(Map<String, Object?> saved) =>
+      CodexStatsCounters()
+        ..turns = saved['turns']! as int
+        ..replies = saved['replies']! as int
+        ..toolCalls = saved['toolCalls']! as int
+        ..inputTokens = saved['input'] as int?
+        ..cachedInputTokens = saved['cachedInput'] as int?
+        ..cacheWriteTokens = saved['cacheWrite'] as int?
+        ..outputTokens = saved['output'] as int?
+        ..reasoningTokens = saved['reasoning'] as int?
+        ..contextWindow = saved['contextWindow'] as int?
+        ..lastPromptTokens = saved['lastPrompt'] as int?
+        ..toolCallsByName = countsSaved(saved['tools'])
+        ..outputPerTurn = [...(saved['outputPerTurn']! as List).cast<int>()]
+        ..reasoningPerTurn = [
+          ...(saved['reasoningPerTurn']! as List).cast<int>(),
+        ]
+        ..firstAt = timeSaved(saved['firstAt'], utc: true)
+        ..lastAt = timeSaved(saved['lastAt'], utc: true);
+
+  Map<String, Object?> toSaved() => {
+    'turns': turns,
+    'replies': replies,
+    'toolCalls': toolCalls,
+    'input': inputTokens,
+    'cachedInput': cachedInputTokens,
+    'cacheWrite': cacheWriteTokens,
+    'output': outputTokens,
+    'reasoning': reasoningTokens,
+    'contextWindow': contextWindow,
+    'lastPrompt': lastPromptTokens,
+    'tools': toolCallsByName,
+    'outputPerTurn': outputPerTurn,
+    'reasoningPerTurn': reasoningPerTurn,
+    'firstAt': savedTime(firstAt),
+    'lastAt': savedTime(lastAt),
+  };
 
   int turns = 0;
   int replies = 0;
