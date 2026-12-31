@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:agent_cli/process.dart';
+import '../domain/device_target.dart';
 import '../domain/android_device.dart';
 import '../domain/device_action.dart';
 import '../domain/device_driver.dart';
@@ -381,7 +382,8 @@ class AdbService {
   /// Captures the screen as PNG bytes. Goes device-file → `adb pull` rather than
   /// `exec-out screencap -p`: the runner decodes stdout as text and corrupts it.
   Future<Uint8List> screenshot(String serial, {String? hostPath}) async {
-    final scratch = 'karmashala_screen_${scratchFileStamp()}.png';
+    final scratch =
+        'karmashala_screen_${fileSafeDeviceId(serial)}_${scratchFileStamp()}.png';
     final devicePath = '$deviceTempDirectory/$scratch';
     final capture = await runner.run(
       _forDevice(serial, ['shell', 'screencap', '-p', devicePath]),
@@ -708,8 +710,9 @@ class AdbService {
             return '';
           },
           onNonMatch: (piece) {
-            if (piece.isNotEmpty)
+            if (piece.isNotEmpty) {
               commands.add(['text', encodeInputText(piece)]);
+            }
             return '';
           },
         );
