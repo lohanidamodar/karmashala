@@ -229,7 +229,7 @@ class AgentHookInstaller {
     if (spec == null) return false;
 
     var changed = false;
-    await _rewrite(descriptor, storeHome, (hooks) {
+    bool dropOurs(Map<String, Object?> hooks) {
       for (final event in hooks.keys.toList()) {
         final current = hooks[event];
         // Not a list: not a shape this app ever wrote, and casting it would
@@ -245,7 +245,15 @@ class AgentHookInstaller {
         }
       }
       return changed;
-    });
+    }
+
+    try {
+      await _rewrite(descriptor, storeHome, dropOurs);
+    } on _HooksNotAnObject {
+      // No entry in there names our files, so the token still goes.
+      await _removeGeneratedFiles(descriptor, storeHome);
+      rethrow;
+    }
     // The script and the endpoint file go with them — that file is the only one
     // holding a bearer token. Removed whichever way the config edit went.
     if (await _removeGeneratedFiles(descriptor, storeHome)) changed = true;
@@ -723,6 +731,11 @@ class AgentHookInstaller {
     if (decoded is! Map<String, Object?>) {
       throw const FormatException('Agent config root is not a JSON object');
     }
+    // The person's value, whatever it is: read as empty, it would be replaced.
+    final key = descriptor.hooks!.configKey;
+    if (decoded.containsKey(key) && decoded[key] is! Map<String, Object?>) {
+      throw _HooksNotAnObject(key, file.path);
+    }
     return (trimmed, decoded);
   }
 
@@ -901,6 +914,12 @@ class AgentHookInstaller {
     }
     if (entry['command'] is String) yield entry['command']! as String;
   }
+}
+
+/// A config whose hooks are in a shape this app cannot add to.
+class _HooksNotAnObject extends FormatException {
+  _HooksNotAnObject(String key, String path)
+    : super('"$key" in $path is not a JSON object, so it was not changed');
 }
 
 /// Move [staged] onto [destination], replacing it. Verified across

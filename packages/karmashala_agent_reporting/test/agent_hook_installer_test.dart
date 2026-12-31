@@ -326,6 +326,41 @@ void main() {
     expect(configFile().readAsStringSync(), '{ not json');
   });
 
+  for (final held in ['["mine"]', '"mine"', 'null']) {
+    test('hooks that are $held are refused and left untouched', () async {
+      // The abandoned block makes even an uninstall want to write.
+      final text = '{"hooks": $held, "chitragupta": {}, "model": "opus"}';
+      configFile().writeAsStringSync(text);
+      final refused = throwsA(
+        isA<FormatException>().having(
+          (error) => error.message,
+          'message',
+          allOf(contains('"hooks"'), contains(configFile().path)),
+        ),
+      );
+
+      await expectLater(
+        installer.install(
+          descriptor: claude,
+          storeHome: home.path,
+          endpoint: endpoint,
+          environment: EnvironmentKind.windowsNative,
+        ),
+        refused,
+      );
+      expect(home.listSync(), hasLength(1), reason: 'no script, no token');
+
+      // An uninstall still takes the token away: nothing can be calling it.
+      endpointFile().writeAsStringSync('token=tok');
+      await expectLater(
+        installer.uninstall(descriptor: claude, storeHome: home.path),
+        refused,
+      );
+      expect(endpointFile().existsSync(), isFalse);
+      expect(configFile().readAsStringSync(), text);
+    });
+  }
+
   test('uninstall on a config we never touched is a no-op', () async {
     configFile().writeAsStringSync('{"model": "opus"}');
 
