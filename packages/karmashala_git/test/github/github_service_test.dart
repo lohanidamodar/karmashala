@@ -390,6 +390,17 @@ void main() {
       );
     });
 
+    test('an origin that could not be read is asked for again', () async {
+      final answers = git.responder;
+      git.responder = (_) =>
+          const CommandResult(exitCode: 2, stdout: '', stderr: 'no origin');
+      final gh = service();
+      await expectLater(gh.remoteOf(repo), throwsA(isA<GitHubException>()));
+
+      git.responder = answers;
+      expect((await gh.remoteOf(repo)).slug, 'o/r');
+    });
+
     test(
       'forgePolicyFor asks GraphQL with the repository and number',
       () async {

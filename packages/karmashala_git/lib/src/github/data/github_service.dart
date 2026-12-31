@@ -426,8 +426,14 @@ class GitHubService {
   final Map<String, Future<RemoteRepo>> _remotes = {};
 
   /// The GitHub repository `origin` names for [repo].
-  Future<RemoteRepo> remoteOf(EnvironmentPath repo) =>
-      _remotes['${repo.environmentId} ${repo.path}'] ??= _readRemote(repo);
+  Future<RemoteRepo> remoteOf(EnvironmentPath repo) {
+    final key = '${repo.environmentId} ${repo.path}';
+    return _remotes[key] ??= _readRemote(repo).onError<Object>((error, stack) {
+      // Not kept: origin may be added, or a stopped WSL answer, a moment on.
+      _remotes.remove(key);
+      Error.throwWithStackTrace(error, stack);
+    });
+  }
 
   Future<RemoteRepo> _readRemote(EnvironmentPath repo) async {
     final url = await _git(repo, const ['remote', 'get-url', 'origin']);
