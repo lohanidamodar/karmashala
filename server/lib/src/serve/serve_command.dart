@@ -2127,7 +2127,7 @@ Future<int> _serve(
       }
       if (path == null) return null;
       try {
-        return await File(path).readAsLines();
+        return await readRecordLines(path);
       } on FileSystemException {
         return null;
       }

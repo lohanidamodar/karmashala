@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 
 import 'package:agent_cli/descriptors.dart'
     show
+        AgentActiveModel,
         ActiveModelReading,
         AgentStoreActiveModel,
         AgentQuestionSet,
@@ -359,8 +360,7 @@ class SessionRecordReadings {
       final size = await file.length();
       // A wider look only when one long turn hides the last model named.
       for (final bytes in const [262144, 4194304]) {
-        final tail = await _tail(file, bytes: bytes);
-        final reading = reader.latestIn(const LineSplitter().convert(tail));
+        final reading = await _latestModel(reader, file.path, bytes);
         if (reading != null) return reading;
         if (size <= bytes) return null;
       }
@@ -451,6 +451,19 @@ class SessionRecordReadings {
 }
 
 /// The end of a record: a question is the newest thing in it while open.
+/// The newest model in the last [bytes] of the record at [path]. The wide look
+/// is another isolate's: splitting megabytes here holds up every terminal.
+Future<ActiveModelReading?> _latestModel(
+  AgentActiveModel reader,
+  String path,
+  int bytes,
+) {
+  Future<ActiveModelReading?> read() async => reader.latestIn(
+    const LineSplitter().convert(await _tail(File(path), bytes: bytes)),
+  );
+  return bytes > 262144 ? Isolate.run(read) : read();
+}
+
 Future<String> _tail(File file, {int bytes = 65536}) async {
   final handle = await file.open();
   try {

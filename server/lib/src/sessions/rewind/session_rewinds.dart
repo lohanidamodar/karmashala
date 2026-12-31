@@ -1,3 +1,6 @@
+import 'dart:io';
+import 'dart:isolate';
+
 import 'package:agent_cli/descriptors.dart'
     show
         AgentRegistry,
@@ -54,6 +57,12 @@ abstract interface class RewindFiles {
 /// One turn the transcript shows: the person's words, and whether a rewind
 /// already folded it.
 typedef _Turn = ({String text, bool rewound});
+
+/// An agent's whole record at [path], for [SessionRewinds.transcriptLines].
+/// Another isolate's work: a long record is hundreds of megabytes, and every
+/// terminal waits on this one.
+Future<List<String>> readRecordLines(String path) =>
+    Isolate.run(() => File(path).readAsLines());
 
 /// **Rewinding a session to before one of the person's messages**, owned by
 /// the server (`sessions.rewind`, `session_rewind`): its files back from

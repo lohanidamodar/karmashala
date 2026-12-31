@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:agent_cli/descriptors.dart';
 import 'package:agent_cli/process.dart' show EnvironmentPath;
@@ -128,6 +129,17 @@ final _record = [
 ];
 
 void main() {
+  test('a record is read whole; one that is gone is a file error', () async {
+    final dir = Directory.systemTemp.createTempSync('rewind-lines');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final record = File('${dir.path}/r.jsonl')..writeAsStringSync('a\nb\n');
+    expect(await readRecordLines(record.path), ['a', 'b']);
+    await expectLater(
+      readRecordLines('${dir.path}/gone.jsonl'),
+      throwsA(isA<FileSystemException>()),
+    );
+  });
+
   late AppDatabase database;
   late SessionMessageDao messages;
   late List<String> events;
