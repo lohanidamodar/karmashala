@@ -25,7 +25,7 @@ dependencies:
   xterm2:
     git:
       url: https://github.com/lohanidamodar/xterm2.git
-      ref: 35121aa3c0f8b0c1a405a79fcfd3761a6cc08e6b
+      ref: 2514e725eff2281576df58e6c8eed623363ef198
   # A pane paints into a frame: `SchedulerBinding`, `ChangeNotifier`, and the
   # `painting` layer the cast renderer draws its frames with.
   flutter:

@@ -1794,20 +1794,20 @@ packages:
     dependency: transitive
     description:
       path: "."
-      ref: "35121aa3c0f8b0c1a405a79fcfd3761a6cc08e6b"
-      resolved-ref: "35121aa3c0f8b0c1a405a79fcfd3761a6cc08e6b"
+      ref: "2514e725eff2281576df58e6c8eed623363ef198"
+      resolved-ref: "2514e725eff2281576df58e6c8eed623363ef198"
       url: "https://github.com/lohanidamodar/xterm2.git"
     source: git
-    version: "5.4.0"
+    version: "5.6.0"
   xterm2_core:
     dependency: transitive
     description:
       path: core
-      ref: "35121aa3c0f8b0c1a405a79fcfd3761a6cc08e6b"
-      resolved-ref: "35121aa3c0f8b0c1a405a79fcfd3761a6cc08e6b"
+      ref: "2514e725eff2281576df58e6c8eed623363ef198"
+      resolved-ref: "2514e725eff2281576df58e6c8eed623363ef198"
       url: "https://github.com/lohanidamodar/xterm2.git"
     source: git
-    version: "1.0.0"
+    version: "1.1.0"
   yaml:
     dependency: transitive
     description:
