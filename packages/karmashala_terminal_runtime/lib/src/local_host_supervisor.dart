@@ -165,6 +165,10 @@ class LocalHostSupervisor {
   var _attempts = 0;
   var _busy = false;
 
+  /// A loss reported while a start or a look was under way: the reading that
+  /// ends it can be from just before, and nothing else would notice.
+  String? _lostMeanwhile;
+
   /// Whether the stop was a crash loop rather than a missing binary.
   var _crashLoop = false;
 
@@ -211,10 +215,12 @@ class LocalHostSupervisor {
   void hostLost(String why, {List<String>? output}) {
     if (_disposed) return;
     if (output != null && output.isNotEmpty) _lastOutput = output;
+    if (_busy || _state.phase == HostSupervisionPhase.starting) {
+      _lostMeanwhile = why;
+      return;
+    }
     // Already on it, not started yet, or left to the person.
-    if (_busy ||
-        _state.phase == HostSupervisionPhase.idle ||
-        _state.phase == HostSupervisionPhase.starting ||
+    if (_state.phase == HostSupervisionPhase.idle ||
         _state.phase == HostSupervisionPhase.restarting ||
         _state.phase == HostSupervisionPhase.stopped) {
       return;
@@ -323,6 +329,7 @@ class LocalHostSupervisor {
 
   Future<void> _confirmLoss(String why) async {
     _busy = true;
+    _lostMeanwhile = null;
     final seen = await _measure(() => access.observe());
     _busy = false;
     if (_disposed) return;
@@ -366,6 +373,8 @@ class LocalHostSupervisor {
   /// announced on [restarted] unless [announce] is false.
   void _settle(HostDeployment reading, {String? why, bool announce = true}) {
     _next?.cancel();
+    final lost = _lostMeanwhile;
+    _lostMeanwhile = null;
     if (reading.isReady && !reading.hostOutdated) {
       final replaced =
           _state.phase != HostSupervisionPhase.running ||
@@ -380,6 +389,7 @@ class LocalHostSupervisor {
       }
       _set(HostSupervisionPhase.running, reading: reading);
       if (replaced && announce) _restarted.add(reading);
+      if (lost != null) unawaited(_confirmLoss(lost));
       return;
     }
     if (reading.hostOutdated) {
@@ -411,7 +421,8 @@ class LocalHostSupervisor {
   }
 
   void _scheduleAttempt(String why, {HostDeployment? reading}) {
-    if (_disposed) return;
+    // Stopped by the person while this was being measured.
+    if (_disposed || _heldStopped) return;
     _next?.cancel();
     final output = _lastOutput.isNotEmpty
         ? _lastOutput

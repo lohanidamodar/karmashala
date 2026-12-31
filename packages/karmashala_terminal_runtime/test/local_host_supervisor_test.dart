@@ -208,6 +208,64 @@ void main() {
     );
   });
 
+  test('a host that dies as its start is being read is not left for '
+      'running', () async {
+    final hosts = <_Host>[];
+    final processes = <_ServeProcess>[];
+    late final _AfterReading access;
+    access = _AfterReading(
+      paths: paths,
+      executable: LocalHostExecutable(executableDirectory: home.path),
+      startServe: (_) async {
+        hosts.add(await serve());
+        processes.add(_ServeProcess(banner()));
+        return processes.last;
+      },
+      afterReading: () async {
+        if (hosts.length > 1) return;
+        await hosts.single.kill();
+        final exited = access.serveExited.first;
+        processes.single.exit('panic: boom');
+        await exited;
+      },
+    );
+    anExecutable();
+    final supervisor = supervise(access);
+    final restarted = supervisor.restarted.first;
+
+    await supervisor.start();
+    await restarted.timeout(const Duration(seconds: 5));
+    expect(hosts, hasLength(2));
+    expect(supervisor.state.phase, HostSupervisionPhase.running);
+  });
+
+  test('a host the person stops while its loss is being checked stays '
+      'stopped', () async {
+    var starts = 0;
+    final host = await serve();
+    final access = LocalHostSessionAccess(
+      paths: paths,
+      executable: LocalHostExecutable(executableDirectory: home.path),
+      startServe: (_) async {
+        starts++;
+        await serve();
+        return _ServeProcess(banner());
+      },
+      stopServe: (_, {required force}) async => null,
+    );
+    anExecutable();
+    final supervisor = supervise(access);
+    await supervisor.start();
+    await host.kill();
+
+    supervisor.hostLost('the lifecycle link to it closed');
+    await supervisor.stopNow();
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+
+    expect(starts, 0);
+    expect(supervisor.state.phase, HostSupervisionPhase.stopped);
+  });
+
   group('a crash loop', () {
     test('a serve that exits before serving every time stops being retried '
         'after the cap, with its own words as the reason', () async {
@@ -809,6 +867,25 @@ class _MismatchedHost {
 
 /// A `serve` started the way the app starts one: detached, with pipes and no
 /// exit code. Its pipes stay open until [exit], as a live host's do.
+/// Runs [afterReading] between a reading being taken and it being given.
+class _AfterReading extends LocalHostSessionAccess {
+  _AfterReading({
+    required super.paths,
+    required super.executable,
+    required super.startServe,
+    required this.afterReading,
+  });
+
+  final Future<void> Function() afterReading;
+
+  @override
+  Future<HostDeployment> deployment() async {
+    final reading = await super.deployment();
+    await afterReading();
+    return reading;
+  }
+}
+
 class _ServeProcess implements Process {
   _ServeProcess(String out, {String stderr = ''}) {
     if (out.isNotEmpty) _out.add(utf8.encode(out));
