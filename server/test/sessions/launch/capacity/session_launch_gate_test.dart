@@ -21,6 +21,7 @@ class _World {
   final live = <SlotHolder>[];
   final percents = <String, double?>{};
   String? stored;
+  int writes = 0;
   final started = <String>[];
   final cancelled = <String>[];
   var _ticks = 0;
@@ -33,7 +34,10 @@ class _World {
       occupants: () => List.of(live),
       clock: clock,
       readQueue: () => stored,
-      writeQueue: (json) => stored = json,
+      writeQueue: (json) {
+        writes++;
+        stored = json;
+      },
       fiveHourPercent: (key) => percents[key],
       names: LaunchScopeNames(
         machine: (id) => id == 'wsl-arch' ? 'WSL · archlinux' : id,
@@ -113,6 +117,20 @@ void main() {
       world.run(world.claim('s$i'));
     }
     expect(world.gate.snapshot().waiters, isEmpty);
+  });
+
+  test('the queue is written when it changes, not on every pump', () {
+    final world = _World(limits: const LaunchLimits(global: 1));
+    world.run(world.claim('a'));
+    final before = world.writes;
+    // Every status move of every session pumps.
+    for (var i = 0; i < 5; i++) {
+      world.gate.pump();
+    }
+    expect(world.writes, before);
+    world.gate.acquire(world.claim('b'));
+    expect(world.writes, before + 1);
+    expect(world.stored, contains('"sessionId":"b"'));
   });
 
   test('concurrent starts never exceed a limit', () {

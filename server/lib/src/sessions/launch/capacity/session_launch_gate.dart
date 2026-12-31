@@ -231,6 +231,7 @@ class SessionLaunchGate {
   final Map<String, String> _reasons = {};
   final StreamController<void> _changes = StreamController.broadcast();
   String? _lastFingerprint;
+  String? _lastPersisted;
   bool _started = false;
   bool _pumping = false;
   bool _pumpAgain = false;
@@ -625,8 +626,14 @@ class SessionLaunchGate {
     }
   }
 
-  void _persist() =>
-      writeQueue?.call(jsonEncode([for (final t in _queue) t.toJson()]));
+  /// Written only when it changed: a pump follows every status move, and each
+  /// write is a commit on the isolate that relays the terminals.
+  void _persist() {
+    final json = jsonEncode([for (final t in _queue) t.toJson()]);
+    if (json == _lastPersisted) return;
+    writeQueue?.call(json);
+    _lastPersisted = json;
+  }
 
   void _announce() {
     if (_changes.isClosed) return;
