@@ -34,10 +34,13 @@ class SessionInput {
     this.resume,
     this.queue,
     this.inputHeld,
+    this.draftPatience = const Duration(seconds: 2),
     this.log,
     DateTime Function()? now,
   }) : _now = now ?? DateTime.now {
-    queue?.deliver = (sessionId, text) => deliverNow(sessionId, text);
+    queue
+      ?..deliver = ((sessionId, text) => deliverNow(sessionId, text))
+      ..setDraftAside = setDraftAside;
   }
 
   final DaemonPromptAnswers prompts;
@@ -56,6 +59,9 @@ class SessionInput {
 
   /// The unsent text row [String]'s terminal input holds, or null.
   final String? Function(String sessionId)? inputHeld;
+
+  /// How long the agent may take to set that text aside ([setDraftAside]).
+  final Duration draftPatience;
   final void Function(String message)? log;
   final DateTime Function() _now;
 
@@ -319,6 +325,40 @@ class SessionInput {
       case MessageDelivery.readBack:
         return const SessionSent(sent: true, via: SessionSent.readBack);
     }
+  }
+
+  /// Sets the text left unsent in [sessionId]'s terminal input aside, so a
+  /// message a person asks to send now can go. Null when there is none, or it
+  /// could not be: the send is then refused in [deliverNow]'s words. What it
+  /// answers is told whether the message was typed; the agent brings the text
+  /// back after a send, and it is asked for back when nothing was.
+  Future<void Function({required bool typed})?> setDraftAside(
+    String sessionId,
+  ) async {
+    final held = inputHeld?.call(sessionId);
+    final stash = prompts.agentOf(sessionId)?.terminal.draftStash;
+    if (held == null || stash == null) return null;
+    final report = prompts.status.refreshTerminalStatus(sessionId)?.report;
+    if ((report?.hasOpenQuestion ?? false) ||
+        (report?.hasOpenPrompt ?? false) ||
+        prompts.status.menuDrawnOn(sessionId) != null) {
+      return null;
+    }
+    final rows = typist.readScreen(sessionId) ?? const <String>[];
+    if (rows.any((row) => row.contains(stash.shown))) return null;
+    bool press() =>
+        prompts.status.typeAsServer(sessionId, utf8.encode(stash.key));
+    if (!press()) return null;
+    final deadline = DateTime.now().add(draftPatience);
+    while (inputHeld?.call(sessionId) != null) {
+      if (DateTime.now().isAfter(deadline)) return null;
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+    }
+    log?.call('sessions.send $sessionId: the unsent text was set aside');
+    return ({required typed}) {
+      if (!typed) press();
+      prompts.status.runningSessionOf(sessionId)?.input.broughtBack(held);
+    };
   }
 
   static String _excerpt(String text) {

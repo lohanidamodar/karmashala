@@ -766,6 +766,18 @@ class GridMatcher {
   String toString() => 'GridMatcher($contains)';
 }
 
+/// The key that sets a composer's unsent text aside and, pressed over an empty
+/// one, brings it back. The agent brings it back itself after the next send.
+class AgentDraftStash {
+  const AgentDraftStash({required this.key, required this.shown});
+
+  final String key;
+
+  /// What the screen says while text is set aside: another draft set aside
+  /// then would take its place.
+  final String shown;
+}
+
 /// **How an agent's TUI measures text and takes typed input** — the two
 /// places a terminal drawing or typing for it must do what the agent does, not
 /// what a shell does. Both default to a shell's behaviour, which is right for
@@ -777,6 +789,7 @@ class AgentTerminalRules {
     this.typedTextArrivesWhole = false,
     this.typedOpeningLeadIn,
     this.takesInputMidTurn = false,
+    this.draftStash,
     this.pastePlaceholder,
     this.evidence,
   });
@@ -790,6 +803,9 @@ class AgentTerminalRules {
   /// by the agent itself — queued by its composer or read at its next step —
   /// so a person's message need not wait for the turn's end.
   final bool takesInputMidTurn;
+
+  /// How the composer sets text typed and not sent aside; null when it cannot.
+  final AgentDraftStash? draftStash;
 
   /// Words typed, on their own, before an opening message typed in: an agent
   /// that takes the opening for a paste reads a message that is only pasted

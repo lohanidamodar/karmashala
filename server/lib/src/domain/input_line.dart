@@ -59,6 +59,11 @@ class InputLine {
       ..write(now.replaceFirst(RegExp(r'\S+\s*$'), ''));
   }
 
+  /// [text] is in the input again, the agent having brought it back.
+  void broughtBack(String text) {
+    if (_text.isEmpty) _text.write(text);
+  }
+
   /// Follows keys the server itself typed: its Enter sends the line too.
   void typedByServer(List<int> bytes) {
     if (bytes.contains(0x0d)) _text.clear();

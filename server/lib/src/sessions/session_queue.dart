@@ -157,6 +157,43 @@ class SessionQueue implements ResumeQueue {
   /// typed now would join it ([QueueHoldKind.typedInput]).
   final String? Function(String sessionId)? inputHeld;
 
+  /// Sets that text aside for a message a person sends now, answering what to
+  /// call once it was typed or refused; null when it stays
+  /// (`SessionInput.setDraftAside`).
+  Future<void Function({required bool typed})?> Function(String sessionId)?
+  setDraftAside;
+
+  /// [send], with text left unsent in the terminal set aside for it. The
+  /// session counts as taken meanwhile, so nothing else is typed first.
+  Future<T> _pastDraft<T>(
+    String sessionId,
+    Future<T> Function() send, {
+    required bool Function(T) typed,
+  }) async {
+    void Function({required bool typed})? back;
+    if (inputHeld?.call(sessionId) != null) {
+      _inFlight.add(sessionId);
+      try {
+        back = await setDraftAside?.call(sessionId);
+      } finally {
+        _inFlight.remove(sessionId);
+      }
+    }
+    var wasTyped = true;
+    try {
+      final result = await send();
+      wasTyped = typed(result);
+      return result;
+    } on DataRefused catch (refusal) {
+      wasTyped =
+          refusal.code != DataRefusalCode.notFound &&
+          refusal.code != DataRefusalCode.conflict;
+      rethrow;
+    } finally {
+      back?.call(typed: wasTyped);
+    }
+  }
+
   /// How often a queue held by typed input looks again.
   final Duration inputRecheck;
   final _inputWatch = <String, Timer>{};
@@ -1258,7 +1295,11 @@ class SessionQueue implements ResumeQueue {
         "this session isn't running, and this server cannot resume it",
       );
     } else {
-      final why = await _deliverHead(sessionId);
+      final why = await _pastDraft(
+        sessionId,
+        () => _deliverHead(sessionId),
+        typed: (why) => dao.getById(head.id)?.state != head.state,
+      );
       if (why != null && dao.getById(head.id)?.state == head.state) {
         throw DataRefused(DataRefusalCode.conflict, why);
       }
@@ -1287,7 +1328,14 @@ class SessionQueue implements ResumeQueue {
     } else {
       _refuseNotRunning(sessionId);
       final midTurn = turns.running(sessionId);
-      final why = await _deliverHead(sessionId);
+      final why = await _pastDraft(
+        sessionId,
+        // Cancelled meanwhile, it must not send the one behind it.
+        () async => dao.getById(id)?.state == QueuedMessageState.queued
+            ? await _deliverHead(sessionId)
+            : 'this message no longer waits',
+        typed: (why) => dao.getById(id)?.state != QueuedMessageState.queued,
+      );
       // Typed into the running turn, it starts none of its own: that turn's
       // end is the one to wait for.
       if (midTurn) _awaitingTurn.remove(sessionId)?.cancel();
@@ -1344,7 +1392,13 @@ class SessionQueue implements ResumeQueue {
     _announce(sessionId);
     var delivered = false;
     try {
-      await deliver(sessionId, [for (final m in claimed) m.text].join('\n\n'));
+      await _pastDraft(sessionId, () async {
+        _inFlight.add(sessionId);
+        await deliver(
+          sessionId,
+          [for (final m in claimed) m.text].join('\n\n'),
+        );
+      }, typed: (_) => true);
       delivered = true;
       for (final message in claimed) {
         _finish(message, QueuedMessageState.delivered);

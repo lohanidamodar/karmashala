@@ -961,8 +961,12 @@ const claudeCodeDescriptor = AgentDescriptor(
     // instructions until you confirm" (probe, 2026-10-04).
     typedOpeningLeadIn: 'Please carry out this request: ',
     takesInputMidTurn: true,
+    draftStash: AgentDraftStash(key: '\x13', shown: 'draft stashed'),
     pastePlaceholder: '[Pasted text #',
     evidence:
+        'Ctrl+S stashes the draft ("draft stashed") and it is back in the '
+        'composer once the next message is sent (2.1.358, '
+        'live_message_send_test.dart, 2026-12-31). '
         'A message typed while Claude Code works is queued by it and taken at '
         'its next step (the owner, 2026-10-05). '
         'Claude Code lays its screen out with string-width, which gives a '

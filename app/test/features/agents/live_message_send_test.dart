@@ -120,6 +120,28 @@ void main() {
       }, timeout: const Timeout(Duration(minutes: 3)));
 
       test(
+        'Ctrl+S sets a draft aside, a message goes, and the draft is kept',
+        () async {
+          final screen = await claudeAtItsComposer();
+          const draft = 'DRAFT-KEPT first line of it';
+          bool holdsDraft() =>
+              composerHolds(rowsOf(screen), markers, 'DRAFT-KEPT');
+          screen.send(draft);
+          await screen.until((_) => holdsDraft(), what: 'the draft typed');
+
+          screen.send('\x13');
+          await screen.until((_) => !holdsDraft(), what: 'the draft set aside');
+
+          final sent = await typistOn(
+            screen,
+          ).typist.deliver('s', 'Reply with the one word: pong');
+          expect(sent, MessageDelivery.readBack);
+          await screen.until((_) => holdsDraft(), what: 'the draft back');
+        },
+        timeout: const Timeout(Duration(minutes: 3)),
+      );
+
+      test(
         'a message sent while the agent works is queued, at one Return',
         () async {
           final screen = await claudeAtItsComposer();
