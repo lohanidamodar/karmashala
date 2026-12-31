@@ -106,6 +106,11 @@ class DeviceRecorder {
   /// Stop cannot each write an outcome for the same recording.
   bool _finishing = false;
 
+  /// Whether a start is still opening its file or process: the state is not
+  /// Active yet, so without this a second start would open another.
+  bool _starting = false;
+  bool _abandoned = false;
+
   /// Whether chunks still belong in the file: the subscription is dropped
   /// rather than awaited (see [_finish]), so one can arrive after the close.
   bool _accepting = false;
@@ -113,6 +118,7 @@ class DeviceRecorder {
   static final AppLogger _log = AppLogger.named('device-recording');
 
   void _set(DeviceRecordingState next) {
+    if (_abandoned) return;
     _current = next;
     onChanged?.call(next);
   }
@@ -137,8 +143,22 @@ class DeviceRecorder {
   Future<void> startLiveViewRecording({
     DeviceRecordingContainer container =
         DeviceRecordingContainer.transportStream,
-  }) async {
-    if (_current is DeviceRecordingActive) return;
+  }) => _exclusively(() => _startLiveViewRecording(container));
+
+  /// Runs one [start] at a time, and none while a recording is active.
+  Future<void> _exclusively(Future<void> Function() start) async {
+    if (_starting || _abandoned || _current is DeviceRecordingActive) return;
+    _starting = true;
+    try {
+      await start();
+    } finally {
+      _starting = false;
+    }
+  }
+
+  Future<void> _startLiveViewRecording(
+    DeviceRecordingContainer container,
+  ) async {
     final source = _source;
     if (source == null) return;
 
@@ -177,6 +197,16 @@ class DeviceRecorder {
       return;
     }
 
+    if (_abandoned) {
+      try {
+        await sink?.close();
+        await mp4?.close();
+      } on Object {
+        // Nothing left to tell.
+      }
+      await _discard(path);
+      return;
+    }
     _sink = sink;
     _mp4 = mp4;
     _container = container;
@@ -198,8 +228,10 @@ class DeviceRecorder {
 
   /// Records a booted simulator with `simctl io … recordVideo`: its live view
   /// is MJPEG, not an encoded stream. macOS only, and never watched working.
-  Future<void> startSimulatorRecording(SimulatorTarget target) async {
-    if (_current is DeviceRecordingActive) return;
+  Future<void> startSimulatorRecording(SimulatorTarget target) =>
+      _exclusively(() => _startSimulatorRecording(target));
+
+  Future<void> _startSimulatorRecording(SimulatorTarget target) async {
     final simctl = this.simctl();
     if (simctl == null) return;
 
@@ -224,6 +256,10 @@ class DeviceRecorder {
       return;
     }
 
+    if (_abandoned) {
+      await _interrupt(process);
+      return;
+    }
     _process = process;
     _chunks = 0;
     _gaps = 0;
@@ -236,7 +272,11 @@ class DeviceRecorder {
     // event: the simulator shut down under it, or simctl refused the request.
     unawaited(
       process.exitCode
-          .then((code) => _finish(endedEarly: _simctlExitReason(code)))
+          .then((code) async {
+            // Only its own recording: an old process may exit late.
+            if (!identical(_process, process)) return;
+            await _finish(endedEarly: _simctlExitReason(code));
+          })
           .catchError((Object _) {}),
     );
   }
@@ -246,8 +286,10 @@ class DeviceRecorder {
   /// (slice 5b). The file is written on the device, pulled here on [stop] and
   /// removed there. `screenrecord` stops by itself at its time limit (180 s):
   /// that is told as a recording that ended early, with what it captured.
-  Future<void> startScreenRecord(AndroidTarget target, AdbService adb) async {
-    if (_current is DeviceRecordingActive) return;
+  Future<void> startScreenRecord(AndroidTarget target, AdbService adb) =>
+      _exclusively(() => _startScreenRecord(target, adb));
+
+  Future<void> _startScreenRecord(AndroidTarget target, AdbService adb) async {
     final startedAt = clock.nowUtc();
     final String path;
     final String devicePath;
@@ -274,6 +316,10 @@ class DeviceRecorder {
     // Drained: an unread pipe blocks the process.
     process.stdoutLines.listen((_) {}, onError: (_) {});
     process.stderrLines.listen((_) {}, onError: (_) {});
+    if (_abandoned) {
+      await adb.stopScreenRecord(target.id);
+      return;
+    }
     _screenRecord = (
       adb: adb,
       serial: target.id,
@@ -289,14 +335,15 @@ class DeviceRecorder {
     );
     unawaited(
       process.exitCode
-          .then(
-            (code) => _finish(
+          .then((code) async {
+            if (!identical(_screenRecord?.process, process)) return;
+            await _finish(
               endedEarly:
                   'screenrecord stopped on its own (exit $code) — it records '
                   'at most 180 seconds, and stops when the device sleeps or '
                   'disconnects',
-            ),
-          )
+            );
+          })
           .catchError((Object _) {}),
     );
   }
@@ -430,7 +477,7 @@ class DeviceRecorder {
     unawaited(video?.cancel());
     unawaited(sizes?.cancel());
     // The interrupt, not a kill: see `SimctlService.startRecording`.
-    if (process != null && endedEarly == null) await process.interrupt();
+    if (process != null && endedEarly == null) await _interrupt(process);
 
     var bytes = 0;
     Object? closeError = writeFailure;
@@ -543,10 +590,11 @@ class DeviceRecorder {
     _mp4 = null;
     _process = null;
     _finishing = true;
+    _abandoned = true;
     _accepting = false;
     unawaited(video?.cancel());
     unawaited(sizes?.cancel());
-    await process?.interrupt();
+    if (process != null) await _interrupt(process);
     final screenRecord = _screenRecord;
     _screenRecord = null;
     if (screenRecord != null) {
@@ -557,6 +605,16 @@ class DeviceRecorder {
       await mp4?.close();
     } on Object {
       // Nothing left to tell.
+    }
+  }
+
+  /// A process that cannot be interrupted has gone already, and must not leave
+  /// the recording unfinished.
+  Future<void> _interrupt(ProcessHandle process) async {
+    try {
+      await process.interrupt();
+    } on Object catch (error) {
+      _log.warning('The recording process would not stop', error);
     }
   }
 
