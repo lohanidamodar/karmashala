@@ -39,7 +39,8 @@ void main() {
       final focusNode = instance.focusNode;
       final scrollController = instance.scrollController;
 
-      // Live: both accept listeners.
+      // Live: both accept listeners. (Which Error a disposed one throws has
+      // changed between Flutter releases.)
       focusNode.addListener(() {});
       scrollController.addListener(() {});
 
@@ -49,12 +50,12 @@ void main() {
       // them rather than merely dropping its reference.
       expect(
         () => focusNode.addListener(() {}),
-        throwsA(isA<FlutterError>()),
+        throwsA(isA<Error>()),
         reason: 'the focus node should have been disposed with the pane',
       );
       expect(
         () => scrollController.addListener(() {}),
-        throwsA(isA<FlutterError>()),
+        throwsA(isA<Error>()),
         reason: 'the scroll controller should have been disposed with the pane',
       );
     });
@@ -63,7 +64,7 @@ void main() {
       // The control: Flutter itself does not tolerate this. Disposing the pane
       // twice is only safe because the pane refuses to run its teardown twice.
       final bare = FocusNode()..dispose();
-      expect(() => bare.dispose(), throwsA(isA<FlutterError>()));
+      expect(() => bare.dispose(), throwsA(isA<Error>()));
 
       expect(() => (errorPane()..dispose()).dispose(), returnsNormally);
       expect(() => (dormantPane()..dispose()).dispose(), returnsNormally);
