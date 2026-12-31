@@ -37,13 +37,10 @@ class ElementPicker {
         ),
       );
     }
-    await _page.enableDomains();
-    // Raise the tab before arming anything: a pick asks for a click in another
-    // window, and `Page.bringToFront` rides this same connection, so "forward,
-    // then armed" is ordering on one socket rather than a hope.
-    await _page.connection.send('Page.bringToFront');
-
+    // Before the first await: a second pick, or a cancel, may come while this
+    // one is still arming.
     final completer = Completer<PickOutcome>();
+    completer.future.ignore();
     _pending = completer;
     Timer? timer;
     final subscriptions = <StreamSubscription<CdpEvent>>[];
@@ -53,6 +50,11 @@ class ElementPicker {
     }
 
     try {
+      await _page.enableDomains();
+      // Raise the tab before arming anything: a pick asks for a click in
+      // another window, and `Page.bringToFront` rides this same connection, so
+      // "forward, then armed" is ordering on one socket rather than a hope.
+      await _page.connection.send('Page.bringToFront');
       subscriptions.add(
         _page.connection.on('Runtime.bindingCalled').listen(
           (event) {

@@ -135,6 +135,29 @@ void main() {
     );
   });
 
+  test('a second pick is refused while the first is still arming', () async {
+    final fixture = build();
+    final first = fixture.picker.pick();
+    await expectLater(
+      fixture.picker.pick(),
+      failsWith(BrowserFailure.protocolError),
+    );
+    await pumpEventQueue();
+    fixture.picker.cancel();
+    await expectLater(first, failsWith(BrowserFailure.pickCancelled));
+    await fixture.page.close();
+  });
+
+  test('a cancel while the pick is still arming is not lost', () async {
+    final fixture = build();
+    final pending = fixture.picker.pick(
+      timeout: const Duration(milliseconds: 200),
+    );
+    fixture.picker.cancel();
+    await expectLater(pending, failsWith(BrowserFailure.pickCancelled));
+    await fixture.page.close();
+  });
+
   group('a successful pick', () {
     test('turns the click into a full capture bundle', () async {
       final fixture = build();
