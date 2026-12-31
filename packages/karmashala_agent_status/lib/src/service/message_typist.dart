@@ -207,15 +207,27 @@ enum MessageDelivery {
 /// text wraps on to below it: a message the agent took is drawn *above* that
 /// row — queued, or answered — so what is read here is what is still in the
 /// field.
-bool composerHolds(List<String> rows, List<String> markers, String probe) {
+bool composerHolds(List<String> rows, List<String> markers, String probe) =>
+    composerText(rows, markers)?.contains(probe) ?? false;
+
+/// What the composer on [rows] shows, marker and all, its rows joined by
+/// single spaces; null when no row starts with one of [markers].
+///
+/// It ends at the line an agent draws under it (Claude Code's rule, a box's
+/// bottom), so the footer below that — "auto mode on (shift+tab to cycle)" —
+/// is never read as typed. An agent that draws none is read to the last row.
+String? composerText(List<String> rows, List<String> markers) {
   var at = -1;
   for (var i = rows.length - 1; i >= 0 && at < 0; i--) {
     final trimmed = rows[i].trimLeft();
     if (markers.any(trimmed.startsWith)) at = i;
   }
-  if (at < 0) return false;
-  return _flat(rows.sublist(at).join(' ')).contains(probe);
+  if (at < 0) return null;
+  final end = rows.indexWhere(_closesComposer.hasMatch, at + 1);
+  return _flat(rows.sublist(at, end < 0 ? null : end).join(' '));
 }
+
+final _closesComposer = RegExp(r'^\s*(─{8}|╰─)');
 
 /// The words a sent message is looked for by: enough of it to name it, and no
 /// more — a composer wraps the rest across rows and columns.

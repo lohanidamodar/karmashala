@@ -105,6 +105,16 @@ void main() {
       expect(composer.written.where((w) => w == '\r'), hasLength(1));
     });
 
+    test('a message the footer also shows is still seen to go', () async {
+      for (final text in ['on', 'plan mode']) {
+        final composer = FakeComposer();
+        final sent = await typistFor(composer).deliver('s1', text);
+        expect(sent, MessageDelivery.readBack);
+        expect(composer.queued, [text]);
+        expect(composer.written.where((w) => w == '\r'), hasLength(1));
+      }
+    });
+
     test('types a lead-in as its own write before the message', () async {
       // One burst is taken for a paste, and a message that is only pasted
       // text is not read as the person's instructions.

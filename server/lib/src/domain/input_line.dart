@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 /// What a client typed into a pty since its last Enter, as far as the bytes
 /// tell: printable text, less what Backspace took back. Cursor keys and other
 /// escape sequences are skipped, so an edit made with them is not followed —
@@ -6,12 +8,27 @@ class InputLine {
   final _text = StringBuffer();
   var _escape = _Escape.none;
 
+  /// Decodes across writes, which may split a character.
+  final _decoded = StringBuffer();
+  late final ByteConversionSink _decoder = const Utf8Decoder(
+    allowMalformed: true,
+  ).startChunkedConversion(StringConversionSink.fromStringSink(_decoded));
+
   /// The text typed and not yet sent; empty when none.
   String get unsent => _text.toString();
 
   /// Follows [bytes] a client wrote.
   void typed(List<int> bytes) {
-    for (final rune in String.fromCharCodes(bytes).runes) {
+    _decoder.add(bytes);
+    final text = _decoded.toString();
+    _decoded.clear();
+    for (final rune in text.runes) {
+      // Alt+Backspace, a word back.
+      if (_escape == _Escape.started && (rune == 0x7f || rune == 0x08)) {
+        _escape = _Escape.none;
+        _dropWord();
+        continue;
+      }
       if (_skipEscape(rune)) continue;
       switch (rune) {
         case 0x0d || 0x0a || 0x03 || 0x15:
@@ -23,6 +40,8 @@ class InputLine {
           if (now.isNotEmpty) {
             _text.write(String.fromCharCodes(now.runes.toList()..removeLast()));
           }
+        case 0x17:
+          _dropWord();
         case 0x1b:
           _escape = _Escape.started;
         case < 0x20:
@@ -31,6 +50,13 @@ class InputLine {
           _text.writeCharCode(rune);
       }
     }
+  }
+
+  void _dropWord() {
+    final now = _text.toString();
+    _text
+      ..clear()
+      ..write(now.replaceFirst(RegExp(r'\S+\s*$'), ''));
   }
 
   /// Follows keys the server itself typed: its Enter sends the line too.

@@ -440,5 +440,13 @@ String? heldTypedInput(
   if (flat.isEmpty || rows == null || markers == null) return null;
   // Its tail, short enough not to be split by the composer's wrap.
   final tail = flat.length > 16 ? flat.substring(flat.length - 16) : flat;
-  return composerHolds(rows, markers, messageProbe(tail)) ? unsent : null;
+  final probe = messageProbe(tail);
+  final composer = composerText(rows, markers);
+  if (composer == null) return null;
+  // A letter or two is in any hint an empty composer shows, so those must be
+  // a whole word at the end of what it holds.
+  final holds = probe.length < 4
+      ? composer.endsWith(' $probe')
+      : composer.contains(probe);
+  return holds ? unsent : null;
 }
