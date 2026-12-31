@@ -77,6 +77,34 @@ void main() {
       expect(s.preview, 'do thing');
     });
 
+    test('a rollout seen before its first prompt gets its preview', () async {
+      final path = p.join(
+        tmp.path,
+        '.codex/sessions/2026/05/25/rollout-2026-05-25T16-21-53-c.jsonl',
+      );
+      final rollout = File(path)..parent.createSync(recursive: true);
+      rollout.writeAsStringSync(
+        '{"type":"session_meta","payload":{"id":"c","cwd":"/repo"}}\n',
+      );
+      final reader = CodexStoreReader(cache: CodexRolloutCache());
+      Future<String> preview() async =>
+          (await reader.read(p.join(tmp.path, '.codex'), 'env')).single.preview;
+      expect(await preview(), isEmpty);
+
+      rollout.writeAsStringSync(
+        '{"type":"response_item","payload":{"type":"message","role":"user",'
+        '"content":[{"type":"input_text","text":"fix the cart"}]}}\n',
+        mode: FileMode.append,
+      );
+      expect(await preview(), 'fix the cart');
+
+      // Complete now, so growing further costs a stat.
+      final read = reader.bytesRead;
+      rollout.writeAsStringSync('{"type":"x"}\n', mode: FileMode.append);
+      expect(await preview(), 'fix the cart');
+      expect(reader.bytesRead, read);
+    });
+
     test('skips rollouts without a cwd', () async {
       write('.codex/sessions/rollout-x-uuid.jsonl', [
         '{"id":"u2","timestamp":"t"}',

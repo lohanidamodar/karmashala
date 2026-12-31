@@ -64,6 +64,7 @@ class _CachedRollout {
     required this.meta,
     required this.size,
     required this.modified,
+    this.headRead = true,
   });
 
   /// Null for a rollout that is not a conversation (see
@@ -73,6 +74,10 @@ class _CachedRollout {
   /// The size the file had when it was read. A file that has only *grown*
   /// still says the same thing — see [CodexStoreReader._readRollout].
   final int size;
+
+  /// False while the prompt the preview comes from may yet be written: a
+  /// rollout exists before anything is said in it.
+  final bool headRead;
 
   /// When it was last written, which is the only thing that separates an
   /// untouched rollout from one replaced by a file of the same length.
@@ -196,12 +201,13 @@ class CodexStoreReader implements StoreSessionReader {
   /// idle CPU** — measured in a profile build with the window untouched.
   Future<_CodexMeta?> _readRollout(File file, FileStat stat) async {
     final cached = _cache._byPath[file.path];
-    // Grown means appended to, and every field here comes from the head. Same
+    // Grown means appended to, and every field here comes from the head, once
+    // that has been written. Same
     // size *and* same mtime means untouched. Anything else — shrunk, or
     // rewritten in place to the same length — has to be read again; without
     // the mtime that last case was served stale for ever.
     if (cached != null &&
-        (stat.size > cached.size ||
+        ((stat.size > cached.size && cached.headRead) ||
             (stat.size == cached.size && stat.modified == cached.modified))) {
       return cached.meta;
     }
@@ -266,6 +272,7 @@ class CodexStoreReader implements StoreSessionReader {
       return null;
     }
     id ??= _idFromFileName(p.basename(file.path));
+    final headRead = preview.isNotEmpty || lines > 400;
     final meta = _CodexMeta(
       cwd: cwd,
       id: id,
@@ -279,6 +286,7 @@ class CodexStoreReader implements StoreSessionReader {
       meta: meta,
       size: stat.size,
       modified: stat.modified,
+      headRead: headRead,
     );
     return meta;
   }
