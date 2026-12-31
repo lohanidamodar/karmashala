@@ -10,6 +10,15 @@ import 'package:agent_cli/src/agents/codex/codex_thread.dart';
 import '../support/fake_codex_app_server.dart';
 import '../support/fake_command_runner.dart' show FakeProcessHandle;
 
+/// Answers the handshake, then no longer reads stdin.
+class _GoneAfterInitialize extends FakeCodexAppServer {
+  @override
+  void writeLine(String line) {
+    if (requests.isNotEmpty) throw StateError('stdin is gone');
+    super.writeLine(line);
+  }
+}
+
 /// **The client that finally reaches Codex**, driven by scripted JSON rather
 /// than by a real `codex`.
 ///
@@ -59,6 +68,17 @@ void main() {
       expect(server.requests[1].containsKey('id'), isFalse);
     },
   );
+
+  test('a server gone before `initialized` is a failed call', () async {
+    final server = _GoneAfterInitialize();
+    final client = _clientFor(server);
+    addTearDown(client.close);
+
+    final result = await client.setThreadName('t1', 'one');
+
+    expect(result.failure?.kind, CodexAppServerFailureKind.unavailable);
+    expect(server.killed, isTrue);
+  });
 
   test('nothing is started until the first call', () async {
     final server = FakeCodexAppServer();

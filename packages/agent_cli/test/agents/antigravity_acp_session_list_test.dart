@@ -55,6 +55,17 @@ class _Agy extends FakeProcessHandle {
   }
 }
 
+/// Answers `initialize`, then no longer reads stdin.
+class _GoneAfterInitialize extends _Agy {
+  _GoneAfterInitialize() : super(sessions: const []);
+
+  @override
+  void writeLine(String line) {
+    if (methods.isNotEmpty) throw StateError('stdin is gone');
+    super.writeLine(line);
+  }
+}
+
 void main() {
   final environment = wslEnv();
   const scratch = '/tmp';
@@ -108,6 +119,20 @@ void main() {
     now = now.add(const Duration(minutes: 6));
     await list.list(launch());
     expect(list.asked, 2);
+  });
+
+  test('an agy gone after the handshake is a failure, and raises nothing '
+      'behind the caller', () async {
+    final list = AntigravityAcpSessionList(
+      connect: (_, _) async => _GoneAfterInitialize(),
+    );
+    // The test zone fails on an error nobody awaited.
+    expect(await list.list(launch()), isNull);
+    await Future<void>.delayed(Duration.zero);
+    expect(
+      list.lastFailureByEnvironment[environment.id],
+      contains('stdin is gone'),
+    );
   });
 
   test('an agy older than 1.5.15 is never started, and says why', () async {

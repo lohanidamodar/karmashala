@@ -504,9 +504,19 @@ class CodexAppServerClient {
       throw failure;
     }
     _info = CodexAppServerInfo.fromResult(init.value!);
-    handle.writeLine(
-      _encode({'jsonrpc': '2.0', 'method': 'initialized', 'params': {}}),
-    );
+    try {
+      handle.writeLine(
+        _encode({'jsonrpc': '2.0', 'method': 'initialized', 'params': {}}),
+      );
+    } on Object catch (error) {
+      final gone = CodexAppServerFailure(
+        CodexAppServerFailureKind.unavailable,
+        'The Codex app-server stopped reading after the handshake',
+        cause: error,
+      );
+      await _teardown(gone, handle);
+      throw gone;
+    }
     return handle;
   }
 

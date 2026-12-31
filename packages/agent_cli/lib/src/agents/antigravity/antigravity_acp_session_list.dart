@@ -269,7 +269,7 @@ class _Rpc {
     Map<String, Object?> params,
   ) {
     final id = ++_next;
-    final answer = _pending[id] = Completer<Map<String, Object?>>();
+    // Pending only once written: one that threw has nobody to fail.
     _handle.writeLine(
       jsonEncode({
         'jsonrpc': '2.0',
@@ -278,6 +278,7 @@ class _Rpc {
         'params': params,
       }),
     );
+    final answer = _pending[id] = Completer<Map<String, Object?>>();
     return answer.future;
   }
 
