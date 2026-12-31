@@ -105,7 +105,7 @@ Future<ProviderContainer> _pump(
 }
 
 void main() {
-  const scales = [1.0, 1.25, 1.3];
+  const scales = [1.0, 1.25, 1.3, 1.6];
 
   group('the toolbar', () {
     for (final width in [240.0, 320.0]) {

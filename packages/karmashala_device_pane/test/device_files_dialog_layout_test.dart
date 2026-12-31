@@ -46,12 +46,16 @@ FakeCommandRunner _runner() => FakeCommandRunner(
 );
 
 void main() {
-  for (final scale in [1.0, 1.3]) {
-    testWidgets('fits a 720x560 window with a long name held, ${scale}x text', (
-      tester,
-    ) async {
+  for (final (size, scale) in const [
+    (Size(720, 560), 1.0),
+    (Size(720, 560), 1.3),
+    (Size(360, 640), 1.0),
+    (Size(360, 640), 1.6),
+  ]) {
+    testWidgets('fits ${size.width.toInt()}x${size.height.toInt()} with a long '
+        'name held, ${scale}x text', (tester) async {
       tester.view
-        ..physicalSize = const Size(720, 560)
+        ..physicalSize = size
         ..devicePixelRatio = 1.0;
       tester.platformDispatcher.textScaleFactorTestValue = scale;
       addTearDown(tester.view.reset);

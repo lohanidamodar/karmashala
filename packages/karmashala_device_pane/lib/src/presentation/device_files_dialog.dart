@@ -447,6 +447,10 @@ class _DeviceFilesDialogState extends ConsumerState<DeviceFilesDialog> {
   Widget build(BuildContext context) {
     final browser = _browser;
     return AlertDialog(
+      // A phone gives the listing the room a dialog's margin would take.
+      insetPadding: WidthClass.of(MediaQuery.sizeOf(context).width).isCompact
+          ? const EdgeInsets.all(Insets.sm)
+          : null,
       title: DesktopDialogTitle(
         icon: AppIcons.folder,
         title: 'Files on ${widget.device.displayName}',
