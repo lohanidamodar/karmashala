@@ -49,9 +49,14 @@ void main() {
           },
         }),
         line({
-          'type': 'message',
-          'role': 'user',
-          'content': 'the first thing said',
+          'type': 'response_item',
+          'payload': {
+            'type': 'message',
+            'role': 'user',
+            'content': [
+              {'type': 'input_text', 'text': 'the first thing said'},
+            ],
+          },
         }),
         for (var i = 0; i < filler; i++)
           line({
