@@ -192,45 +192,102 @@ void main() {
     );
   });
 
-  test('the record is bounded the way the ring is, and says what it dropped', () {
+  test(
+    'the record is bounded the way the ring is, and says what it dropped',
+    () async {
+      final store = storeOf(capacityBytes: 1024);
+      final record = store.open('pane-c', request, startedAt);
+      // Past the rotation point twice over, in chunks the rotation has to survive.
+      for (var i = 0; i < 40; i++) {
+        record.record(Uint8List.fromList(List.filled(100, 0x41 + (i % 26))));
+        await record.rotating;
+      }
+      record
+        ..ended(SessionExited(0, DateTime.utc(2026, 9, 9, 13)))
+        ..close();
+
+      final onDisk = File(
+        '${store.directory.path}/${_only(store.directory)}/out.bin',
+      ).lengthSync();
+      expect(
+        onDisk,
+        lessThanOrEqualTo(store.rotateAboveBytes),
+        reason: 'a session costs no more on disk than it does in the ring',
+      );
+
+      final session = storeOf(capacityBytes: 1024).restore().single;
+      expect(
+        session.backlog.totalBytes,
+        4000,
+        reason: 'the absolute count is what it always was',
+      );
+      expect(session.backlog.heldBytes, lessThanOrEqualTo(1024));
+      expect(
+        session.backlog.firstAvailableOffset,
+        4000 - session.backlog.heldBytes,
+      );
+
+      // A client from before the rotation is told how much it lost.
+      final slice = session.backlog.since(0);
+      expect(slice.droppedBytes, session.backlog.firstAvailableOffset);
+      expect(slice.offset, session.backlog.firstAvailableOffset);
+
+      // And the tail really is the tail: the last chunk written is the last read.
+      expect(_text(session.backlog.since(3990)), List.filled(10, 'N').join());
+    },
+  );
+
+  test('a rewrite never runs in the turn that recorded the output', () async {
+    // That turn relays every other terminal too.
     final store = storeOf(capacityBytes: 1024);
-    final record = store.open('pane-c', request, startedAt);
-    // Past the rotation point twice over, in chunks the rotation has to survive.
-    for (var i = 0; i < 40; i++) {
-      record.record(Uint8List.fromList(List.filled(100, 0x41 + (i % 26))));
-    }
-    record
-      ..ended(SessionExited(0, DateTime.utc(2026, 9, 9, 13)))
-      ..close();
-
-    final onDisk = File(
+    final record = store.open('pane-r', request, startedAt);
+    addTearDown(record.close);
+    final out = File(
       '${store.directory.path}/${_only(store.directory)}/out.bin',
-    ).lengthSync();
-    expect(
-      onDisk,
-      lessThanOrEqualTo(store.rotateAboveBytes),
-      reason: 'a session costs no more on disk than it does in the ring',
     );
 
-    final session = storeOf(capacityBytes: 1024).restore().single;
-    expect(
-      session.backlog.totalBytes,
-      4000,
-      reason: 'the absolute count is what it always was',
-    );
-    expect(session.backlog.heldBytes, lessThanOrEqualTo(1024));
-    expect(
-      session.backlog.firstAvailableOffset,
-      4000 - session.backlog.heldBytes,
-    );
+    record.record(Uint8List.fromList(List.filled(1300, 0x41)));
+    expect(out.lengthSync(), 1300, reason: 'nothing rewritten yet');
+    // What arrives while the copy runs belongs in the new file, in order.
+    record.record(_bytes('during'));
+    await record.rotating;
+    record.record(_bytes(' after'));
 
-    // A client from before the rotation is told how much it lost.
-    final slice = session.backlog.since(0);
-    expect(slice.droppedBytes, session.backlog.firstAvailableOffset);
-    expect(slice.offset, session.backlog.firstAvailableOffset);
+    expect(out.lengthSync(), 1024 + 'during after'.length);
+    final restored = storeOf(capacityBytes: 1024).restore().single;
+    expect(restored.backlog.totalBytes, 1300 + 'during after'.length);
+    expect(_text(restored.backlog.since(1298)), 'AAduring after');
+    expect(File('${out.parent.path}/out.bin.new').existsSync(), isFalse);
+  });
 
-    // And the tail really is the tail: the last chunk written is the last read.
-    expect(_text(session.backlog.since(3990)), List.filled(10, 'N').join());
+  test('a session that ends during a rewrite keeps every byte', () async {
+    final store = storeOf(capacityBytes: 1024);
+    final record = store.open('pane-e', request, startedAt)
+      ..record(Uint8List.fromList(List.filled(1300, 0x41)));
+    final rewrite = record.rotating;
+    record
+      ..record(_bytes('last'))
+      ..ended(SessionExited(3, DateTime.utc(2026, 9, 9, 13)))
+      ..close();
+    await rewrite;
+
+    final restored = storeOf(capacityBytes: 1024).restore().single;
+    expect(restored.lifecycle.exitCode, 3);
+    expect(restored.backlog.totalBytes, 1304);
+    expect(_text(restored.backlog.since(1300)), 'last');
+  });
+
+  test('a record forgotten during a rewrite leaves nothing behind', () async {
+    final store = storeOf(capacityBytes: 1024);
+    final record = store.open('pane-f', request, startedAt)
+      ..record(Uint8List.fromList(List.filled(1300, 0x41)));
+    final rewrite = record.rotating;
+    // The rewrite has its files open by now, which Windows will not delete.
+    await Future<void>.delayed(Duration.zero);
+    record.close();
+    store.forget('pane-f');
+    await rewrite;
+    expect(store.directory.listSync(), isEmpty);
   });
 
   test('a record that was forgotten is gone', () {

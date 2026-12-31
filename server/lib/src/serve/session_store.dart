@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import '../domain/output_backlog.dart';
@@ -339,7 +340,9 @@ class SessionRecord implements SessionRecorder {
     try {
       out.writeFromSync(bytes);
       _onDisk += bytes.length;
-      if (_onDisk > _store.rotateAboveBytes) _rotate();
+      if (_onDisk > _rotateAbove && _rotating == null) {
+        _rotating = _rotate().whenComplete(() => _rotating = null);
+      }
     } on FileSystemException {
       // Disk full or directory gone: the ring in memory and the session are
       // untouched, and only the record is lost.
@@ -366,31 +369,119 @@ class SessionRecord implements SessionRecorder {
     }
   }
 
-  /// Drops everything but the last capacity of bytes, in one rewrite.
-  void _rotate() {
-    final keep = _store.capacityBytes;
-    final drop = _onDisk - keep;
-    final reader = File('${_directory.path}/out.bin').openSync()
-      ..setPositionSync(drop);
-    final Uint8List tail;
+  /// The rewrite that drops the oldest output, while one runs.
+  Future<void>? get rotating => _rotating;
+  Future<void>? _rotating;
+
+  /// Moved on after a rewrite that failed, so the next chunk does not start
+  /// another at once.
+  late int _rotateAbove = _store.rotateAboveBytes;
+
+  bool get _recordingLive => !_broken && !_handleClosed && !_lifecycle.hasEnded;
+
+  /// The most output still uncopied when the files are swapped.
+  static const int _swapBehindBytes = 64 * 1024;
+  static const int _copyBytes = 1024 * 1024;
+
+  /// Drops everything but the last capacity of bytes. The copy and the flush
+  /// are asynchronous, because every other terminal's output waits on this
+  /// isolate; `out.bin` goes on taking output until the copy has caught up,
+  /// and only the swap is done in one turn. A session that ends meanwhile
+  /// keeps the longer file, which [SessionStore.restore] reads the tail of.
+  Future<void> _rotate() async {
+    final outPath = '${_directory.path}/out.bin';
+    final staged = File('$outPath.new');
+    final stagedMeta = File('${_directory.path}/meta.json.rotated');
+    final drop = _onDisk - _store.capacityBytes;
+    var swapped = false;
+    RandomAccessFile? reader;
+    RandomAccessFile? writer;
     try {
-      tail = reader.readSync(keep);
+      final from = reader = await File(outPath).open();
+      final to = writer = await staged.open(mode: FileMode.writeOnly);
+      var at = drop;
+      await from.setPosition(at);
+      Future<void> catchUp() async {
+        while (_recordingLive && _onDisk - at > _swapBehindBytes) {
+          final bytes = await from.read(min(_onDisk - at, _copyBytes));
+          if (bytes.isEmpty) throw FileSystemException('cut short', outPath);
+          await to.writeFrom(bytes);
+          at += bytes.length;
+        }
+      }
+
+      await catchUp();
+      await stagedMeta.writeAsString(
+        jsonEncode(_metaAt(_firstOffset + drop)),
+        flush: true,
+      );
+      await catchUp();
+      if (!_recordingLive) return;
+
+      // One turn from here on: no chunk can arrive between the two files.
+      to.writeFromSync(from.readSync(_onDisk - at));
+      from.closeSync();
+      reader = null;
+      to.closeSync();
+      writer = null;
+      _out?.closeSync();
+      _out = null;
+      try {
+        staged.renameSync(outPath);
+        swapped = true;
+      } finally {
+        _out = File(outPath).openSync(mode: FileMode.writeOnlyAppend);
+      }
+      _firstOffset += drop;
+      _onDisk -= drop;
+      _rotateAbove = _store.rotateAboveBytes;
+      stagedMeta.renameSync('${_directory.path}/meta.json');
+      // Keep the size in force at the new first byte, and everything after it.
+      final inForce = _sizes.lastWhere((s) => s.$1 <= _firstOffset);
+      _sizes
+        ..removeWhere((s) => s.$1 <= _firstOffset)
+        ..insert(0, (_firstOffset, inForce.$2, inForce.$3));
+      _writeSizes();
+    } on Object {
+      if (_out == null) {
+        _broken = true;
+      } else if (swapped) {
+        // The output moved on and its offset did not: say it the plain way.
+        _writeMeta();
+      } else {
+        // Nothing was swapped: the record is whole, only longer.
+        _rotateAbove = _onDisk + _store.capacityBytes ~/ 4;
+      }
     } finally {
-      reader.closeSync();
+      await _closeQuietly(reader);
+      await _closeQuietly(writer);
+      if (!swapped) await _discard([staged, stagedMeta]);
     }
-    _out?.closeSync();
-    _out = File('${_directory.path}/out.bin').openSync(mode: FileMode.writeOnly)
-      ..truncateSync(0)
-      ..writeFromSync(tail);
-    _firstOffset += drop;
-    _onDisk = tail.length;
-    // Keep the size in force at the new first byte, and everything after it.
-    final inForce = _sizes.lastWhere((s) => s.$1 <= _firstOffset);
-    _sizes
-      ..removeWhere((s) => s.$1 <= _firstOffset)
-      ..insert(0, (_firstOffset, inForce.$2, inForce.$3));
-    _writeSizes();
-    _writeMeta();
+  }
+
+  static Future<void> _closeQuietly(RandomAccessFile? file) async {
+    try {
+      await file?.close();
+    } on FileSystemException {
+      // Already gone.
+    }
+  }
+
+  /// Deletes what an unfinished rewrite staged — and the directory, when the
+  /// record was forgotten while the rewrite's open files kept it there.
+  Future<void> _discard(List<File> staged) async {
+    try {
+      for (final file in staged) {
+        if (await file.exists()) await file.delete();
+      }
+      if (_handleClosed &&
+          !File('${_directory.path}/meta.json').existsSync() &&
+          _directory.existsSync()) {
+        _directory.deleteSync(recursive: true);
+      }
+    } on FileSystemException {
+      // Overwritten by the next rewrite, or deleted with the directory.
+    }
   }
 
   /// Independent of [close]: the end and the last byte arrive in either order.
@@ -413,9 +504,10 @@ class SessionRecord implements SessionRecorder {
     }
   }
 
-  void _writeMeta() {
+  /// The record's metadata, for an `out.bin` that starts at [firstOffset].
+  Map<String, Object?> _metaAt(int firstOffset) {
     final lifecycle = _lifecycle;
-    final meta = <String, Object?>{
+    return {
       'version': SessionStore._metaVersion,
       'store': _store.owner,
       'id': id,
@@ -430,7 +522,7 @@ class SessionRecord implements SessionRecorder {
       'columns': _request.columns,
       'rows': _request.rows,
       'startedAt': _startedAt.toUtc().microsecondsSinceEpoch,
-      'firstOffset': _firstOffset,
+      'firstOffset': firstOffset,
       'state': switch (lifecycle) {
         SessionRunning() => 'running',
         SessionExited() => 'exited',
@@ -443,11 +535,14 @@ class SessionRecord implements SessionRecorder {
       },
       'endedAt': lifecycle.endedAt?.toUtc().microsecondsSinceEpoch,
     };
+  }
+
+  void _writeMeta() {
     try {
       // Written whole then renamed: a half-written meta.json is a session the
       // next host silently drops.
       final staging = File('${_directory.path}/meta.json.new')
-        ..writeAsStringSync(jsonEncode(meta), flush: true);
+        ..writeAsStringSync(jsonEncode(_metaAt(_firstOffset)), flush: true);
       staging.renameSync('${_directory.path}/meta.json');
     } on FileSystemException {
       _broken = true;

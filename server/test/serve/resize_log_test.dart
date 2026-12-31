@@ -43,7 +43,7 @@ void main() {
     expect(sizesOf('s1'), ['0 80 24', '100 120 40', '150 90 30']);
   });
 
-  test('rotation keeps the size in force at the new first byte', () {
+  test('rotation keeps the size in force at the new first byte', () async {
     final store = SessionStore(
       Directory('${root.path}/sessions'),
       owner: '/data/this-server',
@@ -57,6 +57,7 @@ void main() {
       // 130 bytes on disk passes the 125 threshold: the first 30 are dropped.
       ..record(Uint8List(10));
     addTearDown(record.close);
+    await record.rotating;
 
     expect(sizesOf('s1'), ['30 80 24', '60 120 40', '120 90 30']);
   });
