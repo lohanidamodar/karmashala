@@ -84,6 +84,31 @@ void main() {
   Future<void> settle() =>
       Future<void>.delayed(const Duration(milliseconds: 80));
 
+  test('the exit line comes after the last output', () async {
+    final pane = paneOn();
+    await settle();
+    access.channels.single
+      ..push(OutputMessage(4, 0, ascii('first\r\n')))
+      ..push(OutputMessage(4, 7, ascii('last words\r\n')))
+      ..push(
+        ExitedMessage(
+          sessionRef: 4,
+          sessionId: 'karmashala_h1_p1',
+          exitCode: 3,
+          reason: 'exited',
+          observedAt: DateTime.utc(2026),
+        ),
+      );
+    await settle();
+
+    final text = pane.terminal.buffer.getText();
+    expect(text, contains('exited with code 3'));
+    expect(
+      text.indexOf('last words'),
+      lessThan(text.indexOf('exited with code 3')),
+    );
+  });
+
   test('a pane closed while attaching lets go of what it is given', () async {
     AttachMessage? asked;
     access.onAttach = (request) {

@@ -537,7 +537,7 @@ class HostTerminalInstance
       _cold.emit(text);
       return;
     }
-    terminal.write(text);
+    _coalescer.addText(text);
   }
 
   Future<void> _start() async {

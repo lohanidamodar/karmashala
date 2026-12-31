@@ -147,6 +147,18 @@ class PtyOutputCoalescer {
   @visibleForTesting
   int get pendingBytes => _pendingBytes;
 
+  /// Text the app itself puts on the screen, behind whatever is queued: an
+  /// exit line written past the queue would land above the program's last
+  /// output.
+  void addText(String text) {
+    if (_disposed || text.isEmpty) return;
+    if (_pending.isEmpty && _heldUpdate.isEmpty) {
+      onData(text);
+    } else {
+      add(utf8.encode(text));
+    }
+  }
+
   /// Queues [bytes] and makes sure a flush is scheduled — or, when these are
   /// the first bytes after a quiet frame, writes them through at once.
   void add(List<int> bytes) {
