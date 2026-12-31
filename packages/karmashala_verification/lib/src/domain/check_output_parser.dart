@@ -183,17 +183,16 @@ CheckResults? _testJson(
   var done = false;
   String? pending;
   for (final line in lines) {
-    final candidate = pending == null ? line : '$pending$line';
-    if (!candidate.startsWith('{')) {
-      pending = null;
-      continue;
-    }
-    final Object? event;
-    try {
-      event = jsonDecode(candidate);
-    } on FormatException {
-      pending = candidate.length > 1 << 20 ? null : candidate;
-      continue;
+    // A whole event ends a held line that was never one.
+    var event = line.startsWith('{') ? _decoded(line) : null;
+    if (event == null) {
+      final candidate = pending == null ? line : '$pending$line';
+      if (!candidate.startsWith('{')) continue;
+      event = pending == null ? null : _decoded(candidate);
+      if (event == null) {
+        pending = candidate.length > 1 << 20 ? null : candidate;
+        continue;
+      }
     }
     pending = null;
     if (event is! Map || event['type'] is! String) continue;
@@ -255,6 +254,14 @@ CheckResults? _testJson(
     skipped: countOf(TestOutcome.skipped),
     partial: truncated || !done,
   );
+}
+
+Object? _decoded(String text) {
+  try {
+    return jsonDecode(text);
+  } on FormatException {
+    return null;
+  }
 }
 
 // `00:04 +12 ~1 -2: test/a_test.dart: group test [E]` and the closing
