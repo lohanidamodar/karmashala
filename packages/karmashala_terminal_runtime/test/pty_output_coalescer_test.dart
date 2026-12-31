@@ -78,6 +78,65 @@ void main() {
     expect(harness.frameCallbacks, hasLength(1));
   });
 
+  testWidgets('the pane being looked at is written before the frame is built', (
+    tester,
+  ) async {
+    final writes = <String>[];
+    final coalescer = PtyOutputCoalescer(
+      onData: writes.add,
+      idleThreshold: const Duration(hours: 1),
+      monotonicClock: () => Duration.zero,
+      viewGate: TerminalViewGate(),
+    );
+    addTearDown(coalescer.dispose);
+    coalescer.add(utf8.encode('streamed'));
+    expect(writes, isEmpty);
+    expect(tester.binding.hasScheduledFrame, isTrue);
+
+    var atBuild = '';
+    await tester.pumpWidget(
+      Builder(
+        builder: (_) {
+          atBuild = writes.join();
+          return const SizedBox();
+        },
+      ),
+    );
+    expect(atBuild, 'streamed');
+  });
+
+  group('synchronized updates', () {
+    const begin = '\x1b[?2026h';
+    const end = '\x1b[?2026l';
+
+    test('one cut off by the flush waits, so the finished one is shown', () {
+      final harness = _Harness();
+      harness.coalescer.add(utf8.encode('${begin}one$end${begin}tw'));
+      harness.pumpFrame();
+      expect(harness.writes, ['${begin}one$end']);
+
+      harness.coalescer.add(utf8.encode('o$end'));
+      harness.pumpFrame();
+      expect(harness.writes.last, '${begin}two$end');
+    });
+
+    test('the rest is written on the next flush, finished or not', () {
+      final harness = _Harness();
+      harness.coalescer.add(utf8.encode('${begin}one$end${begin}tw'));
+      harness.pumpFrame();
+      harness.pumpFrame();
+      expect(harness.writes.last, '${begin}tw');
+    });
+
+    test('and is handed back with what is queued', () {
+      final harness = _Harness();
+      harness.coalescer.add(utf8.encode('${begin}one$end${begin}tw'));
+      harness.pumpFrame();
+      harness.coalescer.add(utf8.encode('o'));
+      expect(utf8.decode(harness.coalescer.takePending()), '${begin}two');
+    });
+  });
+
   test('coalesces many chunks into a single write per frame', () {
     final harness = _Harness();
     for (var i = 0; i < 100; i++) {

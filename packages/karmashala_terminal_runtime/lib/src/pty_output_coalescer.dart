@@ -35,6 +35,9 @@ const kHiddenCoalescerWatchdog = Duration(milliseconds: 100);
 /// throttled pane cannot leak. A dropped escape can desync a hidden TUI.
 const kMaxPendingBytes = 512 * 1024;
 
+const _beginUpdate = '\x1b[?2026h';
+const _endUpdate = '\x1b[?2026l';
+
 /// Buffers raw PTY bytes into one write per frame — except after
 /// [idleThreshold] of quiet, since `addPostFrameCallback` schedules no frame.
 class PtyOutputCoalescer {
@@ -58,8 +61,8 @@ class PtyOutputCoalescer {
        // initialising formal to use here.
        // ignore: prefer_initializing_formals
        _tier = tier,
-       _scheduleFrameCallback =
-           scheduleFrameCallback ?? _defaultScheduleFrameCallback,
+       // ignore: prefer_initializing_formals
+       _scheduleFrameCallback = scheduleFrameCallback,
        _scheduleWatchdog = scheduleWatchdog ?? _defaultScheduleWatchdog,
        _cancelWatchdog = cancelWatchdog ?? _defaultCancelWatchdog,
        _clock = monotonicClock ?? _defaultClock {
@@ -73,7 +76,7 @@ class PtyOutputCoalescer {
 
   /// Receives each flush's decoded text — in production, `Terminal.write`.
   final void Function(String data) onData;
-  final FrameCallbackScheduler _scheduleFrameCallback;
+  final FrameCallbackScheduler? _scheduleFrameCallback;
   final WatchdogScheduler _scheduleWatchdog;
   final WatchdogCanceller _cancelWatchdog;
 
@@ -135,6 +138,10 @@ class PtyOutputCoalescer {
   bool _scheduled = false;
   bool _disposed = false;
   Object? _watchdogHandle;
+  int? _frameCallback;
+
+  /// A synchronized update cut off at the end of the last flush; see [flush].
+  var _heldUpdate = '';
 
   /// Bytes queued but not yet decoded.
   @visibleForTesting
@@ -184,19 +191,39 @@ class PtyOutputCoalescer {
     final handle = _watchdogHandle;
     _watchdogHandle = null;
     if (handle != null) _cancelWatchdog(handle);
+    final frame = _frameCallback;
+    _frameCallback = null;
+    if (frame != null) {
+      SchedulerBinding.instance.cancelFrameCallbackWithId(frame);
+    }
   }
 
   void _schedule() {
     if (_scheduled || _disposed) return;
     _scheduled = true;
-    // A visible terminal already schedules frames, so the post-frame callback
-    // lands this output in the frame it would have appeared in anyway; a hidden
-    // one produces none, so the watchdog drains it. First to fire wins.
-    if (!_viewGate.isSuspended) _scheduleFrameCallback(flush);
+    // Whichever comes first: a frame, or the watchdog when none is coming.
+    if (!_viewGate.isSuspended) _awaitFrame();
     _watchdogHandle = _scheduleWatchdog(
       _tier == IngestTier.hot ? watchdogDelay : hiddenWatchdogDelay,
       flush,
     );
+  }
+
+  /// The pane being looked at asks for a frame and is written before that
+  /// frame is built, so its output is painted in it rather than in the one
+  /// after. A hidden pane only rides on a frame somebody else asked for.
+  void _awaitFrame() {
+    final schedule = _scheduleFrameCallback;
+    if (schedule != null) {
+      schedule(flush);
+    } else if (_tier == IngestTier.hot) {
+      _frameCallback = SchedulerBinding.instance.scheduleFrameCallback((_) {
+        _frameCallback = null;
+        flush();
+      });
+    } else {
+      SchedulerBinding.instance.addPostFrameCallback((_) => flush());
+    }
   }
 
   /// Decodes and writes up to [maxFlushBytes]; reschedules if data remains.
@@ -214,7 +241,7 @@ class PtyOutputCoalescer {
         ? _pendingBytes
         : maxFlushBytes;
     var budget = _budget.take(_tier, wanted);
-    if (budget <= 0) {
+    if (budget <= 0 && _heldUpdate.isEmpty) {
       // Nothing this interval. The bytes stay queued (bounded by
       // [maxPendingBytes]) and we come back.
       if (_pending.isNotEmpty) _schedule();
@@ -236,21 +263,33 @@ class PtyOutputCoalescer {
       }
     }
 
-    if (_decoded.isNotEmpty) {
-      final data = _decoded.toString();
+    if (_decoded.isNotEmpty || _heldUpdate.isNotEmpty) {
+      var data = '$_heldUpdate$_decoded';
+      _heldUpdate = '';
       _decoded.clear();
+      // A view paints nothing while a synchronized update (mode 2026) is open.
+      // One that opens after another closed waits for the next flush, or the
+      // finished one is not seen until some later flush ends between two.
+      final closed = data.lastIndexOf(_endUpdate);
+      final reopened = closed < 0 ? -1 : data.indexOf(_beginUpdate, closed);
+      if (reopened > 0) {
+        _heldUpdate = data.substring(reopened);
+        data = data.substring(0, reopened);
+      }
       onData(data);
     }
 
-    if (_pending.isNotEmpty) _schedule();
+    if (_pending.isNotEmpty || _heldUpdate.isNotEmpty) _schedule();
   }
 
   /// Hands back everything queued but not yet decoded, so going cold costs no
   /// flush. A character split across this boundary can be mangled.
   Uint8List takePending() {
-    if (_pending.isEmpty) return Uint8List(0);
-    final out = Uint8List(_pendingBytes);
-    var at = 0;
+    if (_pending.isEmpty && _heldUpdate.isEmpty) return Uint8List(0);
+    final held = utf8.encode(_heldUpdate);
+    _heldUpdate = '';
+    final out = Uint8List(held.length + _pendingBytes)..setAll(0, held);
+    var at = held.length;
     for (final chunk in _pending) {
       out.setRange(at, at + chunk.length, chunk);
       at += chunk.length;
@@ -266,18 +305,13 @@ class PtyOutputCoalescer {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
-    final handle = _watchdogHandle;
-    _watchdogHandle = null;
-    if (handle != null) _cancelWatchdog(handle);
+    _cancelPending();
     _pending.clear();
     _pendingBytes = 0;
+    _heldUpdate = '';
     _decoded.clear();
     _decoderSink.close();
   }
-}
-
-void _defaultScheduleFrameCallback(VoidCallback callback) {
-  SchedulerBinding.instance.addPostFrameCallback((_) => callback());
 }
 
 Object _defaultScheduleWatchdog(Duration delay, VoidCallback callback) =>
