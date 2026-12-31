@@ -49,11 +49,8 @@ class HostClientLink {
     final link = HostClientLink._(channel, clientId).._listen();
     try {
       final welcome = await link.request<WelcomeMessage>(
-        (id) => HelloMessage(
-          requestId: id,
-          clientId: clientId,
-          features: features,
-        ),
+        (id) =>
+            HelloMessage(requestId: id, clientId: clientId, features: features),
         bound,
       );
       if (welcome.protocolVersion != kProtocolVersion) {
@@ -108,8 +105,23 @@ class HostClientLink {
     if (isClosed) return;
     try {
       _channel.add(message.toFrame().encode());
+    } on FrameTooLargeException catch (error) {
+      _notSent(message, error);
     } on Object {
       // The channel went away; its end reports it once.
+    }
+  }
+
+  /// Nothing went out, so nothing will answer: whoever waits is told here.
+  void _notSent(HostMessage message, FrameTooLargeException error) {
+    final words = 'This request could not be sent: ${error.message}.';
+    if (message case DataRequestMessage(:final envelope)) {
+      _messages.add(
+        DataAnswerMessage({
+          'id': envelope['id'],
+          'refusal': {'code': 'failed', 'message': words},
+        }),
+      );
     }
   }
 
@@ -127,7 +139,20 @@ class HostClientLink {
     final id = nextRequestId();
     final completer = Completer<HostMessage>();
     _pending[id] = completer;
-    send(build(id));
+    final message = build(id);
+    try {
+      final frame = message.toFrame().encode();
+      try {
+        _channel.add(frame);
+      } on Object {
+        // The channel went away; its end reports it once.
+      }
+    } on FrameTooLargeException catch (error) {
+      _pending.remove(id);
+      completer.completeError(
+        HostLinkException('This request could not be sent: ${error.message}.'),
+      );
+    }
     var answer = completer.future;
     if (bound != null) {
       answer = answer.timeout(

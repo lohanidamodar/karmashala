@@ -67,6 +67,31 @@ void main() {
     await link.close();
   });
 
+  test('an answer or a request too big for one message fails alone, in '
+      'words, and the link stays up', () async {
+    final link = (await HostDataLink.connect(listener.path))!;
+    final tooBig = throwsA(
+      isA<DataRefused>()
+          .having((r) => r.code, 'code', DataRefusalCode.failed)
+          .having((r) => r.message, 'message', contains('at most 16 MB')),
+    );
+    const mib = 1024 * 1024;
+    for (var i = 0; i < 17; i++) {
+      await link.send(PreferenceSet('big.$i', 'a' * mib));
+    }
+    const within = Duration(seconds: 10);
+    await expectLater(
+      link.send(const PreferencesGet()).timeout(within),
+      tooBig,
+    );
+    await expectLater(
+      link.send(PreferenceSet('big.c', 'c' * (17 * mib))).timeout(within),
+      tooBig,
+    );
+    expect((await link.send(const TodosList())).value, isEmpty);
+    await link.close();
+  });
+
   test('a host with no store refuses as unavailable', () async {
     server.data = null;
     final link = (await HostDataLink.connect(listener.path))!;

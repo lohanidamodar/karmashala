@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:karmashala_data_protocol/karmashala_data_protocol.dart'
     show
         DataEnvelope,
+        DataRefusalCode,
         DataRefused,
         DataStreamEnvelope,
         DataStreamItems,
@@ -357,7 +358,37 @@ class _ClientSession implements BoxRelayPeer {
   var _flushing = false;
   var _sentSinceFlush = 0;
 
-  void _send(HostMessage message) => _sendBytes(message.toFrame().encode());
+  void _send(HostMessage message) {
+    final Uint8List bytes;
+    try {
+      bytes = message.toFrame().encode();
+    } on FrameTooLargeException catch (error) {
+      _tooLarge(message, error);
+      return;
+    }
+    _sendBytes(bytes);
+  }
+
+  /// An answer too big for one message fails its own request, in words. What
+  /// nobody asked for hangs up: the client dials again and reads it all.
+  void _tooLarge(HostMessage message, FrameTooLargeException error) {
+    final words = 'The answer could not be sent: ${error.message}.';
+    switch (message) {
+      case DataAnswerMessage(:final envelope):
+        _send(
+          DataAnswerMessage(
+            DataEnvelope.refusal(
+              DataEnvelope.answerId(envelope) ?? 0,
+              DataRefused(DataRefusalCode.failed, words),
+            ),
+          ),
+        );
+      case ServerResultMessage(:final requestId):
+        _send(ServerResultMessage.failure(requestId, words));
+      default:
+        hangUp();
+    }
+  }
 
   void _sendBytes(Uint8List bytes) {
     if (_hungUp) return;

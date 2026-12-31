@@ -152,7 +152,12 @@ class Frame {
   final int flags;
   final Uint8List payload;
 
+  /// Throws [FrameTooLargeException] on a payload the other side's parser
+  /// would refuse, and hang up over.
   Uint8List encode() {
+    if (payload.length > maxPayloadBytes) {
+      throw FrameTooLargeException(type, payload.length);
+    }
     final out = Uint8List(headerBytes + payload.length);
     final view = ByteData.view(out.buffer);
     out[0] = type.code;
@@ -166,6 +171,24 @@ class Frame {
   @override
   String toString() =>
       'Frame(${type.name}, ref $sessionRef, ${payload.length}B)';
+}
+
+/// A message too big for one frame: it was not sent, and the link is as it was.
+class FrameTooLargeException implements Exception {
+  const FrameTooLargeException(this.type, this.payloadBytes);
+
+  final MessageType type;
+  final int payloadBytes;
+
+  /// In words, for whoever asked.
+  String get message {
+    const mib = 1024 * 1024;
+    return 'it is ${(payloadBytes / mib).toStringAsFixed(1)} MB, and one '
+        'message holds at most ${Frame.maxPayloadBytes ~/ mib} MB';
+  }
+
+  @override
+  String toString() => 'FrameTooLargeException(${type.name}): $message';
 }
 
 class FrameFormatException implements Exception {

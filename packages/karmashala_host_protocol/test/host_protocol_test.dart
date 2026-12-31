@@ -66,6 +66,16 @@ void main() {
     }
   });
 
+  test('a frame its reader would refuse is refused before it is sent', () {
+    const most = Frame.maxPayloadBytes;
+    final fits = Frame(MessageType.output, 1, Uint8List(most)).encode();
+    expect(FrameParser().add(fits).single.payload.length, most);
+    expect(
+      () => Frame(MessageType.output, 1, Uint8List(most + 1)).encode(),
+      throwsA(isA<FrameTooLargeException>()),
+    );
+  });
+
   test('an impossible header throws, and goes on throwing', () {
     final parser = FrameParser();
     final bad = [0xee, 0, 0, 0, 0, 0, 0, 0];
