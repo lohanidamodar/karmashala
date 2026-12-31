@@ -55,6 +55,17 @@ void main() {
     },
   );
 
+  test('an emoji before a match, or a vowel sign in it, keeps its columns', () {
+    final emoji = searchLines([lineOf('🚀 hit')], 'hit').single;
+    expect((emoji.startColumn, emoji.endColumn), (3, 6));
+
+    final line = lineOf('नमस्ते hit');
+    expect(line.text, 'नमस्ते hit');
+    expect(line.cellOfChar, hasLength(line.text.length));
+    expect(line.widthOfChar, hasLength(line.text.length));
+    expect(searchLines([line], 'नमस्ते'), hasLength(1));
+  });
+
   test('a match containing a wide glyph spans its full cell width', () {
     final matches = searchLines([lineOf('a你b')], '你b');
     expect(matches.single.startColumn, 1);

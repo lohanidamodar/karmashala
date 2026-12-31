@@ -16,13 +16,14 @@ class TerminalLineText {
     required this.widthOfChar,
   });
 
-  /// One character per cell (a space for an empty cell), trailing blanks cut.
+  /// Each cell's characters (a space for an empty cell), trailing blanks cut.
   final String text;
 
-  /// Cell column of each character in [text].
+  /// Cell column of each UTF-16 unit in [text]; an emoji or a letter with a
+  /// vowel sign is several of them in one cell.
   final List<int> cellOfChar;
 
-  /// Cell width (1 or 2) of each character in [text].
+  /// Cell width (1 or 2) of the cell each UTF-16 unit in [text] is in.
   final List<int> widthOfChar;
 
   static const empty = TerminalLineText(
@@ -45,8 +46,11 @@ TerminalLineText lineTextOf(BufferLine line, {bool trimTrailing = true}) {
     final width = line.getWidth(cell);
     final advance = width < 1 ? 1 : width;
     buffer.writeCharCode(codePoint == 0 ? 0x20 : codePoint);
-    cells.add(cell);
-    widths.add(advance);
+    if (codePoint != 0) buffer.write(line.getCombiningCharacters(cell) ?? '');
+    while (cells.length < buffer.length) {
+      cells.add(cell);
+      widths.add(advance);
+    }
     cell += advance;
   }
 
