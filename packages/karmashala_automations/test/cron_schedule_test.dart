@@ -53,6 +53,68 @@ void main() {
     });
   });
 
+  group('where the clocks change', () {
+    // New York in 2026: forward at 07:00Z on 8 March, back at 06:00Z on
+    // 1 November, when 01:00 to 02:00 is read twice.
+    Duration newYork(DateTime at) => Duration(
+      hours:
+          at.isBefore(DateTime.utc(2026, 3, 8, 7)) ||
+              !at.isBefore(DateTime.utc(2026, 11, 1, 6))
+          ? -5
+          : -4,
+    );
+    CronSchedule cron(String text) =>
+        CronSchedule.parse(text, offsetAt: newYork)!;
+
+    test('the next occurrence is always later, in the repeated hour too', () {
+      for (final text in ['* * * * *', '*/15 * * * *', '30 1 * * *']) {
+        final schedule = cron(text);
+        for (final day in [
+          DateTime.utc(2026, 3, 8),
+          DateTime.utc(2026, 11, 1),
+        ]) {
+          for (var minute = 0; minute < 24 * 60; minute++) {
+            final after = day.add(Duration(minutes: minute, seconds: 20));
+            final next = schedule.nextAfter(after)!;
+            expect(next.isAfter(after), isTrue, reason: '$text after $after');
+            expect(schedule.previousAtOrBefore(next), next);
+          }
+        }
+      }
+    });
+
+    test('a quarter-hourly one runs through both passes of the hour', () {
+      expect(
+        cron('*/15 * * * *').occurrencesBetween(
+          DateTime.utc(2026, 11, 1, 5, 40),
+          DateTime.utc(2026, 11, 1, 6, 30),
+        ),
+        [
+          DateTime.utc(2026, 11, 1, 5, 45),
+          DateTime.utc(2026, 11, 1, 6),
+          DateTime.utc(2026, 11, 1, 6, 15),
+          DateTime.utc(2026, 11, 1, 6, 30),
+        ],
+      );
+    });
+
+    test('a nightly one keeps its local time across a change', () {
+      final nightly = cron('0 3 * * *');
+      expect(
+        nightly.nextAfter(DateTime.utc(2026, 3, 7, 12)),
+        DateTime.utc(2026, 3, 8, 7),
+      );
+      expect(
+        nightly.nextAfter(DateTime.utc(2026, 10, 31, 12)),
+        DateTime.utc(2026, 11, 1, 8),
+      );
+      expect(
+        nightly.previousAtOrBefore(DateTime.utc(2026, 11, 2)),
+        DateTime.utc(2026, 11, 1, 8),
+      );
+    });
+  });
+
   group('what it refuses rather than guesses at', () {
     test('the dialects it does not have are refused by name', () {
       for (final expression in const [

@@ -60,8 +60,14 @@ class _CronField {
   }
 }
 
+/// How far local time is ahead of UTC at an instant.
+typedef UtcOffsetAt = Duration Function(DateTime instant);
+
+Duration _machineOffsetAt(DateTime instant) => instant.toLocal().timeZoneOffset;
+
 class CronSchedule {
   const CronSchedule._(
+    this._offsetAt,
     this.expression,
     this._minute,
     this._hour,
@@ -69,6 +75,8 @@ class CronSchedule {
     this._month,
     this._dayOfWeek,
   );
+
+  final UtcOffsetAt _offsetAt;
 
   /// The text as the user wrote it.
   final String expression;
@@ -81,7 +89,12 @@ class CronSchedule {
 
   /// Parses `minute hour day-of-month month day-of-week`, or **null**. Sunday
   /// is `0` and `7` alike, the one dialect difference every cron shares.
-  static CronSchedule? parse(String expression) {
+  /// [offsetAt] is the zone it is matched in: the machine's own, but for a
+  /// test.
+  static CronSchedule? parse(
+    String expression, {
+    UtcOffsetAt offsetAt = _machineOffsetAt,
+  }) {
     final fields = expression.trim().split(RegExp(r'\s+'));
     if (fields.length != 5) return null;
     final minute = _CronField.parse(fields[0], 0, 59);
@@ -97,6 +110,7 @@ class CronSchedule {
       return null;
     }
     return CronSchedule._(
+      offsetAt,
       expression.trim(),
       minute,
       hour,
@@ -128,24 +142,21 @@ class CronSchedule {
   /// The first occurrence strictly after [after], or null within the bound.
   /// Returned in the zone it was asked in; matched in local time.
   DateTime? nextAfter(DateTime after) {
-    final wasUtc = after.isUtc;
-    var at = _truncate(after.toLocal()).add(const Duration(minutes: 1));
+    var at = _startOfMinute(after).add(const Duration(minutes: 1));
     final limit = at.add(const Duration(days: _searchDays));
     while (at.isBefore(limit)) {
-      if (!_month.matches(at.month)) {
-        at = _startOfNextMonth(at);
-        continue;
+      final wall = _wallAt(at);
+      if (!_month.matches(wall.month)) {
+        at = _firstInstantAt(DateTime.utc(wall.year, wall.month + 1));
+      } else if (!_dayMatches(wall)) {
+        at = _firstInstantAt(DateTime.utc(wall.year, wall.month, wall.day + 1));
+      } else if (!_hour.matches(wall.hour)) {
+        at = at.add(Duration(minutes: 60 - wall.minute));
+      } else if (!_minute.matches(wall.minute)) {
+        at = at.add(const Duration(minutes: 1));
+      } else {
+        return after.isUtc ? at : at.toLocal();
       }
-      if (!_dayMatches(at)) {
-        at = _startOfNextDay(at);
-        continue;
-      }
-      if (!_hour.matches(at.hour)) {
-        at = _startOfNextHour(at);
-        continue;
-      }
-      if (_minute.matches(at.minute)) return wasUtc ? at.toUtc() : at;
-      at = at.add(const Duration(minutes: 1));
     }
     return null;
   }
@@ -153,26 +164,23 @@ class CronSchedule {
   /// The last occurrence at or before [at], or null within the bound. Its own
   /// walk, so the newest miss stays findable when the count is capped.
   DateTime? previousAtOrBefore(DateTime at) {
-    final wasUtc = at.isUtc;
-    var cursor = _truncate(at.toLocal());
+    var cursor = _startOfMinute(at);
     final limit = cursor.subtract(const Duration(days: _searchDays));
     while (cursor.isAfter(limit)) {
-      if (!_month.matches(cursor.month)) {
-        cursor = _endOfPreviousMonth(cursor);
-        continue;
+      final wall = _wallAt(cursor);
+      if (!_month.matches(wall.month)) {
+        cursor = _lastInstantAt(DateTime.utc(wall.year, wall.month, 0, 23, 59));
+      } else if (!_dayMatches(wall)) {
+        cursor = _lastInstantAt(
+          DateTime.utc(wall.year, wall.month, wall.day - 1, 23, 59),
+        );
+      } else if (!_hour.matches(wall.hour)) {
+        cursor = cursor.subtract(Duration(minutes: wall.minute + 1));
+      } else if (!_minute.matches(wall.minute)) {
+        cursor = cursor.subtract(const Duration(minutes: 1));
+      } else {
+        return at.isUtc ? cursor : cursor.toLocal();
       }
-      if (!_dayMatches(cursor)) {
-        cursor = _endOfPreviousDay(cursor);
-        continue;
-      }
-      if (!_hour.matches(cursor.hour)) {
-        cursor = _endOfPreviousHour(cursor);
-        continue;
-      }
-      if (_minute.matches(cursor.minute)) {
-        return wasUtc ? cursor.toUtc() : cursor;
-      }
-      cursor = cursor.subtract(const Duration(minutes: 1));
     }
     return null;
   }
@@ -196,26 +204,42 @@ class CronSchedule {
     return out;
   }
 
-  static DateTime _truncate(DateTime at) =>
-      DateTime(at.year, at.month, at.day, at.hour, at.minute);
+  /// What a local clock reads at [instant], as a UTC value whose fields are
+  /// the reading. Both searches walk instants, not readings: the hour a clock
+  /// goes back over reads the same twice.
+  DateTime _wallAt(DateTime instant) => instant.add(_offsetAt(instant));
 
-  static DateTime _startOfNextMonth(DateTime at) =>
-      DateTime(at.year, at.month + 1);
+  DateTime _startOfMinute(DateTime at) {
+    final instant = at.toUtc();
+    final wall = _wallAt(instant);
+    return instant.subtract(
+      Duration(
+        seconds: wall.second,
+        milliseconds: wall.millisecond,
+        microseconds: wall.microsecond,
+      ),
+    );
+  }
 
-  static DateTime _startOfNextDay(DateTime at) =>
-      DateTime(at.year, at.month, at.day + 1);
+  /// The first instant a clock reads [wall]; one it skips is read as after
+  /// the skip.
+  DateTime _firstInstantAt(DateTime wall) {
+    final (before, after) = _instantsAt(wall);
+    return _wallAt(before) != wall && _wallAt(after) == wall ? after : before;
+  }
 
-  static DateTime _startOfNextHour(DateTime at) =>
-      DateTime(at.year, at.month, at.day, at.hour + 1);
+  /// The last instant a clock reads [wall]; one it skips is read as before
+  /// the skip.
+  DateTime _lastInstantAt(DateTime wall) {
+    final (before, after) = _instantsAt(wall);
+    return _wallAt(after) != wall && _wallAt(before) == wall ? before : after;
+  }
 
-  static DateTime _endOfPreviousMonth(DateTime at) =>
-      DateTime(at.year, at.month, 0, 23, 59);
-
-  static DateTime _endOfPreviousDay(DateTime at) =>
-      DateTime(at.year, at.month, at.day - 1, 23, 59);
-
-  static DateTime _endOfPreviousHour(DateTime at) =>
-      DateTime(at.year, at.month, at.day, at.hour - 1, 59);
+  /// [wall] by the offset in force the day before it, and the day after.
+  (DateTime, DateTime) _instantsAt(DateTime wall) => (
+    wall.subtract(_offsetAt(wall.subtract(const Duration(days: 1)))),
+    wall.subtract(_offsetAt(wall.add(const Duration(days: 1)))),
+  );
 
   @override
   String toString() => 'CronSchedule("$expression")';
