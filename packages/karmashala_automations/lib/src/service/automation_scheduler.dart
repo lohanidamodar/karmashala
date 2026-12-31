@@ -16,6 +16,9 @@ import 'automation_timer.dart';
 /// months out is not one `Timer` across a suspend.
 const Duration kMaxTimerDelay = Duration(hours: 24);
 
+/// How long after a look that threw the next one is.
+const Duration kSchedulerRetryDelay = Duration(minutes: 1);
+
 /// One armed timer for the next occurrence across every automation and every
 /// scheduled resume; nothing polls. Runs in the server.
 class AutomationScheduler {
@@ -148,9 +151,17 @@ class AutomationScheduler {
 
   Future<void> _onTimer() async {
     if (_stopped) return;
-    await reconcile();
-    // A tick that found nothing writes nothing, so nothing else re-arms it.
-    arm();
+    try {
+      await reconcile();
+      // A tick that found nothing writes nothing, so nothing else re-arms it.
+      arm();
+    } on Object {
+      // Left disarmed, nothing would ever fire again.
+      if (!_stopped) {
+        _timer.arm(kSchedulerRetryDelay, () => unawaited(_onTimer()));
+      }
+      rethrow;
+    }
   }
 
   /// Accounts for every occurrence due since each automation was last
@@ -159,7 +170,14 @@ class AutomationScheduler {
     if (_stopped) return;
     final now = _now();
     var changed = _reapOverrunning(now);
-    for (final automation in _scheduled) {
+    for (final listed in _scheduled) {
+      // An earlier fire was awaited: this one may have been paused or edited.
+      final automation = _dao.getById(listed.id);
+      if (automation == null ||
+          !automation.enabled ||
+          !automation.isScheduled) {
+        continue;
+      }
       final decision = missedFireDecision(
         schedule: automation.schedule,
         since: _floorFor(automation),
@@ -413,10 +431,7 @@ class AutomationScheduler {
         reason: missedFireReason(missed),
       ),
     );
-    // A missed one-shot is over; it keeps its row rather than staying armed.
-    if (automation.schedule.isOnce) {
-      _dao.setEnabled(automation.id, enabled: false);
-    }
+    _endOneShot(automation);
   }
 
   /// Fires, or records a `queued` row when the checkout already has an owner.
@@ -433,6 +448,7 @@ class AutomationScheduler {
     );
     if (overHour != null) {
       _recordSkipped(automation, scheduledFor, now, overHour);
+      _endOneShot(automation);
       return;
     }
     final busy = _liveInCheckout(automation.placeKey);
@@ -447,10 +463,15 @@ class AutomationScheduler {
           reason: queuedReason(busy),
         ),
       );
+      _endOneShot(automation);
       return;
     }
     await _firing.fire(automation, scheduledFor, note: note);
-    // A one-shot has had its shot. Disabled, not deleted: the row is the record.
+    _endOneShot(automation);
+  }
+
+  /// A one-shot has had its shot. Disabled, not deleted: the row is the record.
+  void _endOneShot(Automation automation) {
     if (automation.schedule.isOnce) {
       _dao.setEnabled(automation.id, enabled: false);
     }

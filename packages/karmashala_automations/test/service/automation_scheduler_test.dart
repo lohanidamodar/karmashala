@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:karmashala_automations/karmashala_automations.dart';
 import 'package:karmashala_automations/store.dart';
 import 'package:karmashala_store/database.dart';
@@ -10,6 +12,8 @@ class _RecordingFiring implements AutomationFiring {
   final AutomationDao dao;
   final DateTime Function() now;
   final fired = <({String id, DateTime due, String? queuedId})>[];
+  Object? failWith;
+  void Function()? onFire;
   var next = 0;
 
   @override
@@ -19,7 +23,9 @@ class _RecordingFiring implements AutomationFiring {
     String note = '',
     AutomationRun? queued,
   }) async {
+    if (failWith case final error?) throw error;
     fired.add((id: automation.id, due: scheduledFor, queuedId: queued?.id));
+    onFire?.call();
     final run =
         (queued ??
                 AutomationRun(
@@ -142,6 +148,62 @@ void main() {
       expect(firing.fired.single.queuedId, 'queued-by-the-app');
     },
   );
+
+  test('a look that throws is tried again in a minute', () async {
+    now = due.subtract(const Duration(minutes: 1)).toUtc();
+    await scheduler().start();
+    now = due.toUtc();
+    firing.failWith = StateError('database is locked');
+    await runZonedGuarded(() async {
+      timer.fire();
+      await pumpEventQueue();
+    }, (_, _) {});
+    expect(timer.armedFor, const Duration(minutes: 1));
+    firing.failWith = null;
+    now = now.add(const Duration(minutes: 1));
+    timer.fire();
+    await pumpEventQueue();
+    expect(firing.fired.single.due, due.toUtc());
+  });
+
+  test('one paused while another was starting does not fire', () async {
+    dao.insert(
+      fixtureAutomation(
+        id: 'auto2',
+        armedAt: due.subtract(const Duration(hours: 1)).toUtc(),
+      ).copyWith(repositoryId: 'r2'),
+    );
+    firing.onFire = () => dao.setEnabled('auto2', enabled: false);
+    now = due.toUtc();
+    await scheduler().start();
+    expect(firing.fired.map((f) => f.id), ['auto1']);
+  });
+
+  test('a one-shot that had to queue is over too', () async {
+    dao
+      ..delete('auto1')
+      ..insert(
+        fixtureAutomation(
+          schedule: AutomationSchedule.once(due.toUtc()),
+          armedAt: due.subtract(const Duration(hours: 1)).toUtc(),
+        ),
+      )
+      ..insert(fixtureAutomation(id: 'busy', armedAt: due.toUtc()))
+      ..insertRun(
+        AutomationRun(
+          id: 'busy-run',
+          automationId: 'busy',
+          scheduledFor: due.toUtc(),
+          firedAt: due.toUtc(),
+          state: AutomationRunState.running,
+          reason: '',
+        ),
+      );
+    now = due.toUtc();
+    await scheduler().start();
+    expect(dao.runsFor('auto1').single.state, AutomationRunState.queued);
+    expect(dao.getById('auto1')!.enabled, isFalse);
+  });
 
   test('a stopped scheduler arms nothing and fires nothing', () async {
     now = due.add(const Duration(minutes: 5)).toUtc();
