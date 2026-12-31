@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:agent_cli/descriptors.dart';
 import 'package:agent_cli/process.dart';
@@ -37,6 +38,24 @@ class AgentContextTarget {
 
   String get key => '$agentId|$environmentId|$directory';
 }
+
+/// One folder of skills, and how the agent spells it.
+typedef _SkillRoot = ({String path, String shownAs, AgentContextOrigin origin});
+
+typedef _FilesToRead = ({
+  String? projectFile,
+  String projectLabel,
+  String? userFile,
+  List<_SkillRoot> skillRoots,
+});
+
+typedef _FilesFound = ({
+  Map<String, Object?>? projectConfig,
+  Map<String, Object?>? userConfig,
+  List<AgentContextEntry> skills,
+  List<String> configNotes,
+  List<String> skillNotes,
+});
 
 /// **What a session started here would be given**, read on demand and kept with
 /// its age. In memory, like `ToolchainReadings`: a reading persisted across
@@ -120,32 +139,38 @@ class AgentContextReadings extends Notifier<Map<String, AgentContextReading>> {
     }
 
     final spec = descriptor.mcpConfig;
-    Map<String, Object?>? projectConfig;
-    var projectConfigPath = '';
-    if (spec.projectFileName.isNotEmpty && localDirectory != null) {
-      projectConfigPath = p.join(target.directory, spec.projectFileName);
-      projectConfig = _readJson(
-        p.join(localDirectory, spec.projectFileName),
-        onProblem: notes.add,
-        label: projectConfigPath,
-      );
-    }
-    Map<String, Object?>? userConfig;
-    var userConfigPath = '';
-    if (spec.userFileName.isNotEmpty && storeHome != null) {
-      final resolved = p.normalize(p.join(storeHome, spec.userFileName));
-      userConfigPath = p.basename(resolved);
-      userConfig = _readJson(resolved, onProblem: notes.add, label: resolved);
-    }
+    final projectFile =
+        spec.projectFileName.isNotEmpty && localDirectory != null
+        ? p.join(localDirectory, spec.projectFileName)
+        : null;
+    final projectConfigPath = projectFile == null
+        ? ''
+        : p.join(target.directory, spec.projectFileName);
+    final userFile = spec.userFileName.isNotEmpty && storeHome != null
+        ? p.normalize(p.join(storeHome, spec.userFileName))
+        : null;
+    final userConfigPath = userFile == null ? '' : p.basename(userFile);
+    final found = await _readFiles((
+      projectFile: projectFile,
+      projectLabel: projectConfigPath,
+      userFile: userFile,
+      skillRoots: _skillRoots(
+        descriptor,
+        storeHome: storeHome,
+        localDirectory: localDirectory,
+        directory: target.directory,
+      ),
+    ));
+    notes.addAll(found.configNotes);
 
     final servers = spec.isDeclared
         ? mcpServersFrom(
             spec,
             AgentConfigSources(
               directory: target.directory,
-              projectConfig: projectConfig,
+              projectConfig: found.projectConfig,
               projectConfigPath: projectConfigPath,
-              userConfig: userConfig,
+              userConfig: found.userConfig,
               userConfigPath: userConfigPath,
             ),
             injectsOwnServer: descriptor.launch.mcp.isSupported,
@@ -168,17 +193,20 @@ class AgentContextReadings extends Notifier<Map<String, AgentContextReading>> {
       );
     }
 
-    final skills = await _skills(
-      descriptor,
-      storeHome: storeHome,
-      localDirectory: localDirectory,
-      directory: target.directory,
-      onProblem: notes.add,
-    );
+    final support = descriptor.skills;
+    if (!support.isSupported) {
+      notes.add(
+        support.refusal.isEmpty
+            ? 'Nobody has established where ${descriptor.displayName} reads a '
+                  'skill, so none were looked for.'
+            : support.refusal,
+      );
+    }
+    notes.addAll(found.skillNotes);
 
     return AgentContextReading(
       mcpServers: servers,
-      skills: skills,
+      skills: found.skills,
       readAt: now,
       notes: notes,
     );
@@ -243,7 +271,33 @@ class AgentContextReadings extends Notifier<Map<String, AgentContextReading>> {
     return null;
   }
 
-  Map<String, Object?>? _readJson(
+  /// Off the UI's isolate: the user's own file holds every project they have
+  /// opened, a skills folder can hold dozens, and either can be on a slow WSL
+  /// share.
+  static Future<_FilesFound> _readFiles(_FilesToRead files) => Isolate.run(() {
+    final configNotes = <String>[];
+    final skillNotes = <String>[];
+    Map<String, Object?>? config(String? path, String label) => path == null
+        ? null
+        : _readJson(path, onProblem: configNotes.add, label: label);
+    return (
+      projectConfig: config(files.projectFile, files.projectLabel),
+      userConfig: config(files.userFile, files.userFile ?? ''),
+      skills: [
+        for (final root in files.skillRoots)
+          ..._skillsUnder(
+            root.path,
+            shownAs: root.shownAs,
+            origin: root.origin,
+            onProblem: skillNotes.add,
+          ),
+      ],
+      configNotes: configNotes,
+      skillNotes: skillNotes,
+    );
+  });
+
+  static Map<String, Object?>? _readJson(
     String path, {
     required void Function(String) onProblem,
     required String label,
@@ -260,55 +314,40 @@ class AgentContextReadings extends Notifier<Map<String, AgentContextReading>> {
     return null;
   }
 
-  Future<List<AgentContextEntry>> _skills(
+  /// Where [descriptor]'s skills are, the project's first.
+  List<_SkillRoot> _skillRoots(
     AgentDescriptor descriptor, {
     required String? storeHome,
     required String? localDirectory,
     required String directory,
-    required void Function(String) onProblem,
-  }) async {
+  }) {
     final support = descriptor.skills;
-    final entries = <AgentContextEntry>[];
-    if (!support.isSupported) {
-      onProblem(
-        support.refusal.isEmpty
-            ? 'Nobody has established where ${descriptor.displayName} reads a '
-                  'skill, so none were looked for.'
-            : support.refusal,
-      );
-      return entries;
-    }
-
-    if (localDirectory != null && support.projectDirectorySegments.isNotEmpty) {
-      entries.addAll(
-        _skillsUnder(
-          p.joinAll([localDirectory, ...support.projectDirectorySegments]),
-          shownAs: p.joinAll([directory, ...support.projectDirectorySegments]),
-          origin: AgentContextOrigin.project,
-          onProblem: onProblem,
-        ),
-      );
-    }
-
+    if (!support.isSupported) return const [];
     final userRoot = storeHome == null
         ? null
         : const AgentSkillInstaller().rootFor(descriptor, storeHome);
-    if (userRoot != null) {
-      entries.addAll(
-        _skillsUnder(
-          userRoot,
+    return [
+      if (localDirectory != null && support.projectDirectorySegments.isNotEmpty)
+        (
+          path: p.joinAll([
+            localDirectory,
+            ...support.projectDirectorySegments,
+          ]),
+          shownAs: p.joinAll([directory, ...support.projectDirectorySegments]),
+          origin: AgentContextOrigin.project,
+        ),
+      if (userRoot != null)
+        (
+          path: userRoot,
           shownAs: p.joinAll(['~', ...support.directorySegments]),
           origin: AgentContextOrigin.user,
-          onProblem: onProblem,
         ),
-      );
-    }
-    return entries;
+    ];
   }
 
   /// One skills root, listed. A directory holding no `SKILL.md` is not a skill
   /// and is passed over rather than counted.
-  List<AgentContextEntry> _skillsUnder(
+  static List<AgentContextEntry> _skillsUnder(
     String root, {
     required String shownAs,
     required AgentContextOrigin origin,

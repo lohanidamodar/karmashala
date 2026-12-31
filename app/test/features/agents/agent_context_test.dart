@@ -1,7 +1,17 @@
+import 'dart:io';
+
 import 'package:agent_cli/descriptors.dart';
+import 'package:agent_cli/read.dart' show CliStore;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:karmashala/src/features/agents/application/agent_context_readings.dart';
+import 'package:karmashala/src/features/cli_detection/application/cli_detection_providers.dart';
 import 'package:agent_cli/context.dart';
+import 'package:path/path.dart' as p;
+
+import '../../support/fake_cli_store_locator.dart';
+import '../../support/fake_data_server.dart';
+import '../../support/fixtures.dart';
 
 /// The shape Claude Code really keeps on disk, measured 2026-09-13 against
 /// ~/.claude.json: `mcpServers` at the top, one entry per directory under
@@ -18,7 +28,76 @@ const _claudeSpec = AgentMcpConfigSpec.json(
   evidence: 'test',
 );
 
+/// Records what is opened on the isolate it is installed in.
+base class _OpenedHere extends IOOverrides {
+  final paths = <String>[];
+
+  @override
+  File createFile(String path) {
+    paths.add(path);
+    return super.createFile(path);
+  }
+
+  @override
+  Directory createDirectory(String path) {
+    paths.add(path);
+    return super.createDirectory(path);
+  }
+}
+
 void main() {
+  test("the agent's own files are read off the UI's isolate", () async {
+    final home = Directory.systemTemp.createTempSync('agent_context');
+    addTearDown(() => home.deleteSync(recursive: true));
+    void write(String path, String text) =>
+        File(p.joinAll([home.path, ...path.split('/')]))
+          ..createSync(recursive: true)
+          ..writeAsStringSync(text);
+    write('.claude.json', '{"mcpServers": {"grafana": {"type": "stdio"}}}');
+    write('app/.mcp.json', 'not json');
+    write(
+      '.claude/skills/triage/SKILL.md',
+      '---\nname: triage\ndescription: Sorts issues\n---\n',
+    );
+    final server = FakeDataServer()..environmentRows.upsert(windowsEnv());
+    final container = ProviderContainer(
+      overrides: [
+        await server.override(),
+        cliStoreLocatorProvider.overrideWithValue(
+          FixedLocator([
+            CliStore(
+              environmentId: 'windows',
+              homesByAgentId: {
+                AgentIds.claudeCode: p.join(home.path, '.claude'),
+              },
+            ),
+          ]),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final here = _OpenedHere();
+    final reading = await IOOverrides.runWithIOOverrides(
+      () => container
+          .read(agentContextReadingsProvider.notifier)
+          .readFor(
+            AgentContextTarget(
+              agentId: AgentIds.claudeCode,
+              environmentId: 'windows',
+              directory: p.join(home.path, 'app'),
+            ),
+          ),
+      here,
+    );
+
+    expect(reading.mcpServers.map((e) => e.name), contains('grafana'));
+    expect(reading.skills.single.name, 'triage');
+    expect(reading.skills.single.detail, 'Sorts issues');
+    expect(reading.notes.join('\n'), contains('.mcp.json could not be read'));
+    expect(here.paths.where((path) => path.startsWith(home.path)), isEmpty);
+  });
+
   group('mcpServersFrom', () {
     test('reads all three scopes and names the file each came from', () {
       final entries = mcpServersFrom(
