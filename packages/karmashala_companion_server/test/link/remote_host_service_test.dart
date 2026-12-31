@@ -4,8 +4,10 @@
 /// client on the other end.
 library;
 
+import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:cryptography/cryptography.dart';
 import 'package:karmashala_store/database.dart';
 import 'package:karmashala_companion_server/karmashala_companion_server.dart';
 import 'package:karmashala_remote/client.dart';
@@ -70,8 +72,11 @@ void main() {
     );
   }
 
-  Future<void> startService() async {
+  Future<void> startService({
+    Duration idleLanLinkAfter = kIdleLanLinkAfter,
+  }) async {
     service = RemoteHostService(
+      idleLanLinkAfter: idleLanLinkAfter,
       devices: dao,
       hostId: _hostId,
       bindings: fake.bindings,
@@ -163,6 +168,39 @@ void main() {
       expect(row.lastSeenAt, isNotNull);
       expect(row.generation, 1);
     });
+
+    test(
+      'a link nobody is on is closed; the one a phone is on stays',
+      () async {
+        await pairDevice();
+        await startService(idleLanLinkAfter: const Duration(milliseconds: 300));
+        Future<({Socket socket, Future<void> ended})> dialRaw() async {
+          final socket = await Socket.connect(
+            '127.0.0.1',
+            service.lanPortBound!,
+          );
+          cleanups.add(() async => socket.destroy());
+          return (socket: socket, ended: socket.drain<void>());
+        }
+
+        final silent = await dialRaw();
+        final left = await dialRaw();
+        final hello = LinkHello(
+          await rendezvousFor(SecretKeyData(await deviceKey()), 1),
+        );
+        left.socket.add(LengthPrefixedFramer.encode(hello.encode()));
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+
+        // The phone came back on another socket; its old one never said so.
+        final client = await makeClient();
+        await client.connect(transport: await lanDial());
+
+        await left.ended.timeout(const Duration(seconds: 5));
+        await silent.ended.timeout(const Duration(seconds: 5));
+        await Future<void>.delayed(const Duration(milliseconds: 600));
+        expect((await client.listSessions()).single.sessionId, 's1');
+      },
+    );
 
     test('transcript.appended follows the poll', () async {
       await pairDevice();

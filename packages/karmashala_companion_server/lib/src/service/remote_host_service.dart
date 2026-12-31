@@ -26,6 +26,11 @@ const int kHostRelayListenWindow = 3;
 /// grace; past the cap a drop is today's teardown.
 const int kMaxSuspendedHostLinks = 8;
 
+/// How long an accepted LAN link may say nothing while no device is on it. A
+/// phone that leaves the network says no goodbye, and every link it left held
+/// one of the listener's few places until the host restarted.
+const Duration kIdleLanLinkAfter = Duration(seconds: 90);
+
 /// Builds the relay listener for one rendezvous — a seam tests point at an
 /// in-process relay.
 typedef RelayTransportFactory =
@@ -50,6 +55,7 @@ class RemoteHostService {
     this.watchLease = kWatchLease,
     this.linkDeadAfter = kHostLinkDeadAfter,
     this.linkResumeGrace = kHostLinkResumeGrace,
+    this.idleLanLinkAfter = kIdleLanLinkAfter,
     DateTime Function()? now,
     RelayTransportFactory? relayFactory,
     PushPost? pushPost,
@@ -145,6 +151,9 @@ class RemoteHostService {
   /// How long a desktop client's switched link outlives its socket, waiting
   /// for a `link.resume` (Stage 0 step 16).
   final Duration linkResumeGrace;
+
+  /// Silence after which a LAN link no device is on is closed.
+  final Duration idleLanLinkAfter;
 
   /// Desktop links held for a resume right now, across every device.
   int get _suspendedHostLinks => _runtimes.values
@@ -344,6 +353,8 @@ class RemoteHostService {
 
   LanTransportServer? _lanServer;
   StreamSubscription<LanLink>? _lanConnections;
+  final Map<LanLink, _LanRoute> _lanLinks = {};
+  Timer? _lanSweep;
   LanBeacon? _beacon;
   HostPairingSession? _pairing;
   RemoteTransport? _pairingTransport;
@@ -375,6 +386,10 @@ class RemoteHostService {
       );
     }
     _lanConnections = _lanServer!.connections.listen(_acceptLanLink);
+    _lanSweep = Timer.periodic(
+      idleLanLinkAfter ~/ 3,
+      (_) => _closeIdleLanLinks(),
+    );
     if (advertise) {
       _beacon = await LanBeacon.advertise(
         port: _lanServer!.port,
@@ -397,6 +412,9 @@ class RemoteHostService {
     _started = false;
     _transcriptTimer?.cancel();
     _transcriptTimer = null;
+    _lanSweep?.cancel();
+    _lanSweep = null;
+    _lanLinks.clear();
     _beacon?.stop();
     _beacon = null;
     await cancelPairing();
@@ -656,12 +674,13 @@ class RemoteHostService {
 
   void _acceptLanLink(LanLink link) {
     // Until the hello arrives nobody owns this link; route on first frame.
-    _LanRoute? route;
+    final route = _lanLinks[link] = _LanRoute();
     late final StreamSubscription<Uint8List> subscription;
     subscription = link.frames.listen((frame) {
-      final current = route;
-      if (current != null) {
-        current.forward(frame);
+      route.heard.reset();
+      final forward = route.forward;
+      if (forward != null) {
+        forward(frame);
         return;
       }
       final hello = LinkHello.tryDecode(frame);
@@ -674,7 +693,9 @@ class RemoteHostService {
       final hex = hello.rendezvous.value;
       final pairing = _pairing;
       if (pairing != null && pairing.payload.rendezvous.value == hex) {
-        route = _LanRoute((f) => pairing.handleFrame(link, f));
+        route
+          ..forward = ((f) => pairing.handleFrame(link, f))
+          ..inUse = () => identical(_pairing, pairing);
         pairing.handleFrame(link, frame);
         return;
       }
@@ -692,16 +713,35 @@ class RemoteHostService {
         link.close();
         return;
       }
-      route = _LanRoute(
-        (f) => runtime.enqueueFrame(target.generation, link, f),
-      );
+      route
+        ..forward = ((f) => runtime.enqueueFrame(target.generation, link, f))
+        ..inUse = () => identical(runtime._active?.transport, link);
       runtime.enqueueFrame(target.generation, link, frame);
     });
   }
+
+  void _closeIdleLanLinks() {
+    for (final MapEntry(key: link, value: route)
+        in _lanLinks.entries.toList()) {
+      if (link.state == TransportState.closed) {
+        _lanLinks.remove(link);
+        continue;
+      }
+      if (route.inUse() || route.heard.elapsed < idleLanLinkAfter) continue;
+      _lanLinks.remove(link);
+      onLog?.call('closed a lan link nobody is on');
+      unawaited(link.close());
+    }
+  }
 }
 
+/// Who an accepted LAN link belongs to, once its hello has said so.
 class _LanRoute {
-  _LanRoute(this.forward);
+  void Function(Uint8List frame)? forward;
 
-  final void Function(Uint8List frame) forward;
+  /// Whether a device or a pairing is on the link now.
+  bool Function() inUse = () => false;
+
+  /// Running since the last frame.
+  final Stopwatch heard = Stopwatch()..start();
 }
