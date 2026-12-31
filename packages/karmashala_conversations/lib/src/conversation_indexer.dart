@@ -255,6 +255,12 @@ class ConversationIndexer {
       return true;
     }
 
+    // Nothing was read — the file is gone, locked or cut off — which says
+    // nothing about it: what is held stands, resume point included, and no
+    // watermark may call this version of the file read.
+    final failed = read.resumePoint == null && turns.isEmpty;
+    if (failed && state != null) return false;
+
     parses++;
     if (turns.isEmpty && (state?.turns ?? 0) > 0) {
       // No resume point either: the rows kept were not read up to it.
@@ -286,8 +292,8 @@ class ConversationIndexer {
         filePath: filePath,
         turns: turns,
         indexedAt: now,
-        modifiedAt: watermark.modifiedAt,
-        size: watermark.size,
+        modifiedAt: failed ? null : watermark.modifiedAt,
+        size: failed ? null : watermark.size,
         resumePoint: read.resumePoint,
       );
     }

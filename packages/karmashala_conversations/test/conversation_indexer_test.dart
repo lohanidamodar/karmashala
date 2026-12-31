@@ -525,6 +525,49 @@ void main() {
       },
     );
 
+    for (final throws in [true, false]) {
+      test('a read that fails (${throws ? 'thrown' : 'empty'}) is tried '
+          'again though the file has not moved since', () async {
+        String said(String text) => _line({
+          'type': 'user',
+          'message': {'role': 'user', 'content': text},
+        });
+        final old = claudeTranscript('c1.jsonl', [said('the first word')]);
+        final fresh = claudeTranscript('c2.jsonl', [said('the only word')]);
+        await index(old);
+        File(
+          old,
+        ).writeAsStringSync(said('a later word'), mode: FileMode.append);
+
+        final locked = ConversationIndexer(
+          dao: dao,
+          clock: clock,
+          read: (path, cli, {from}) async => throws
+              ? throw const FileSystemException('locked')
+              : TranscriptTurnsRead.nothing,
+        );
+        for (final (id, path) in [('c1', old), ('c2', fresh)]) {
+          await locked.indexConversation(
+            conversationId: id,
+            cli: AgentIds.claudeCode,
+            filePath: path,
+          );
+        }
+        expect(dao.search('first'), hasLength(1));
+
+        for (final (id, path) in [('c1', old), ('c2', fresh)]) {
+          await indexer.indexConversation(
+            conversationId: id,
+            cli: AgentIds.claudeCode,
+            filePath: path,
+          );
+        }
+        expect(dao.search('later'), hasLength(1));
+        expect(dao.search('only'), hasLength(1));
+        expect(indexer.appends, 1, reason: 'the resume point still stood');
+      });
+    }
+
     test('a stat that cannot answer leaves no watermark', () async {
       final path = claudeTranscript('c1.jsonl', [
         _line({
