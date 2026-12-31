@@ -104,6 +104,26 @@ void main() {
       expect(step.delay, kStreamReconnectBackoff.first);
     });
 
+    test('a stream that ends just after a cheap rung is still restarted', () {
+      // The end is reported once, so waiting out the rung's moment left the
+      // picture dead for good.
+      final policy = StreamRestartPolicy();
+      expect(
+        policy.onHealth(_health(_stalled), t0).action,
+        StreamRecovery.reattachPlayer,
+      );
+      final ended = t0.add(const Duration(milliseconds: 500));
+      expect(
+        policy.onHealth(_health(_ended), ended).action,
+        StreamRecovery.restart,
+      );
+      // The same end told twice is one failure.
+      expect(
+        policy.onHealth(_health(_ended), ended).action,
+        StreamRecovery.none,
+      );
+    });
+
     test('the backoff escalates across repeated failures', () {
       final policy = StreamRestartPolicy();
       var now = t0;

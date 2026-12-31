@@ -75,6 +75,7 @@ class StreamRestartPolicy {
   int _attempt = 0;
   DateTime? _healthySince;
   DateTime? _lastStepAt;
+  bool _lastStepWasRestart = false;
   bool _triedReset = false;
   bool _triedReattach = false;
 
@@ -104,14 +105,19 @@ class StreamRestartPolicy {
     }
     _healthySince = null;
 
+    final ended = health.state == DeviceStreamState.ended;
     final lastStep = _lastStepAt;
-    if (lastStep != null && now.difference(lastStep) < stepGrace) {
+    if (lastStep != null &&
+        now.difference(lastStep) < stepGrace &&
+        // An end is reported once, and no cheap rung can answer it.
+        !(ended && !_lastStepWasRestart)) {
       return StreamRecoveryStep.none;
     }
+    _lastStepWasRestart = false;
 
     // A connection that has ended cannot be repaired from this side: there is
     // nothing left to ask, and nothing downstream to re-attach to.
-    if (health.state != DeviceStreamState.ended) {
+    if (!ended) {
       if (canResetVideo && !_triedReset) {
         _triedReset = true;
         _lastStepAt = now;
@@ -126,6 +132,7 @@ class StreamRestartPolicy {
 
     if (isExhausted) return StreamRecoveryStep.none;
     _lastStepAt = now;
+    _lastStepWasRestart = true;
     return StreamRecoveryStep(StreamRecovery.restart, backoff[_attempt++]);
   }
 
@@ -135,6 +142,7 @@ class StreamRestartPolicy {
     _attempt = 0;
     _healthySince = null;
     _lastStepAt = null;
+    _lastStepWasRestart = false;
     _triedReset = false;
     _triedReattach = false;
   }
