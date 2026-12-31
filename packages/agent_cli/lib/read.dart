@@ -40,6 +40,7 @@ export 'src/cli_detection/data/store_scan_slots.dart';
 export 'src/cli_detection/data/store_session_reader.dart';
 export 'src/cli_detection/data/subagent_transcript.dart';
 export 'src/cli_detection/data/transcript_dialect.dart';
+export 'src/cli_detection/data/transcript_edits_reader.dart';
 export 'src/agents/domain/file_edit.dart';
 export 'src/cli_detection/domain/conversation_presence.dart';
 export 'src/cli_detection/domain/conversation_query.dart';

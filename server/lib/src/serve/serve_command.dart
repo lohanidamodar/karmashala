@@ -142,6 +142,7 @@ import '../sessions/session_ends_with_server.dart';
 import '../sessions/session_media.dart';
 import '../sessions/session_message_transcripts.dart';
 import '../sessions/session_record_readings.dart';
+import '../sessions/session_record_worker.dart';
 import '../sessions/session_records.dart';
 import '../sessions/session_subagents.dart';
 import '../sessions/session_agent_stitching.dart';
@@ -2088,6 +2089,10 @@ Future<int> _serve(
     messages: sessionMessages,
     usage: sessionUsage,
     speaksAcp: speaksAcp,
+    scans: SessionRecordWorker(
+      registry: transcripts.registry,
+      log: (message) => errSink.writeln('karmashala_host: $message'),
+    ),
   );
   data.sessionRecordReadings = sessionRecordReadings;
   // A rewind reads the agent's record for its cut, restores through the

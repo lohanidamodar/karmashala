@@ -15,8 +15,6 @@ import 'package:agent_cli/descriptors.dart'
         AgentStoreServerClient,
         LifetimeStatsReader,
         OwnRewindPoints,
-        SessionStatsReader,
-        StoreServerFileChange,
         StoreServerFileChanges,
         TranscriptFileEdits,
         openQuestionIn;
@@ -24,7 +22,6 @@ import 'package:agent_cli/process.dart'
     show CommandRequest, CommandRunnerFactory;
 import 'package:agent_cli/read.dart'
     show
-        FileEditRecord,
         SqliteRowReader,
         noSqliteBinding,
         subagentsDirectoryFor,
@@ -39,6 +36,7 @@ import 'package:karmashala_session_engine/store.dart'
     show SessionDao, SessionMessageDao, SessionUsageDao;
 
 import 'acp_session_stats.dart';
+import 'session_record_worker.dart';
 import 'session_records.dart';
 import 'session_subagents.dart' show SubagentTokens;
 
@@ -59,8 +57,14 @@ class SessionRecordReadings {
     this.messages,
     this.usage,
     this.speaksAcp,
+    SessionRecordScans? scans,
     DateTime Function()? now,
-  }) : _now = now ?? DateTime.now;
+  }) : scans = scans ?? InlineRecordScans(registry),
+       _now = now ?? DateTime.now;
+
+  /// What reads whole records: the server's own is a worker isolate, so a
+  /// long record never holds up a terminal. Closed by [close].
+  final SessionRecordScans scans;
 
   /// Whether session [String]'s agent is spoken to over ACP, by the registry
   /// as it is now; null asks [registry], which knows the shipped agents alone.
@@ -93,9 +97,6 @@ class SessionRecordReadings {
   /// One store server per (environment, agent), opened on first use.
   final _storeServers = <(String, String), AgentStoreServerClient>{};
 
-  /// One reader per agent: each keeps its own cache per record, so a second
-  /// read of an unchanged record costs a `stat`.
-  final _sessionReaders = <String, SessionStatsReader>{};
   final _lifetimeReaders = <String, LifetimeStatsReader>{};
   final _lifetimes =
       <
@@ -170,9 +171,7 @@ class SessionRecordReadings {
     if (path == null) return gap(SessionStatsGap.recordNotFound);
     final SessionStats? counted;
     try {
-      counted = await _sessionReaders
-          .putIfAbsent(agentId, stats.sessionStatsReader)
-          .readSessionStats(path);
+      counted = await scans.stats(agentId, path);
     } on Object {
       return gap(SessionStatsGap.recordNotFound);
     }
@@ -247,15 +246,11 @@ class SessionRecordReadings {
     final record = transcriptFileFor(storePath, agentId) ?? storePath;
     final file = p.normalize(path);
     if (!p.isWithin(subagentsDirectoryFor(record), file)) return unread;
-    final stats = registry.adapterFor(agentId)?.stats;
-    if (stats == null) return unread;
     try {
       if (await File(file).length() > maxBytes) {
         return (total: null, gap: SubagentTokensGap.tooLarge);
       }
-      final counted = await _sessionReaders
-          .putIfAbsent(agentId, stats.sessionStatsReader)
-          .readSessionStats(file);
+      final counted = await scans.stats(agentId, file);
       final total = counted?.tokens.total;
       return total == null ? unread : (total: total, gap: null);
     } on Object {
@@ -300,7 +295,7 @@ class SessionRecordReadings {
         );
       case StoreServerFileChanges():
         return _fromStoreServer(sessionId, agentId!);
-      case TranscriptFileEdits(:final editsOnLine):
+      case TranscriptFileEdits():
         final path = found.path;
         if (path == null) {
           final row = sessions.getById(sessionId);
@@ -318,7 +313,7 @@ class SessionRecordReadings {
         }
         try {
           return AgentFileChangesReading(
-            changes: await Isolate.run(() => _editsIn(path, editsOnLine)),
+            changes: await scans.edits(agentId!, path),
           );
         } on Object catch (error) {
           return AgentFileChangesReading(
@@ -376,6 +371,7 @@ class SessionRecordReadings {
   }
 
   Future<void> close() async {
+    scans.close();
     final open = _storeServers.values.toList(growable: false);
     _storeServers.clear();
     for (final client in open) {
@@ -452,30 +448,6 @@ class SessionRecordReadings {
       );
     }
   }
-}
-
-/// Every edit [path]'s lines record, oldest first, streamed.
-Future<List<StoreServerFileChange>> _editsIn(
-  String path,
-  List<FileEditRecord> Function(Map<String, Object?> json) editsOnLine,
-) async {
-  final changes = <StoreServerFileChange>[];
-  await for (final line in File(
-    path,
-  ).openRead().transform(utf8.decoder).transform(const LineSplitter())) {
-    if (line.isEmpty) continue;
-    final Object? decoded;
-    try {
-      decoded = jsonDecode(line);
-    } on FormatException {
-      continue;
-    }
-    if (decoded is! Map<String, Object?>) continue;
-    for (final edit in editsOnLine(decoded)) {
-      changes.add(StoreServerFileChange(path: edit.path, kind: edit.kind));
-    }
-  }
-  return changes;
 }
 
 /// The end of a record: a question is the newest thing in it while open.

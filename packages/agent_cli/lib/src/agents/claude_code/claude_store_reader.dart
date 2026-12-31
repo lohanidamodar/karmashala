@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:path/path.dart' as p;
 
@@ -188,17 +189,18 @@ class ClaudeStoreReader implements StoreSessionReader, SessionStatsReader {
       // Byte-accurate rather than `LineSplitter`, because the offset to resume
       // from has to be a byte offset that lands on a line boundary — a file
       // whose last line has no newline yet must not be resumed mid-record.
-      final pending = <int>[];
-      await for (final chunk in file.openRead(consumed)) {
+      final pending = BytesBuilder(copy: false);
+      await for (final read in file.openRead(consumed)) {
+        final chunk = read is Uint8List ? read : Uint8List.fromList(read);
         bytesRead += chunk.length;
         var start = 0;
-        for (var i = 0; i < chunk.length; i++) {
-          if (chunk[i] != 0x0A) continue;
-          pending.addAll(chunk.sublist(start, i));
+        while (true) {
+          final i = chunk.indexOf(0x0A, start);
+          if (i < 0) break;
+          pending.add(Uint8List.sublistView(chunk, start, i));
           start = i + 1;
           consumed += pending.length + 1;
-          final line = utf8.decode(pending, allowMalformed: true);
-          pending.clear();
+          final line = utf8.decode(pending.takeBytes(), allowMalformed: true);
           if (line.isEmpty) continue;
           final Map<String, dynamic> json;
           try {
@@ -229,7 +231,7 @@ class ClaudeStoreReader implements StoreSessionReader, SessionStatsReader {
           counters.markTime(json['timestamp']);
           cwd ??= json['cwd'] as String?;
         }
-        pending.addAll(chunk.sublist(start));
+        pending.add(Uint8List.sublistView(chunk, start));
       }
       // Whatever is left has no newline after it: a record still being written.
       // It is deliberately not counted as consumed, so the next scan reads it
