@@ -150,8 +150,14 @@ class HostTerminalInstance
     }
 
     _coalescer = PtyOutputCoalescer(
-      onData: terminal.write,
+      onData: (data) {
+        terminal.write(data);
+        _link?.drawn();
+      },
       budget: ingestBudget,
+      // The host stops at half this unacknowledged, and what waits here is not
+      // acknowledged ([HostPaneLink.undrawn]): nothing on a link is dropped.
+      maxPendingBytes: 2 * kMaxPendingBytes,
     );
     _cold = ColdIngest(terminal: terminal, budget: ingestBudget);
 
@@ -434,6 +440,7 @@ class HostTerminalInstance
       if (_cold.detach(_coalescer.takePending())) {
         commandBlocks?.tracker.pruneEvicted();
       }
+      _link?.drawn();
     } else if (wasCold) {
       _cold.reattach();
     }
@@ -730,6 +737,7 @@ class HostTerminalInstance
         return true;
       }
       _hostIdentity ??= identity;
+      link.undrawn = () => _coalescer.pendingBytes;
       _link = link;
 
       final attachment = await _attachOrOpen(

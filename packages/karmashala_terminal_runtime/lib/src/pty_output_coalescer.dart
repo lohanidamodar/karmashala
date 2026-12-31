@@ -144,7 +144,6 @@ class PtyOutputCoalescer {
   var _heldUpdate = '';
 
   /// Bytes queued but not yet decoded.
-  @visibleForTesting
   int get pendingBytes => _pendingBytes;
 
   /// Text the app itself puts on the screen, behind whatever is queued: an
@@ -178,8 +177,7 @@ class PtyOutputCoalescer {
   }
 
   /// Drops the oldest queued bytes once the queue is over its bound. Only ever
-  /// reached by a pane drawing on the shared warm pool while its producer
-  /// outruns it: a hot pane's reserve is larger than the queue bound.
+  /// reached when nothing holds back a producer that outruns the pane.
   void _trimPending() {
     while (_pendingBytes > maxPendingBytes && _pending.isNotEmpty) {
       final first = _pending.first;

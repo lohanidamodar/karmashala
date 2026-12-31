@@ -107,6 +107,12 @@ class HostPaneLink {
   int _ackedOffset = 0;
   Timer? _ackTimer;
 
+  /// How many of the bytes handed over the pane has not drawn yet. They are
+  /// not acknowledged, so the host holds back what the pane cannot keep up
+  /// with instead of the pane dropping it.
+  int Function() undrawn = _none;
+  static int _none() => 0;
+
   /// Acknowledged after this much, or shortly after the last byte.
   static const int _ackEvery = 64 * 1024;
 
@@ -399,10 +405,17 @@ class HostPaneLink {
     }
   }
 
+  int get _drawnOffset => lastOffset - undrawn();
+
+  /// The pane drew some of what it held.
+  void drawn() {
+    if (!_closed && lastOffset > _ackedOffset) _acknowledge();
+  }
+
   /// Tells the host how far this pane has rendered, so it sends more.
   void _acknowledge() {
     if (!_link.acksOutput) return;
-    if (lastOffset - _ackedOffset >= _ackEvery) {
+    if (_drawnOffset - _ackedOffset >= _ackEvery) {
       _sendAck();
       return;
     }
@@ -412,9 +425,10 @@ class HostPaneLink {
   void _sendAck() {
     _ackTimer?.cancel();
     _ackTimer = null;
-    if (_closed || lastOffset <= _ackedOffset) return;
-    _ackedOffset = lastOffset;
-    _link.send(OutputAckMessage(_sessionRef, lastOffset));
+    final upTo = _drawnOffset;
+    if (_closed || upTo <= _ackedOffset) return;
+    _ackedOffset = upTo;
+    _link.send(OutputAckMessage(_sessionRef, upTo));
   }
 
   /// The ref's stream ended: the link went, or the attachment was let go.
