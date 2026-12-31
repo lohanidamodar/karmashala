@@ -25,7 +25,14 @@ void main() {
   test('stage adds exactly the paths named, after a --', () async {
     await git.stage(repo(r'C:\src\app'), ['lib/a.dart', 'HEAD']);
 
-    expect(argsOf(0), ['-C', r'C:\src\app', 'add', '--', 'lib/a.dart', 'HEAD']);
+    expect(argsOf(0), [
+      '-C',
+      r'C:\src\app',
+      'add',
+      '--',
+      ':(literal)lib/a.dart',
+      ':(literal)HEAD',
+    ]);
   });
 
   test('unstage restores the index, not the working tree', () async {
@@ -34,7 +41,14 @@ void main() {
     // first file they ever added.
     await git.unstage(repo('/srv/app'), ['a.txt']);
 
-    expect(argsOf(0), ['-C', '/srv/app', 'restore', '--staged', '--', 'a.txt']);
+    expect(argsOf(0), [
+      '-C',
+      '/srv/app',
+      'restore',
+      '--staged',
+      '--',
+      ':(literal)a.txt',
+    ]);
   });
 
   test('discard rewinds both the index and the working tree', () async {
@@ -47,7 +61,7 @@ void main() {
       '--staged',
       '--worktree',
       '--',
-      'a.txt',
+      ':(literal)a.txt',
     ]);
   });
 
@@ -61,7 +75,7 @@ void main() {
       '-f',
       '-d',
       '--',
-      'scratch.txt',
+      ':(literal)scratch.txt',
     ]);
   });
 

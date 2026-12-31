@@ -23,6 +23,21 @@ export 'git_command_outcomes.dart';
 export 'git_environment.dart';
 export 'git_ref_parsing.dart';
 
+/// What a diff this app reads is asked with, whatever the person's own git
+/// config draws one with: another tool's output, colours, or `a/` and `b/`
+/// left off is a patch neither the review nor `git apply` can read.
+const List<String> _kPlainPatch = [
+  '--no-ext-diff',
+  '--no-textconv',
+  '--no-color',
+  '--src-prefix=a/',
+  '--dst-prefix=b/',
+];
+
+/// [path] as a pathspec for that one path: bare, the `[id]` in
+/// `routes/[id]/page.tsx` is a wildcard and matches other files too.
+String _literal(String path) => ':(literal)$path';
+
 /// Git operations for one environment, executed through a [CommandRunner] that
 /// must target the same environment as the paths passed in (ADR 0004).
 class GitService {
@@ -383,9 +398,10 @@ class GitService {
   }) async {
     final result = await _git(repo, [
       'diff',
+      ..._kPlainPatch,
       if (staged) '--staged',
       ?base,
-      if (path != null) ...['--', path],
+      if (path != null) ...['--', _literal(path)],
     ]);
     if (!result.ok) {
       throw GitException('git diff failed: ${result.stderr.trim()}');
@@ -417,6 +433,7 @@ class GitService {
   Future<String> diffUntracked(EnvironmentPath repo, String path) async {
     final result = await _git(repo, [
       'diff',
+      ..._kPlainPatch,
       '--no-index',
       '--',
       '/dev/null',
@@ -489,7 +506,7 @@ class GitService {
   /// `--` because a path that looks like a revision is still a path.
   Future<void> stage(EnvironmentPath repo, List<String> paths) async {
     if (paths.isEmpty) return;
-    final result = await _git(repo, ['add', '--', ...paths]);
+    final result = await _git(repo, ['add', '--', ...paths.map(_literal)]);
     if (!result.ok) {
       throw GitException('git add failed: ${result.stderr.trim()}');
     }
@@ -502,7 +519,12 @@ class GitService {
   /// new repository is exactly when a user reaches for this.
   Future<void> unstage(EnvironmentPath repo, List<String> paths) async {
     if (paths.isEmpty) return;
-    final result = await _git(repo, ['restore', '--staged', '--', ...paths]);
+    final result = await _git(repo, [
+      'restore',
+      '--staged',
+      '--',
+      ...paths.map(_literal),
+    ]);
     if (!result.ok) {
       throw GitException(
         'git restore --staged failed: ${result.stderr.trim()}',
@@ -520,7 +542,7 @@ class GitService {
       '--staged',
       '--worktree',
       '--',
-      ...paths,
+      ...paths.map(_literal),
     ]);
     if (!result.ok) {
       throw GitException('git restore failed: ${result.stderr.trim()}');
@@ -532,7 +554,13 @@ class GitService {
   /// removes a file rather than rewinding one, and nothing undoes it.
   Future<void> deleteUntracked(EnvironmentPath repo, List<String> paths) async {
     if (paths.isEmpty) return;
-    final result = await _git(repo, ['clean', '-f', '-d', '--', ...paths]);
+    final result = await _git(repo, [
+      'clean',
+      '-f',
+      '-d',
+      '--',
+      ...paths.map(_literal),
+    ]);
     if (!result.ok) {
       throw GitException('git clean failed: ${result.stderr.trim()}');
     }
@@ -910,12 +938,15 @@ class GitService {
 
   /// What a working tree holds beyond its commits, from one
   /// `git status --porcelain=v1 --ignored`. Throws [GitException] when git
-  /// refused: "could not read" must never be mistaken for "clean".
+  /// refused: "could not read" must never be mistaken for "clean". Untracked
+  /// files are asked for outright, since `status.showUntrackedFiles=no` would
+  /// hide them and this decides whether a worktree may be deleted.
   Future<WorktreeContents> contents(EnvironmentPath worktree) async {
     final result = await _git(worktree, [
       'status',
       '--porcelain=v1',
       '--ignored',
+      '--untracked-files=normal',
     ]);
     if (!result.ok) {
       throw GitException('git status failed: ${result.stderr.trim()}');
@@ -1114,6 +1145,7 @@ class GitService {
         executable: 'git',
         arguments: ['-C', repo.path, 'hash-object', '--stdin-paths'],
         stdinText: '${paths.join('\n')}\n',
+        timeout: readTimeout,
         environment: gitEnvironmentFor(const ['hash-object']),
         removedEnvironment: kGitRemovedEnvironment,
       ),
@@ -1184,7 +1216,7 @@ class GitService {
   }) async {
     final result = await _git(repo, [
       'diff',
-      '--no-color',
+      ..._kPlainPatch,
       if (binary) '--binary',
       from,
       ?to,
