@@ -13,9 +13,16 @@ class _FakeGithub implements GithubApi {
   int? remaining;
   DateTime? resetAt;
 
+  /// The status every path starting with a key is refused with.
+  final refused = <String, int>{};
+
   @override
   Future<GithubAnswer> get(String path) async {
     asked.add(path);
+    final refusal = refused.keys.where(path.startsWith).firstOrNull;
+    if (refusal != null) {
+      return GithubAnswer(status: refused[refusal]!, body: null);
+    }
     final key = answers.keys.where(path.startsWith).firstOrNull;
     if (key == null) return const GithubAnswer(status: 404, body: null);
     return GithubAnswer(
@@ -401,6 +408,92 @@ void main() {
         expect(fired.single.assignee, 'bot');
       },
     );
+
+    test('a first look that fails is still a first look', () async {
+      arm(GithubTriggerKind.prComment);
+      github.answers['repos/o/r/issues/comments'] = [_comment(1)];
+      github.answers['repos/o/r/pulls/7'] = _pull(7);
+      github.refused['repos/o/r/issues/comments'] = 502;
+      await poller.sweep();
+      await after(const Duration(seconds: 30));
+      expect(github.asked, hasLength(1), reason: 'it waits its interval');
+
+      github.refused.clear();
+      await after(const Duration(minutes: 2));
+      expect(fired, isEmpty, reason: 'it was there before we ever looked');
+      github.answers['repos/o/r/issues/comments'] = [_comment(2), _comment(1)];
+      await after(const Duration(minutes: 2));
+      expect(fired.single.itemId, '2');
+    });
+
+    test('what GitHub still lists after a month does not fire again', () async {
+      arm(GithubTriggerKind.prComment);
+      github.answers['repos/o/r/issues/comments'] = [_comment(1)];
+      github.answers['repos/o/r/pulls/7'] = _pull(7);
+      await poller.sweep();
+      for (var day = 0; day < 40; day++) {
+        await after(const Duration(days: 1));
+      }
+      expect(fired, isEmpty);
+    });
+
+    test('a month of failed looks forgets nothing', () async {
+      arm(GithubTriggerKind.prComment);
+      github.answers['repos/o/r/issues/comments'] = [_comment(1)];
+      github.answers['repos/o/r/pulls/7'] = _pull(7);
+      await poller.sweep();
+      github.refused['repos/o/r/issues/comments'] = 502;
+      for (var day = 0; day < 40; day++) {
+        await after(const Duration(days: 1));
+      }
+      github.refused.clear();
+      await after(const Duration(days: 1));
+      await after(const Duration(days: 1));
+      expect(fired, isEmpty);
+    });
+
+    test('a comment whose pull could not be read is tried again', () async {
+      arm(GithubTriggerKind.prComment);
+      github.answers['repos/o/r/issues/comments'] = <Object?>[];
+      await poller.sweep();
+      github.answers['repos/o/r/issues/comments'] = [_comment(3)];
+      github.answers['repos/o/r/pulls/7'] = _pull(7);
+      github.refused['repos/o/r/pulls/7'] = 502;
+      await after(const Duration(minutes: 2));
+      expect(fired, isEmpty);
+      github.refused.clear();
+      await after(const Duration(minutes: 2));
+      expect(fired.single.itemId, '3');
+    });
+
+    test('a comment whose pull is gone is asked about once', () async {
+      arm(GithubTriggerKind.prComment);
+      github.answers['repos/o/r/issues/comments'] = <Object?>[];
+      await poller.sweep();
+      github.answers['repos/o/r/issues/comments'] = [_comment(3)];
+      await after(const Duration(minutes: 2));
+      await after(const Duration(minutes: 2));
+      expect(github.asked.where((p) => p == 'repos/o/r/pulls/7'), hasLength(1));
+    });
+
+    test('an old review coming into view is not news', () async {
+      arm(GithubTriggerKind.prReview, authors: GithubAuthors.anyone);
+      github.answers['repos/o/r/pulls?state=open'] = <Object?>[];
+      await poller.sweep();
+      Map<String, Object?> review(int id, DateTime at) => {
+        'id': id,
+        'state': 'APPROVED',
+        'user': {'login': 'rev'},
+        'submitted_at': at.toUtc().toIso8601String(),
+      };
+      github.answers['repos/o/r/pulls?state=open'] = [_pull(7)];
+      github.answers['repos/o/r/pulls/7/reviews'] = [
+        review(1, now.subtract(const Duration(days: 3))),
+        review(2, now.add(const Duration(minutes: 1))),
+      ];
+      await after(const Duration(minutes: 2));
+      expect(fired.single.itemId, '2');
+    });
 
     test('near the rate limit it stops until the reset', () async {
       arm(GithubTriggerKind.prComment);

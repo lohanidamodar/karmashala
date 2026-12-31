@@ -169,14 +169,25 @@ class AutomationDao implements AutomationRecords {
     [automationId],
   );
 
-  /// Records [key] as seen; false when it already was.
+  /// Records [key] as seen; false when it already was. A key GitHub still
+  /// lists is kept fresh, so [pruneGithubSeen] never drops it.
   bool markGithubSeen(String automationId, String key, DateTime at) {
     final before = _db.query(
-      'SELECT 1 FROM automation_github_seen WHERE automation_id = ? AND '
+      'SELECT seen_at FROM automation_github_seen WHERE automation_id = ? AND '
       'item_key = ?;',
       [automationId, key],
     );
-    if (before.isNotEmpty) return false;
+    if (before.isNotEmpty) {
+      final seen = dateFromIso(before.first['seen_at']);
+      if (at.difference(seen) >= const Duration(days: 1)) {
+        _db.execute(
+          'UPDATE automation_github_seen SET seen_at = ? WHERE '
+          'automation_id = ? AND item_key = ?;',
+          [isoFromDate(at), automationId, key],
+        );
+      }
+      return false;
+    }
     _db.execute(
       'INSERT INTO automation_github_seen (automation_id, item_key, seen_at) '
       'VALUES (?, ?, ?);',
@@ -191,11 +202,12 @@ class AutomationDao implements AutomationRecords {
     [automationId, key],
   ).isNotEmpty;
 
-  /// Drops keys older than [before], so the table stays the size of what
-  /// GitHub still lists.
-  void pruneGithubSeen(DateTime before) => _db.execute(
-    'DELETE FROM automation_github_seen WHERE seen_at < ?;',
-    [isoFromDate(before)],
+  /// Drops [automationId]'s keys last listed before [before], so the table
+  /// stays the size of what GitHub still lists.
+  void pruneGithubSeen(String automationId, DateTime before) => _db.execute(
+    'DELETE FROM automation_github_seen WHERE automation_id = ? AND '
+    'seen_at < ?;',
+    [automationId, isoFromDate(before)],
   );
 
   /// cron, fires_at, every_seconds — all null for an event rule, so a build

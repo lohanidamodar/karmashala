@@ -237,6 +237,7 @@ class GithubEvent {
     this.checkName = '',
     this.checkSummary = '',
     this.fork = false,
+    this.at,
   });
 
   final GithubTriggerKind kind;
@@ -276,6 +277,9 @@ class GithubEvent {
 
   /// Whether a pull request's branch lives on a fork, not the repository.
   final bool fork;
+
+  /// When GitHub says it happened, or null when it gave no time.
+  final DateTime? at;
 
   /// The key that makes this event fire once per automation.
   String dedupeKey(String automationId) =>

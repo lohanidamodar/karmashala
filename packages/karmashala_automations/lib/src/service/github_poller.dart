@@ -27,9 +27,19 @@ abstract interface class GithubApi {
 }
 
 class GithubReadException implements Exception {
-  const GithubReadException(this.message);
+  const GithubReadException(this.message, {this.status});
 
   final String message;
+
+  /// What GitHub answered, when it answered.
+  final int? status;
+
+  /// Whether asking again would be answered the same.
+  bool get isFinal =>
+      status != null &&
+      status! >= 400 &&
+      status! < 500 &&
+      !const {401, 403, 408, 429}.contains(status);
 
   @override
   String toString() => message;
@@ -44,6 +54,9 @@ const int kGithubPullsWatched = 10;
 
 /// How long an answered item's key is kept; well past what GitHub lists.
 const Duration kGithubSeenKept = Duration(days: 30);
+
+/// How far GitHub's clock may be from this one when telling history from news.
+const Duration _clockSlack = Duration(minutes: 10);
 
 /// Polls GitHub for every enabled GitHub automation at its own interval,
 /// answers each item once, and never answers what was there before its
@@ -71,6 +84,10 @@ class GithubPoller {
   DateTime? waitingUntil;
   Future<void>? _sweeping;
 
+  /// When a first look failed: it waits its interval, and is still a first
+  /// look the next time.
+  final _firstLookFailedAt = <String, DateTime>{};
+
   /// Calls made, for tests and the log.
   int calls = 0;
 
@@ -87,51 +104,70 @@ class GithubPoller {
       final trigger = rule.github!;
       if (!rule.enabled) {
         dao.forgetGithubLook(rule.id);
+        _firstLookFailedAt.remove(rule.id);
         continue;
       }
-      final polled = dao.githubPolledAt(rule.id);
+      final polled = dao.githubPolledAt(rule.id) ?? _firstLookFailedAt[rule.id];
       if (polled != null && at.difference(polled) < trigger.pollEvery) {
         continue;
       }
       final api = apiFor(rule);
       if (api == null) continue;
-      final priming = dao.githubPrimedAt(rule.id) == null;
+      final primedAt = dao.githubPrimedAt(rule.id);
       final List<GithubEvent> events;
       try {
         events = await _read(trigger, api);
       } on GithubReadException catch (error) {
         log?.call('github: "${rule.name}" could not look: $error');
-        dao.markGithubPolled(rule.id, at);
+        if (primedAt == null) {
+          _firstLookFailedAt[rule.id] = at;
+        } else {
+          dao.markGithubPolled(rule.id, at);
+        }
         if (waitingUntil != null) return;
         continue;
       }
+      _firstLookFailedAt.remove(rule.id);
       dao.markGithubPolled(rule.id, at);
       for (final event in events) {
-        if (!dao.markGithubSeen(rule.id, event.dedupeKey(rule.id), at)) {
+        final key = event.dedupeKey(rule.id);
+        // An old review comes into view when its pull request moves up the
+        // list: new to us, but not news.
+        final history =
+            primedAt == null ||
+            (event.at?.isBefore(primedAt.subtract(_clockSlack)) ?? false);
+        if (history || dao.githubSeen(rule.id, key)) {
+          dao.markGithubSeen(rule.id, key, at);
           continue;
         }
-        if (priming) continue;
         // A comment's pull request is read only once it is new to us.
         final needsPull = event.kind.isPullRequest && event.branch.isEmpty;
         final firstCut = needsPull
             ? trigger.copyWith(branch: '', label: '')
             : trigger;
-        if (githubEventRefusal(firstCut, event) != null) continue;
+        if (githubEventRefusal(firstCut, event) != null) {
+          dao.markGithubSeen(rule.id, key, at);
+          continue;
+        }
         var full = event;
         if (needsPull) {
           try {
             full = withPull(event, await _get(api, _pull(trigger, event)));
           } on GithubReadException catch (error) {
             log?.call('github: #${event.number} could not be read: $error');
+            // Left unmarked, the next look tries it again.
+            if (error.isFinal) dao.markGithubSeen(rule.id, key, at);
             continue;
           }
-          if (githubEventRefusal(trigger, full) != null) continue;
         }
+        // Before it fires: an event is answered at most once.
+        dao.markGithubSeen(rule.id, key, at);
+        if (needsPull && githubEventRefusal(trigger, full) != null) continue;
         await fire(rule, full);
       }
+      dao.pruneGithubSeen(rule.id, at.subtract(kGithubSeenKept));
       if (waitingUntil != null) return;
     }
-    dao.pruneGithubSeen(at.subtract(kGithubSeenKept));
   }
 
   String _repo(AutomationGithubTrigger trigger) =>
@@ -154,7 +190,10 @@ class GithubPoller {
       );
     }
     if (answer.status >= 400) {
-      throw GithubReadException('GitHub answered ${answer.status} for $path');
+      throw GithubReadException(
+        'GitHub answered ${answer.status} for $path',
+        status: answer.status,
+      );
     }
     return answer.body;
   }
@@ -228,6 +267,9 @@ List<Map<String, Object?>> _list(Object? body) => [
 
 String _string(Object? value) => value is String ? value : '';
 
+DateTime? _time(Object? value) =>
+    value is String ? DateTime.tryParse(value)?.toUtc() : null;
+
 String _login(Object? user) => user is Map ? _string(user['login']) : '';
 
 String _headRef(Map<String, Object?> pull) =>
@@ -275,6 +317,7 @@ GithubEvent withPull(GithubEvent event, Object? pull) {
     labels: _labels(pull['labels']),
     checkName: event.checkName,
     checkSummary: event.checkSummary,
+    at: event.at,
   );
 }
 
@@ -291,6 +334,7 @@ List<GithubEvent> commentEvents(Object? body) => [
         body: _string(comment['body']),
         author: _login(comment['user']),
         association: _string(comment['author_association']),
+        at: _time(comment['created_at']),
       ),
 ];
 
@@ -307,6 +351,7 @@ List<GithubEvent> reviewEvents(Map<String, Object?> pull, Object? body) => [
           body: _string(review['body']),
           author: _login(review['user']),
           association: _string(review['author_association']),
+          at: _time(review['submitted_at']),
         ),
         pull,
       ),
@@ -331,6 +376,7 @@ List<GithubEvent> checkEvents(Map<String, Object?> pull, Object? body) {
               _string((run['output'] as Map?)?['title']),
               _string((run['output'] as Map?)?['summary']),
             ].where((s) => s.isNotEmpty).join('\n'),
+            at: _time(run['completed_at']),
           ),
           pull,
         ),
@@ -345,6 +391,7 @@ List<GithubEvent> mergedEvents(Object? body) => [
         GithubEvent(
           kind: GithubTriggerKind.prMerged,
           itemId: 'merged',
+          at: _time(pull['merged_at']),
           number: pull['number'] as int? ?? 0,
           url: '',
           author: _login(pull['user']),
@@ -373,6 +420,7 @@ List<GithubEvent> issueEvents(GithubTriggerKind kind, Object? body) {
           labels: _labels((event['issue'] as Map)['labels']),
           label: _string((event['label'] as Map?)?['name']),
           assignee: _login(event['assignee']),
+          at: _time(event['created_at']),
         ),
   ];
 }
