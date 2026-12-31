@@ -41,6 +41,8 @@ void main() {
         expect(encodeInputText('a"b'), r'a\"b');
         expect(encodeInputText(r"it's"), r"it\'s");
         expect(encodeInputText(r'$HOME'), r'\$HOME');
+        // Android's shell expands braces: `a{b,c}` became `ab ac`.
+        expect(encodeInputText('a{b,c}'), r'a\{b,c\}');
       },
     );
 
@@ -154,6 +156,25 @@ void main() {
       ]);
     });
 
+    test('a line break presses Enter, never ends the shell command', () async {
+      // The device's shell re-parses the argument: a raw newline ended
+      // `input text` and ran the next line as a command on the device.
+      final runner = FakeCommandRunner();
+      await AdbService(
+        runner: runner,
+        sdk: _sdk(),
+      ).inputText('S1', 'one\r\nreboot\n\tx');
+      expect(_argv(runner, 0).sublist(3), [
+        ...['input', 'text', 'one', '&&'],
+        ...['input', 'keyevent', '66', '&&'],
+        ...['input', 'text', 'reboot', '&&'],
+        ...['input', 'keyevent', '66', '&&'],
+        ...['input', 'keyevent', '61', '&&'],
+        ...['input', 'text', 'x'],
+      ]);
+      expect(runner.requests, hasLength(1));
+    });
+
     test('sends nothing for empty text', () async {
       final runner = FakeCommandRunner();
       await AdbService(runner: runner, sdk: _sdk()).inputText('S1', '');
@@ -190,22 +211,56 @@ void main() {
         'shell',
         'screencap',
         '-p',
-        '/data/local/tmp/karmashala_screen.png',
+        startsWith('/data/local/tmp/karmashala_screen'),
       ]);
+      final devicePath = _argv(runner, 0).last;
       expect(_argv(runner, 1), [
         '-s',
         'S1',
         'pull',
-        '/data/local/tmp/karmashala_screen.png',
+        devicePath,
         r'C:\tmp\shot.png',
       ]);
-      expect(_argv(runner, 2).sublist(2), [
-        'shell',
-        'rm',
-        '-f',
-        '/data/local/tmp/karmashala_screen.png',
-      ]);
+      expect(_argv(runner, 2).sublist(2), ['shell', 'rm', '-f', devicePath]);
       expect(bytes, [0x89, 0x50]);
+    });
+
+    test('two at once share no file, and leave none on this machine', () async {
+      // With one name for all, the first to finish removed the other's file.
+      final runner = FakeCommandRunner();
+      final removed = <String>[];
+      final service = AdbService(
+        runner: runner,
+        sdk: _sdk(),
+        readHostFile: (path) async => Uint8List(1),
+        removeHostFile: (path) async => removed.add(path),
+      );
+      await Future.wait([service.screenshot('S1'), service.screenshot('S1')]);
+      final pulls = [
+        for (final request in runner.requests)
+          if (request.arguments.contains('pull')) request.arguments,
+      ];
+      expect({for (final pull in pulls) pull[3]}, hasLength(2));
+      expect({for (final pull in pulls) pull[4]}, hasLength(2));
+      expect(removed.toSet(), {for (final pull in pulls) pull[4]});
+    });
+
+    test('a failed pull still removes the file on the device', () async {
+      final runner = FakeCommandRunner(
+        responder: (request) => CommandResult(
+          exitCode: request.arguments.contains('pull') ? 1 : 0,
+          stdout: '',
+          stderr: '',
+        ),
+      );
+      await expectLater(
+        AdbService(
+          runner: runner,
+          sdk: _sdk(),
+        ).screenshot('S1', hostPath: 'x.png'),
+        throwsStateError,
+      );
+      expect(runner.requests.last.arguments, contains('rm'));
     });
 
     test('reports a failed capture', () async {
@@ -519,6 +574,30 @@ void main() {
       ]);
     });
 
+    test('an emulator that exits is told at once, with its last words', () {
+      // It used to wait out the whole three minutes on a bad AVD.
+      final handle = FakeProcessHandle();
+      final runner = FakeCommandRunner(processFactory: (_) => handle);
+      handle
+        ..emitStderr('PANIC: Missing emulator engine program')
+        ..complete(1);
+      return expectLater(
+        AdbService(runner: runner, sdk: _sdk())
+            .bootAvdAndWait(
+              'Bad',
+              pollInterval: const Duration(milliseconds: 5),
+            )
+            .timeout(const Duration(seconds: 2)),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains('exited'), contains('PANIC')),
+          ),
+        ),
+      );
+    });
+
     test('boots with a window when asked, for the extended controls', () async {
       final runner = FakeCommandRunner();
       await AdbService(
@@ -820,25 +899,23 @@ void main() {
         'shell',
         'uiautomator',
         'dump',
-        '/data/local/tmp/karmashala_ui_dump.xml',
+        startsWith('/data/local/tmp/karmashala_ui_dump'),
       ]);
-      expect(_argv(runner, 1), [
-        '-s',
-        'S1',
-        'shell',
-        'cat',
-        '/data/local/tmp/karmashala_ui_dump.xml',
-      ]);
-      expect(_argv(runner, 2), [
-        '-s',
-        'S1',
-        'shell',
-        'rm',
-        '-f',
-        '/data/local/tmp/karmashala_ui_dump.xml',
-      ]);
+      final devicePath = _argv(runner, 0).last;
+      expect(_argv(runner, 1), ['-s', 'S1', 'shell', 'cat', devicePath]);
+      expect(_argv(runner, 2), ['-s', 'S1', 'shell', 'rm', '-f', devicePath]);
       expect(tree.nodeCount, 1);
       expect(tree.roots.single.text, 'Sign in');
+    });
+
+    test('two at once read their own dump', () async {
+      final runner = runnerFor([dumped]);
+      final adb = service(runner);
+      await Future.wait([adb.dumpUiHierarchy('S1'), adb.dumpUiHierarchy('S1')]);
+      expect({
+        for (final request in runner.requests)
+          if (request.arguments.contains('uiautomator')) request.arguments.last,
+      }, hasLength(2));
     });
 
     test(

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -8,7 +9,6 @@ import '../domain/device_action.dart';
 import '../domain/device_driver.dart';
 import '../domain/device_files.dart';
 import '../domain/device_input.dart';
-import '../domain/device_target.dart';
 import '../domain/logcat_entry.dart';
 import '../domain/ui_node.dart';
 import '../domain/ui_summary.dart';
@@ -27,6 +27,14 @@ typedef HostFileReader = Future<Uint8List> Function(String path);
 typedef HostFileProbe = Future<bool> Function(String path);
 typedef HostFileRemover = Future<void> Function(String path);
 
+int _scratchFiles = 0;
+
+/// Names one read's scratch file apart from every other's: two reads of one
+/// device at once would otherwise write, and remove, the same file.
+String scratchFileStamp() =>
+    '${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}'
+    '-${_scratchFiles++}';
+
 /// Escapes text for `adb shell input text`: the device's shell re-parses the
 /// argument, so a literal space would split it and `%s` is the escape.
 String encodeInputText(String text) {
@@ -37,7 +45,7 @@ String encodeInputText(String text) {
       buffer.write('%s');
     } else if (r'\"'
             r"'"
-            r'&<>;|()$`*?[]#~'
+            r'&<>;|()$`*?[]{}#~'
         .contains(ch)) {
       buffer.write('\\$ch');
     } else {
@@ -320,7 +328,7 @@ class AdbService {
     Duration pollInterval = const Duration(seconds: 2),
   }) async {
     final log = <String>[];
-    await bootAvd(
+    final process = await bootAvd(
       name,
       headless: headless,
       extraArguments: extraArguments,
@@ -330,20 +338,34 @@ class AdbService {
         if (log.length > 20) log.removeAt(0);
       },
     );
+    int? exitCode;
+    unawaited(
+      process.exitCode
+          .then<void>((code) => exitCode = code)
+          .catchError((Object _) {}),
+    );
+    String lastWords() => log.isEmpty ? '' : ' Last output: ${log.last}';
     final deadline = DateTime.now().add(timeout);
     String? serial;
     while (DateTime.now().isBefore(deadline)) {
       serial ??= await serialForAvd(name);
       if (serial != null && await isBootCompleted(serial)) return serial;
+      // Only while nothing answers: a second copy of a running AVD exits too,
+      // and the first one is what the caller wants.
+      final code = exitCode;
+      if (serial == null && code != null && code != 0) {
+        throw StateError(
+          'The emulator for $name exited with $code.${lastWords()}',
+        );
+      }
       await Future<void>.delayed(pollInterval);
     }
-    final lastWords = log.isEmpty ? '' : ' Last output: ${log.last}';
     throw StateError(
       serial == null
           ? '$name did not become reachable within '
-                '${timeout.inSeconds}s.$lastWords'
+                '${timeout.inSeconds}s.${lastWords()}'
           : '$name ($serial) did not finish booting within '
-                '${timeout.inSeconds}s.$lastWords',
+                '${timeout.inSeconds}s.${lastWords()}',
     );
   }
 
@@ -359,7 +381,8 @@ class AdbService {
   /// Captures the screen as PNG bytes. Goes device-file → `adb pull` rather than
   /// `exec-out screencap -p`: the runner decodes stdout as text and corrupts it.
   Future<Uint8List> screenshot(String serial, {String? hostPath}) async {
-    final devicePath = '$deviceTempDirectory/karmashala_screen.png';
+    final scratch = 'karmashala_screen_${scratchFileStamp()}.png';
+    final devicePath = '$deviceTempDirectory/$scratch';
     final capture = await runner.run(
       _forDevice(serial, ['shell', 'screencap', '-p', devicePath]),
     );
@@ -368,16 +391,20 @@ class AdbService {
     }
     final destination =
         hostPath ??
-        '${Directory.systemTemp.path}${Platform.pathSeparator}'
-            'karmashala_screen_${fileSafeDeviceId(serial)}.png';
-    final pull = await runner.run(
-      _forDevice(serial, ['pull', devicePath, destination]),
-    );
-    if (!pull.ok) {
-      throw StateError('adb pull failed for $serial: ${pull.stderr.trim()}');
+        '${Directory.systemTemp.path}${Platform.pathSeparator}$scratch';
+    final Uint8List bytes;
+    try {
+      final pull = await runner.run(
+        _forDevice(serial, ['pull', devicePath, destination]),
+      );
+      if (!pull.ok) {
+        throw StateError('adb pull failed for $serial: ${pull.stderr.trim()}');
+      }
+      bytes = await _readHostFile(destination);
+    } finally {
+      await _removeFromDevice(serial, devicePath);
+      if (hostPath == null) await _removeHostScratch(destination);
     }
-    await runner.run(_forDevice(serial, ['shell', 'rm', '-f', devicePath]));
-    final bytes = await _readHostFile(destination);
     _report(
       DeviceAction(
         verb: 'screenshot',
@@ -389,10 +416,28 @@ class AdbService {
     return bytes;
   }
 
+  /// Removes a scratch file of ours; failing to must not hide what it was for.
+  Future<void> _removeFromDevice(String serial, String devicePath) async {
+    try {
+      await runner.run(_forDevice(serial, ['shell', 'rm', '-f', devicePath]));
+    } on CommandException {
+      // Left in the device's temp folder.
+    }
+  }
+
+  Future<void> _removeHostScratch(String path) async {
+    try {
+      await _removeHostFile(path);
+    } on FileSystemException {
+      // Left in the temp folder, which the OS clears.
+    }
+  }
+
   /// Dumps the accessibility hierarchy via device-file → `shell cat`; a dump to
   /// `/dev/tty` interleaves uiautomator's own log line. Retryable errors exit 0.
   Future<UiHierarchy> dumpUiHierarchy(String serial, {int attempts = 3}) async {
-    final devicePath = '$deviceTempDirectory/karmashala_ui_dump.xml';
+    final devicePath =
+        '$deviceTempDirectory/karmashala_ui_dump_${scratchFileStamp()}.xml';
     UiDumpFailure? failure;
     for (var attempt = 0; attempt < attempts; attempt++) {
       if (attempt > 0 && uiDumpRetryDelay > Duration.zero) {
@@ -427,7 +472,7 @@ class AdbService {
         );
         continue;
       }
-      await runner.run(_forDevice(serial, ['shell', 'rm', '-f', devicePath]));
+      await _removeFromDevice(serial, devicePath);
       _report(
         DeviceAction(
           verb: 'uiDump',
@@ -440,6 +485,7 @@ class AdbService {
       );
       return hierarchy;
     }
+    await _removeFromDevice(serial, devicePath);
     final error = UiDumpException(
       failure?.message ?? 'uiautomator dump produced nothing usable.',
       serial: serial,
@@ -649,11 +695,31 @@ class AdbService {
     );
   }
 
+  /// Types [text], pressing Enter and Tab for its line breaks and tabs: the
+  /// device's shell would take a raw line break as the end of the command.
   Future<void> inputText(String serial, String text) async {
-    if (text.isEmpty) return;
+    final commands = <List<String>>[];
+    text
+        .replaceAll(RegExp(r'\r\n?'), '\n')
+        .splitMapJoin(
+          RegExp(r'[\n\t]'),
+          onMatch: (match) {
+            commands.add(['keyevent', match[0] == '\n' ? '66' : '61']);
+            return '';
+          },
+          onNonMatch: (piece) {
+            if (piece.isNotEmpty)
+              commands.add(['text', encodeInputText(piece)]);
+            return '';
+          },
+        );
+    if (commands.isEmpty) return;
     await _runInput(
       serial,
-      ['text', encodeInputText(text)],
+      [
+        ...commands.first,
+        for (final command in commands.skip(1)) ...['&&', 'input', ...command],
+      ],
       'type',
       'Typed "$text"',
     );

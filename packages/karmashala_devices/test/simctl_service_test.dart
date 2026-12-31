@@ -178,6 +178,15 @@ Port:
       expect(actions.single.png, bytes);
     });
 
+    test('two at once share no file', () async {
+      final runner = FakeCommandRunner();
+      final service = _service(runner, file: Uint8List(1));
+      await Future.wait([service.screenshot(_udid), service.screenshot(_udid)]);
+      expect({
+        for (final request in runner.requests) request.arguments.last,
+      }, hasLength(2));
+    });
+
     test('reports a failed capture instead of an empty image', () async {
       final runner = FakeCommandRunner(
         responder: (_) => _fails('Invalid device state'),

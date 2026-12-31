@@ -6,7 +6,7 @@ import 'package:agent_cli/process.dart';
 import '../domain/device_action.dart';
 import '../domain/device_input.dart';
 import '../domain/ios_simulator.dart';
-import 'adb_service.dart' show HostFileReader;
+import 'adb_service.dart' show HostFileReader, scratchFileStamp;
 import 'simctl_parsing.dart';
 
 /// The pid `simctl launch` printed, or null when it printed something else.
@@ -84,7 +84,7 @@ class SimctlService {
     final destination =
         hostPath ??
         '${Directory.systemTemp.path}${Platform.pathSeparator}'
-            'karmashala_sim_$udid.png';
+            'karmashala_sim_${scratchFileStamp()}.png';
     final result = await runner.run(
       _simctl(['io', udid, 'screenshot', destination]),
     );
@@ -102,6 +102,13 @@ class SimctlService {
       throw error;
     }
     final bytes = await _readHostFile(destination);
+    if (hostPath == null) {
+      try {
+        await File(destination).delete();
+      } on FileSystemException {
+        // Left in the temp folder, which the OS clears.
+      }
+    }
     _report(
       DeviceAction(
         verb: 'screenshot',
