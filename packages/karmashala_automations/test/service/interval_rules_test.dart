@@ -352,6 +352,53 @@ void main() {
       },
     );
 
+    void hung() => dao.insertRun(
+      AutomationRun(
+        id: 'hung',
+        automationId: 'auto1',
+        scheduledFor: at(2026, 9, 8, 18).toUtc(),
+        firedAt: at(2026, 9, 8, 18).toUtc(),
+        state: AutomationRunState.running,
+        reason: '',
+      ),
+    );
+
+    test('spends the failure budget, and stops the automation', () async {
+      dao.insert(
+        every(maxRuntime: const Duration(hours: 2), stopAfterFailures: 1),
+      );
+      hung();
+      clock.now = at(2026, 9, 8, 21);
+      await scheduler().reconcile();
+      final after = dao.getById('auto1')!;
+      expect(after.enabled, isFalse);
+      expect(after.disabledReason, contains('failed runs in a row'));
+      expect(firing.fired, isEmpty);
+    });
+
+    test('is settled like any other failure, its steps included', () async {
+      dao.insert(
+        every(maxRuntime: const Duration(hours: 2), stopAfterFailures: 1),
+      );
+      hung();
+      clock.now = at(2026, 9, 8, 21);
+      final s = scheduler();
+      final followedUp = <AutomationRun>[];
+      s.finish = AutomationRunSettler(
+        automations: dao,
+        sessionOf: (_) => null,
+        runChecks: followedUp.add,
+        drain: s.drain,
+        now: clock.nowUtc,
+      ).finish;
+      await s.reconcile();
+      expect(followedUp.single.id, 'hung');
+      expect(followedUp.single.state, AutomationRunState.failed);
+      expect(followedUp.single.reason, contains('past the 2h'));
+      expect(dao.getById('auto1')!.enabled, isFalse);
+      expect(dao.getById('auto1')!.consecutiveFailures, 1);
+    });
+
     test('is left alone while it is still inside its ceiling', () async {
       dao.insert(
         every(

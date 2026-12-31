@@ -10,6 +10,8 @@ import '../domain/missed_fires.dart';
 import '../domain/scheduled_resume.dart';
 import 'automation_firing.dart';
 import 'automation_records.dart';
+import 'automation_run_settler.dart';
+import 'automation_runner.dart' show AutomationRunFinish;
 import 'automation_timer.dart';
 
 /// Longest a single timer is armed for, after which it re-arms: a schedule six
@@ -64,6 +66,11 @@ class AutomationScheduler {
   final DateTime availableSince;
 
   bool get stopped => _stopped;
+
+  /// Settles a run past its ceiling as any other failure is: its checks and
+  /// follow-up steps, its budget, the queue. Set once the settler exists,
+  /// which is built after this. Unset, no step runs after such a run.
+  AutomationRunFinish? finish;
 
   var _stopped = false;
 
@@ -247,21 +254,27 @@ class AutomationScheduler {
       if (automation.runsCommand) continue;
       final ranFor = now.difference(run.firedAt);
       if (ranFor <= ceiling) continue;
+      final reason =
+          'Gave up waiting after ${describeGap(ranFor)}, past the '
+          '${describeGap(ceiling)} this automation allows. The checkout is '
+          'free again for whatever is waiting. **The agent itself was not '
+          'stopped** — it may still be working, and ending it mid-edit '
+          'would be worse than a late run; end its session yourself if it '
+          'is stuck.';
+      changed = true;
+      if (finish case final settle?) {
+        settle(run, AutomationRunState.failed, reason);
+        continue;
+      }
       _dao.updateRun(
         run.copyWith(
           state: AutomationRunState.failed,
           finishedAt: now,
-          reason:
-              'Gave up waiting after ${describeGap(ranFor)}, past the '
-              '${describeGap(ceiling)} this automation allows. The checkout is '
-              'free again for whatever is waiting. **The agent itself was not '
-              'stopped** — it may still be working, and ending it mid-edit '
-              'would be worse than a late run; end its session yourself if it '
-              'is stuck.',
+          reason: reason,
         ),
       );
       _dao.recordOutcome(run.automationId, failed: true);
-      changed = true;
+      stopIfFailedOut(_dao, _dao.getById(automation.id)!);
       unawaited(drain(automation.placeKey));
     }
     return changed;

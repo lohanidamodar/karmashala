@@ -6,6 +6,19 @@ import '../domain/automation.dart';
 import '../domain/automation_run.dart';
 import 'automation_records.dart';
 
+/// Switches [automation] off, saying why, once its failures in a row have
+/// reached its limit. Whether it did.
+bool stopIfFailedOut(AutomationRecords records, Automation automation) {
+  if (!automation.enabled || !automation.hasFailedOut) return false;
+  records.disable(
+    automation.id,
+    'Stopped after ${automation.consecutiveFailures} failed runs in a row. '
+    'Nothing was changed about it — look at its runs, fix what they are '
+    'failing on, and switch it back on.',
+  );
+  return true;
+}
+
 /// Turns "the automation's session ended" into the run's verdict, then runs
 /// the checkout's checks, spends the failure budget and lets the queue move.
 class AutomationRunSettler {
@@ -111,13 +124,7 @@ class AutomationRunSettler {
   }
 
   void _stopIfFailedOut(Automation automation) {
-    if (!automation.enabled || !automation.hasFailedOut) return;
-    _dao.disable(
-      automation.id,
-      'Stopped after ${automation.consecutiveFailures} failed runs in a row. '
-      'Nothing was changed about it — look at its runs, fix what they are '
-      'failing on, and switch it back on.',
-    );
+    if (!stopIfFailedOut(_dao, automation)) return;
     _log(
       'automations: disabled "${automation.name}" (${automation.id}) after '
       '${automation.consecutiveFailures} consecutive failures.',
