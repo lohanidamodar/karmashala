@@ -422,11 +422,17 @@ class SessionMediaStore {
     }
   }
 
+  /// Tells apart the staged manifests of two passes running at once.
+  static int _staged = 0;
+
+  /// Staged and renamed over: a manifest cut short reads as none, and the next
+  /// pass would purge every picture and scan the whole transcript again.
   Future<void> _writeManifest(SessionMediaScan scan) async {
+    final file = _manifestFile(scan.transcriptPath);
+    final staged = File('${file.path}.$pid.${_staged++}.tmp');
     try {
-      final file = _manifestFile(scan.transcriptPath);
       await file.parent.create(recursive: true);
-      await file.writeAsString(
+      await staged.writeAsString(
         jsonEncode({
           'version': _manifestVersion,
           'path': scan.transcriptPath,
@@ -438,8 +444,14 @@ class SessionMediaStore {
         }),
         flush: true,
       );
+      await staged.rename(file.path);
     } catch (_) {
       // The next open re-reads the file: slower, still correct.
+      try {
+        await staged.delete();
+      } catch (_) {
+        // Never made, or a few KB left behind.
+      }
     }
   }
 
