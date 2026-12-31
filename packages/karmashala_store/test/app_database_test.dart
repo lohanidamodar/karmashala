@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:karmashala_store/database.dart';
 import 'package:path/path.dart' as p;
@@ -18,6 +19,33 @@ void _removeTempDirectory(FileSystemEntity entity) {
   } on FileSystemException {
     // Deliberately silent: the case's own verdict is the one worth reading.
   }
+}
+
+// Top-level, so the isolates are sent the path and nothing a test holds.
+Future<List<int>> _openTogether(String path, int times) => Future.wait([
+  for (var i = 0; i < times; i++) Isolate.run(() => _openAndClose(path)),
+]);
+
+Future<void> _countTogether(String path, int by, int times) => Future.wait([
+  for (var i = 0; i < by; i++) Isolate.run(() => _count(path, times)),
+]);
+
+int _openAndClose(String path) {
+  final db = AppDatabase.open(Directory(path));
+  final version = db.query('PRAGMA user_version;').single.values.single! as int;
+  db.close();
+  return version;
+}
+
+void _count(String path, int times) {
+  final db = AppDatabase.open(Directory(path));
+  for (var i = 0; i < times; i++) {
+    db.transaction(() {
+      final now = int.parse(db.readMetadata('count')!);
+      db.writeMetadata('count', '${now + 1}');
+    });
+  }
+  db.close();
 }
 
 void main() {
@@ -83,6 +111,39 @@ void main() {
       final again = AppDatabase(sqlite3.open(p.join(dir.path, 'store.sqlite')));
       addTearDown(again.close);
       expect(again.journalMode, 'wal');
+    });
+  });
+
+  test('an action that ended its own transaction still reports why', () {
+    expect(
+      () => db.transaction(() {
+        db.execute('ROLLBACK;');
+        throw StateError('the real reason');
+      }),
+      throwsStateError,
+    );
+  });
+
+  group('several processes on one store', () {
+    late Directory dir;
+    setUp(
+      () => dir = Directory.systemTemp.createTempSync('karmashala-db-many'),
+    );
+    tearDown(() => _removeTempDirectory(dir));
+
+    test('opening it new together migrates it once', () async {
+      final versions = await _openTogether(dir.path, 6);
+      expect(versions.toSet(), {db.schemaVersion});
+    });
+
+    test('a read and then a write in one transaction loses nothing', () async {
+      AppDatabase.open(dir)
+        ..writeMetadata('count', '0')
+        ..close();
+      await _countTogether(dir.path, 4, 50);
+      final after = AppDatabase.open(dir);
+      addTearDown(after.close);
+      expect(after.readMetadata('count'), '200');
     });
   });
 

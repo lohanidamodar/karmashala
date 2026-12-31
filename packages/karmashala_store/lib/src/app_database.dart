@@ -105,14 +105,14 @@ class AppDatabase {
       // at it, and the switch only takes effect outside a transaction.
       final rebuilds = kMigrationsRebuildingTables.contains(version);
       if (rebuilds) _db.execute('PRAGMA foreign_keys = OFF;');
-      _db.execute('BEGIN;');
       try {
-        schemaMigrations[version]!(_db);
-        _db.execute('PRAGMA user_version = $version;');
-        _db.execute('COMMIT;');
-      } catch (_) {
-        _db.execute('ROLLBACK;');
-        rethrow;
+        transaction(() {
+          // Another process opening the same store may have run this step
+          // while this one waited for the lock.
+          if (_userVersion >= version) return;
+          schemaMigrations[version]!(_db);
+          _db.execute('PRAGMA user_version = $version;');
+        });
       } finally {
         if (rebuilds) _db.execute('PRAGMA foreign_keys = ON;');
       }
@@ -145,14 +145,19 @@ class AppDatabase {
   int get lastInsertRowId => _db.lastInsertRowId;
 
   /// Runs [action] inside a transaction, rolling back if it throws.
+  ///
+  /// It takes the write lock first: one that read before it wrote would be
+  /// refused at the write, with no wait, if another process wrote in between.
   T transaction<T>(T Function() action) {
-    _db.execute('BEGIN;');
+    _db.execute('BEGIN IMMEDIATE;');
     try {
       final result = action();
       _db.execute('COMMIT;');
       return result;
     } catch (_) {
-      _db.execute('ROLLBACK;');
+      // SQLite ends the transaction itself on some errors; a second ROLLBACK
+      // would throw over the one that matters.
+      if (!_db.autocommit) _db.execute('ROLLBACK;');
       rethrow;
     }
   }
