@@ -171,4 +171,79 @@ void main() {
     );
     expect(config.readAsStringSync(), before);
   });
+
+  for (final held in ['["dart"]', '"none"', 'null']) {
+    test('a server map that is $held is refused and left alone', () async {
+      config.parent.createSync(recursive: true);
+      final text = '{"mcpServers": $held, "other": true}';
+      config.writeAsStringSync(text);
+
+      await expectLater(
+        installer.install(antigravity, store, entry),
+        throwsA(
+          isA<FormatException>().having(
+            (error) => error.message,
+            'message',
+            allOf(contains('mcpServers'), contains(config.path)),
+          ),
+        ),
+      );
+      expect(config.readAsStringSync(), text);
+    });
+  }
+
+  group('a file saved while it is being edited', () {
+    test('is read again, so the save survives', () async {
+      config.parent.createSync(recursive: true);
+      config.writeAsStringSync(userFile);
+      var saves = 0;
+      final racing = AgentMcpEntryInstaller(
+        beforeCommit: (file) async {
+          if (saves++ > 0) return;
+          file.writeAsStringSync('{"mcpServers": {"added": {"command": "x"}}}');
+        },
+      );
+
+      expect(
+        await racing.install(antigravity, store, entry),
+        KarmashalaMcpEntryState.current,
+      );
+      expect(servers().keys, ['added', 'karmashala']);
+    });
+
+    test('an entry the person saved under our name is kept', () async {
+      const own = '{"mcpServers": {"karmashala": {"serverUrl": "http://x"}}}';
+      config.parent.createSync(recursive: true);
+      config.writeAsStringSync(userFile);
+      final racing = AgentMcpEntryInstaller(
+        beforeCommit: (file) async => file.writeAsStringSync(own),
+      );
+
+      expect(
+        await racing.install(antigravity, store, entry),
+        KarmashalaMcpEntryState.foreign,
+      );
+      expect(config.readAsStringSync(), own);
+    });
+
+    test('is given up on in words when it never settles', () async {
+      config.parent.createSync(recursive: true);
+      config.writeAsStringSync(userFile);
+      var saves = 0;
+      final restless = AgentMcpEntryInstaller(
+        beforeCommit: (file) async {
+          saves++;
+          file.writeAsStringSync('{"n": "${'x' * saves}"}');
+        },
+      );
+
+      await expectLater(
+        restless.install(antigravity, store, entry),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(saves, AgentMcpEntryInstaller.maxRewriteAttempts);
+      expect(config.readAsStringSync(), '{"n": "xxx"}');
+      expect(config.parent.listSync(), hasLength(1), reason: 'nothing staged');
+    });
+  });
 }

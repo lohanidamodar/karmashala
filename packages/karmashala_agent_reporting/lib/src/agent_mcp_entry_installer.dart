@@ -62,7 +62,14 @@ enum KarmashalaMcpEntryState {
 /// The rest of the file is the person's: only the one key changes, and the
 /// text around the server map is kept byte for byte.
 class AgentMcpEntryInstaller {
-  const AgentMcpEntryInstaller();
+  const AgentMcpEntryInstaller({this.beforeCommit});
+
+  /// Runs after the file was read and spliced, before it is renamed over: the
+  /// moment a concurrent save can land. A test's seam, else null.
+  final Future<void> Function(File config)? beforeCommit;
+
+  /// Attempts before a file that keeps changing under us is given up.
+  static const int maxRewriteAttempts = 3;
 
   /// The user file [descriptor] keeps its servers in under [storeHome], or null
   /// when it declares no entry of ours.
@@ -83,7 +90,7 @@ class AgentMcpEntryInstaller {
     final file = await followSymlink(link);
     if (!await file.exists()) return KarmashalaMcpEntryState.absent;
     final (_, root) = await _read(file);
-    final existing = _servers(root, descriptor)[karmashalaMcpEntryName];
+    final existing = _servers(file, root, descriptor)[karmashalaMcpEntryName];
     if (existing == null) return KarmashalaMcpEntryState.absent;
     if (!_isOurs(existing)) return KarmashalaMcpEntryState.foreign;
     return entry != null && jsonEncode(existing) == jsonEncode(entry)
@@ -147,16 +154,25 @@ class AgentMcpEntryInstaller {
   }
 
   /// The server map, read along [AgentMcpConfigSpec.userServersPath]. Empty
-  /// when any step is missing or not an object.
+  /// when a step is missing; a step that holds something other than an object
+  /// is the person's, so it throws rather than read as nothing to lose.
   Map<String, Object?> _servers(
+    File file,
     Map<String, Object?> root,
     AgentDescriptor descriptor,
   ) {
-    Object? node = root;
+    var node = root;
     for (final key in descriptor.mcpConfig.userServersPath) {
-      node = node is Map<String, Object?> ? node[key] : null;
+      if (!node.containsKey(key)) return const {};
+      final next = node[key];
+      if (next is! Map<String, Object?>) {
+        throw FormatException(
+          '"$key" in ${file.path} is not a JSON object, so nothing was changed',
+        );
+      }
+      node = next;
     }
-    return node is Map<String, Object?> ? node : const {};
+    return node;
   }
 
   /// Read, edit the server map, splice it back and rename over. One level of
@@ -179,25 +195,57 @@ class AgentMcpEntryInstaller {
     // A config linked from a dotfiles folder is edited there, its link kept.
     final file = await followSymlink(link);
     refuseRealHomeUnderTest(file.path);
-    final (raw, root) = await _read(file);
-    final servers = Map<String, Object?>.of(_servers(root, descriptor));
-    edit(servers);
-    final value = const JsonEncoder.withIndent(
-      '  ',
-    ).convert(servers).replaceAll('\n', '\n  ');
-    // A file with nothing in it yet is written whole, so it reads like one
-    // agy wrote; anything else keeps every byte outside the server map.
-    final updated = root.isEmpty
-        ? const JsonEncoder.withIndent('  ').convert({path.single: servers})
-        : replaceTopLevelJsonValue(raw, path.single, value);
+    // Retried from a fresh read when the file was saved in between: renaming
+    // over that save would throw it away.
+    for (var attempt = 0; attempt < maxRewriteAttempts; attempt++) {
+      final before = await file.stat();
+      final (raw, root) = await _read(file);
+      final servers = Map<String, Object?>.of(_servers(file, root, descriptor));
+      final existing = servers[karmashalaMcpEntryName];
+      if (existing != null && !_isOurs(existing)) return;
+      edit(servers);
+      final value = const JsonEncoder.withIndent(
+        '  ',
+      ).convert(servers).replaceAll('\n', '\n  ');
+      // A file with nothing in it yet is written whole, so it reads like one
+      // agy wrote; anything else keeps every byte outside the server map.
+      final updated = root.isEmpty
+          ? const JsonEncoder.withIndent('  ').convert({path.single: servers})
+          : replaceTopLevelJsonValue(raw, path.single, value);
+      await beforeCommit?.call(file);
+      if (await _replaceUnlessChanged(
+        file,
+        updated.endsWith('\n') ? updated : '$updated\n',
+        before,
+      )) {
+        return;
+      }
+    }
+    throw FileSystemException(
+      'The file kept changing while it was being edited, so nothing was changed',
+      file.path,
+    );
+  }
+
+  /// Stages [contents] beside [file] and renames it over; false, with nothing
+  /// written, when [file] no longer matches [before].
+  Future<bool> _replaceUnlessChanged(
+    File file,
+    String contents,
+    FileStat before,
+  ) async {
     await file.parent.create(recursive: true);
     final staged = File('${file.path}.karmashala-tmp');
     try {
-      await staged.writeAsString(
-        updated.endsWith('\n') ? updated : '$updated\n',
-        flush: true,
-      );
+      await staged.writeAsString(contents, flush: true);
+      final now = await file.stat();
+      if (now.type != before.type ||
+          now.size != before.size ||
+          now.modified != before.modified) {
+        return false;
+      }
       await staged.rename(file.path);
+      return true;
     } finally {
       try {
         await staged.delete();
