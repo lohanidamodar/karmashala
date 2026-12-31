@@ -253,6 +253,7 @@ void main() {
     AutomationSteps steps = AutomationSteps.standard,
     String? modelId,
     String prompt = 'Fix what broke.',
+    Duration? maxRuntime,
   }) => automationDao().insert(
     Automation(
       id: 'auto-$repositoryId',
@@ -266,6 +267,7 @@ void main() {
       armedAt: armedAt ?? due.subtract(const Duration(hours: 2)).toUtc(),
       steps: steps,
       modelId: modelId,
+      maxRuntime: maxRuntime,
     ),
   );
 
@@ -626,6 +628,38 @@ void main() {
       expect(runs().single.state, AutomationRunState.failed);
       expect(automationDao().getById('auto-r1')!.consecutiveFailures, 1);
     });
+
+    test(
+      'a run past its ceiling runs the steps a failed one does, once',
+      () async {
+        nightly(
+          maxRuntime: const Duration(hours: 1),
+          steps: AutomationSteps(const [
+            AutomationStep(
+              kind: AutomationStepKind.notify,
+              when: AutomationStepWhen.always,
+              text: '{{automation}}: {{run.status}}',
+            ),
+          ]),
+        );
+        await startDaemon();
+        now = now.add(const Duration(hours: 2));
+        timer.fire();
+        await pump();
+        await automations.checks.drain();
+        await pump();
+
+        expect(runs().single.state, AutomationRunState.failed);
+        expect(runs().single.reason, startsWith('Gave up waiting'));
+        expect(raised.single.detail, 'Nightly sweep: failed');
+
+        // The agent was left running; its own end changes nothing now.
+        launcher.handles.first.finish(1);
+        await pump();
+        expect(automationDao().getById('auto-r1')!.consecutiveFailures, 1);
+        expect(raised, hasLength(1));
+      },
+    );
 
     // Found live: `session_end` closed the run's session; the exit the signal
     // caused (143) was read as the agent failing, and the run settled on it.

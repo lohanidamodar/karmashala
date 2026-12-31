@@ -405,6 +405,7 @@ class DaemonAutomations implements ChecksWork, AutomationWork {
       log: _log,
     );
     runner.finish = settler.finish;
+    scheduler.finish = settler.finish;
     firstRunPrompts = FirstRunPromptWatch(
       registry: registry,
       interval: firstRunPromptInterval,
