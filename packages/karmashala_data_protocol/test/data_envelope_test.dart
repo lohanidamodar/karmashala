@@ -90,6 +90,27 @@ void main() {
   Map<String, Object?> overTheWire(Map<String, Object?> json) =>
       (jsonDecode(jsonEncode(json)) as Map).cast<String, Object?>();
 
+  test('a change this build cannot read does not lose the ones beside it', () {
+    final changes = [
+      {
+        'change': 'sessionRowChanged',
+        'row': {...session.toJson(), 'status': 'a status of 2030'},
+      },
+      {'change': 'noteChanged', 'note': 'not a note'},
+      const NoteRemoved('n').toJson(),
+    ];
+    final batch = DataEnvelope.readChanges(
+      overTheWire({'revision': 4, 'changes': changes}),
+    );
+    expect(batch.revision, 4);
+    expect(batch.changes.last, isA<NoteRemoved>());
+    final reply = DataEnvelope.readAnswer(
+      overTheWire({'id': 1, 'revision': 4, 'result': null, 'changes': changes}),
+      const NoteDelete('n'),
+    );
+    expect(reply.changes.last, isA<NoteRemoved>());
+  });
+
   final requests = <DataRequest<Object?>>[
     const DataSubscribe(),
     const NotesList(sessionId: 's'),

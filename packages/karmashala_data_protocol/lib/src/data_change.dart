@@ -100,6 +100,21 @@ sealed class DataChange {
 
   Map<String, Object?> toJson();
 
+  /// Each change of [json] this build can read. One it cannot — a value a
+  /// newer server added — is left out rather than losing the rest with it.
+  static List<DataChange> listFromJson(List<Object?> json) {
+    final read = <DataChange>[];
+    for (final change in json) {
+      try {
+        final known = fromJson((change! as Map).cast<String, Object?>());
+        if (known != null) read.add(known);
+      } on Object {
+        continue;
+      }
+    }
+    return read;
+  }
+
   /// Null for a change this client does not know — a newer server's domain,
   /// which it can safely ignore.
   static DataChange? fromJson(
@@ -670,9 +685,6 @@ final class DataChanges {
     if (revision is! int || changes is! List) {
       throw const FormatException('not a data change batch');
     }
-    return DataChanges(revision, [
-      for (final change in changes)
-        ?DataChange.fromJson((change as Map).cast<String, Object?>()),
-    ]);
+    return DataChanges(revision, DataChange.listFromJson(changes));
   }
 }

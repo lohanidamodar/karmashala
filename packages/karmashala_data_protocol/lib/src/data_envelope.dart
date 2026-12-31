@@ -83,11 +83,11 @@ abstract final class DataEnvelope {
       );
     }
     final changes = json['changes'];
-    return DataReply(request.resultFromJson(json['result']), revision, [
-      if (changes is List)
-        for (final change in changes)
-          ?DataChange.fromJson((change as Map).cast<String, Object?>()),
-    ]);
+    return DataReply(
+      request.resultFromJson(json['result']),
+      revision,
+      changes is List ? DataChange.listFromJson(changes) : const [],
+    );
   }
 
   static Map<String, Object?> changes(DataChanges changes) => changes.toJson();
