@@ -69,7 +69,10 @@ void main() {
     addTearDown(() => SharedHostLinks.drop(access));
   });
 
-  HostTerminalInstance paneOn({TerminalIngestBudget? budget}) {
+  HostTerminalInstance paneOn({
+    TerminalIngestBudget? budget,
+    Duration slowRedial = kHostSlowRedial,
+  }) {
     final pane = HostTerminalInstance(
       id: 'p1',
       title: 'Local',
@@ -77,6 +80,7 @@ void main() {
       access: access,
       sessionId: 'karmashala_h1_p1',
       redialDelays: const [],
+      slowRedial: slowRedial,
       ingestBudget: budget,
     );
     addTearDown(pane.dispose);
@@ -156,6 +160,78 @@ void main() {
       expect(errors, isEmpty);
     },
   );
+
+  group('an attach that fails on a link that stays up', () {
+    const slow = Duration(milliseconds: 170);
+
+    /// A pane whose retries ran out: its link came back, the attach did not.
+    Future<HostTerminalInstance> strandedPane() async {
+      final pane = paneOn(slowRedial: slow);
+      await settle();
+      access.onAttach = (request) => ErrorMessage(
+        request.requestId,
+        ProtocolErrorCode.internal,
+        'not now',
+      );
+      await access.channels.single.drop();
+      await settle();
+      await SharedHostLinks.linkTo(access, deployment: access.ready);
+      await settle();
+      expect(access.channels, hasLength(2));
+      expect(access.channels.last.all<AttachMessage>(), hasLength(1));
+      return pane;
+    }
+
+    test('is tried again, slowly, until it is taken', () async {
+      final pane = await strandedPane();
+      await Future<void>.delayed(slow * 3);
+      expect(
+        access.channels.last.all<AttachMessage>().length,
+        inInclusiveRange(2, 5),
+      );
+      expect(
+        'Lost the Karmashala server'
+            .allMatches(pane.terminal.buffer.getText())
+            .length,
+        lessThanOrEqualTo(2),
+        reason: 'a slow try says nothing new',
+      );
+
+      access.onAttach = (request) => attachedWith(requestId: request.requestId);
+      await Future<void>.delayed(slow * 3);
+      final taken = access.channels.last.all<AttachMessage>().length;
+      access.channels.last.push(OutputMessage(4, 0, ascii('back again')));
+      await Future<void>.delayed(slow * 2);
+
+      expect(pane.terminal.buffer.getText(), contains('back again'));
+      expect(
+        access.channels.last.all<AttachMessage>(),
+        hasLength(taken),
+        reason: 'attached, so no longer tried',
+      );
+      expect(access.channels, hasLength(2), reason: 'the same link');
+    });
+
+    test('leaves no timer once the pane is closed', () async {
+      final timers = <Timer>[];
+      await runZoned(
+        () async {
+          final pane = await strandedPane();
+          expect(timers.where((t) => t.isActive), hasLength(1));
+          pane.dispose();
+          await settle();
+        },
+        zoneSpecification: ZoneSpecification(
+          createTimer: (self, parent, zone, duration, callback) {
+            final timer = parent.createTimer(zone, duration, callback);
+            if (duration == slow) timers.add(timer);
+            return timer;
+          },
+        ),
+      );
+      expect(timers.where((t) => t.isActive), isEmpty);
+    });
+  });
 
   test('output still waiting to be drawn is not acknowledged', () async {
     // The budget's clock stands still, so one interval's worth is all it draws.

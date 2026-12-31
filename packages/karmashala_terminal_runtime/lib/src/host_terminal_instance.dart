@@ -87,6 +87,10 @@ const List<Duration> kHostRedialDelays = [
   Duration(seconds: 8),
 ];
 
+/// How often a pane whose retries ran out tries again while the link to its
+/// server is up: then only the attach failed, and no new link will come.
+const Duration kHostSlowRedial = Duration(seconds: 30);
+
 /// **The** live local and WSL pane (slice 5a): its process is a terminal the
 /// server runs, so it outlives the app, and this only renders it — attached by
 /// session id, with the screen rebuilt from the server's copy. A pane with an
@@ -123,6 +127,7 @@ class HostTerminalInstance
     bool drawsAtSessionGrid = false,
     bool indicClusterWidthFromBase = false,
     this.redialDelays = kHostRedialDelays,
+    this.slowRedial = kHostSlowRedial,
     this.openWithin = kPaneOpenWithin,
   }) : _logger = logger ?? AppLogger.named('terminal.host'),
        _cwd = WorkingDirectoryTracker(workingDirectory),
@@ -209,6 +214,9 @@ class HostTerminalInstance
 
   /// See [kHostRedialDelays]; shorter in tests.
   final List<Duration> redialDelays;
+
+  /// See [kHostSlowRedial].
+  final Duration slowRedial;
 
   /// How long [opener] may take before the pane gives up on it.
   final Duration openWithin;
@@ -656,15 +664,44 @@ class HostTerminalInstance
     final waiting = SharedHostLinks.opened(access).listen((_) {
       if (!next.isCompleted) next.complete();
     });
-    await Future.any([next.future, _gone.future]);
-    await waiting.cancel();
-    if (_disposed || _exited || _link != null) return;
+    try {
+      while (!next.isCompleted) {
+        final pause = Completer<void>();
+        final timer = Timer(slowRedial, pause.complete);
+        await Future.any([next.future, _gone.future, pause.future]);
+        timer.cancel();
+        if (_disposed || _exited || _link != null) return;
+        if (next.isCompleted) break;
+        // Up, so no new link is coming: only this pane's attach failed.
+        if (SharedHostLinks.current(access) != null && await _redialOnce()) {
+          return;
+        }
+        if (_disposed || _exited) return;
+      }
+    } finally {
+      await waiting.cancel();
+    }
     try {
       if (await _dial(await access.deployment(), redialing: true)) return;
     } on Object catch (e) {
       _logger.debug('pane $id could not ask its host again: $e');
     }
     unawaited(_redial());
+  }
+
+  /// One try over the link that is up. Only looks: nothing is started.
+  Future<bool> _redialOnce() async {
+    final local = access;
+    try {
+      final reading = local is LocalHostSessionAccess
+          ? await local.observe()
+          : await access.deployment();
+      if (_disposed || _exited || !reading.isReady) return false;
+      return await _dial(reading, redialing: true);
+    } on Object catch (e) {
+      _logger.debug('pane $id could not ask its host again: $e');
+      return false;
+    }
   }
 
   static const _hostStopped = (
