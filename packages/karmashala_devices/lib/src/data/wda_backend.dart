@@ -53,9 +53,32 @@ class WdaBackend implements SimulatorBackend {
 
   Uri _url(String path) => Uri.parse('http://127.0.0.1:$httpPort$path');
 
+  /// The attach in progress. Launching ends a running runner, so a second one
+  /// would kill the runner the first caller is waiting for.
+  ({String udid, Future<void> done})? _attaching;
+
   @override
   Future<void> attach(String udid) async {
+    while (_attaching != null) {
+      final (udid: running, :done) = _attaching!;
+      if (running == udid) return done;
+      try {
+        await done;
+      } on Object {
+        // Its own caller hears why.
+      }
+    }
     if (_attached == udid) return;
+    final attaching = (udid: udid, done: _attach(udid));
+    _attaching = attaching;
+    try {
+      await attaching.done;
+    } finally {
+      _attaching = null;
+    }
+  }
+
+  Future<void> _attach(String udid) async {
     if (_attached != null) await detach(_attached!);
 
     final wda = locator.locate();
