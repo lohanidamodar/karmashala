@@ -37,6 +37,35 @@ void main() {
     expect(script, contains('-maxdepth 4'));
   });
 
+  test('a skipped name above the root skips nothing below it', () async {
+    final runner = FakeCommandRunner(
+      environmentId: 'ssh:h1',
+      responder: (_) => const CommandResult(
+        exitCode: 0,
+        stdout:
+            '/srv/build/app/.git\n'
+            '/srv/build/app/lib/.git\n'
+            '/srv/build/app/vendor/x/.git\n',
+        stderr: '',
+      ),
+    );
+    const under = EnvironmentPath(
+      environmentId: 'ssh:h1',
+      path: '/srv/build/app',
+    );
+    final found = await PosixRepositoryDiscovery(
+      runner,
+      environmentName: 'box',
+    ).discover(under);
+
+    expect(found.map((r) => r.path.path), [
+      '/srv/build/app',
+      '/srv/build/app/lib',
+    ]);
+    // Or find prunes a root that is itself called `build`.
+    expect(runner.requests.single.arguments.last, contains('-mindepth 1'));
+  });
+
   test('a root that is not there is refused in its own words', () async {
     final runner = FakeCommandRunner(
       responder: (_) => const CommandResult(

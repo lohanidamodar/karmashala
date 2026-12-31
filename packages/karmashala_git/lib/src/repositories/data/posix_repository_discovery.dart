@@ -29,6 +29,9 @@ class PosixRepositoryDiscovery {
         .map((name) => '-name ${posixQuote(name)}')
         .join(' -o ');
     final prune = r'\( -type d \( ' + skipped + r' \) -prune \) -o';
+    // `-mindepth 1`, so a root that is itself called `build` is not pruned;
+    // and 1 is find's word for a folder it may not read, which is skipped as
+    // the local walk skips it.
     final script =
         '''
 ROOT=${posixQuote(root.path)}
@@ -36,7 +39,10 @@ if [ ! -d "\$ROOT" ]; then
   echo "Repository root does not exist: \$ROOT" >&2
   exit 2
 fi
-find "\$ROOT" -maxdepth $findDepth $prune -name .git -print
+find "\$ROOT" -mindepth 1 -maxdepth $findDepth $prune -name .git -print
+CODE=\$?
+[ \$CODE -eq 1 ] && exit 0
+exit \$CODE
 ''';
     final result = await runner.run(
       CommandRequest(executable: 'sh', arguments: ['-c', script]),
@@ -61,8 +67,10 @@ find "\$ROOT" -maxdepth $findDepth $prune -name .git -print
       if (trimmed.endsWith('/.git')) {
         trimmed = trimmed.substring(0, trimmed.length - 5);
       }
-      final parts = trimmed.split('/');
-      if (parts.any(kSkippedDiscoveryDirectories.contains)) continue;
+      final below = p.posix.isWithin(root.path, trimmed)
+          ? p.posix.split(p.posix.relative(trimmed, from: root.path))
+          : const <String>[];
+      if (below.any(kSkippedDiscoveryDirectories.contains)) continue;
       if (seen.add(trimmed)) {
         found.add(
           DiscoveredRepository(
