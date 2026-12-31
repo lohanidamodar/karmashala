@@ -7,7 +7,6 @@ import 'package:karmashala_device_pane/src/presentation/device_apps_dialog.dart'
 import 'package:karmashala_device_pane/src/presentation/device_controls.dart';
 import 'package:karmashala_device_pane/src/presentation/device_state_dialog.dart';
 import 'package:karmashala_device_pane/src/presentation/simulator_slimming_dialog.dart';
-import 'package:karmashala_devices/karmashala_devices.dart';
 import 'package:karmashala_ui/theme.dart';
 
 const _device = AndroidDevice(

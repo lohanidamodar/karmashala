@@ -4,7 +4,6 @@ import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:karmashala_device_pane/providers.dart';
-import 'package:karmashala_devices/karmashala_devices.dart';
 
 /// Starts videos when told to: WebDriverAgent takes seventeen seconds, and
 /// everything here is about what may happen in them.
