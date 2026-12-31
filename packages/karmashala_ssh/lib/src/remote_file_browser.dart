@@ -34,7 +34,10 @@ class RemoteFileBrowser implements RemoteDocumentFiles {
   @override
   final String environmentId;
 
-  SftpClient? _sftp;
+  /// The SFTP channel, and the session it was opened on: one opened on a
+  /// session since replaced is dead however connected the host is now.
+  Future<SftpClient>? _sftp;
+  SSHClient? _sftpSession;
 
   /// Resolves the remote home directory of the logged-in user.
   Future<EnvironmentPath> home() => _resolve('.');
@@ -51,15 +54,10 @@ class RemoteFileBrowser implements RemoteDocumentFiles {
   Future<List<RemoteDirectoryEntry>> list(EnvironmentPath directory) async {
     _requireOwnEnvironment(directory);
     final sftp = await _client();
-    final List<SftpName> names;
-    try {
-      names = await sftp.listdir(directory.path);
-    } on SftpError catch (e) {
-      throw RemoteBrowseException(
-        'Cannot list ${directory.path} on ${connection.host.address}',
-        cause: e,
-      );
-    }
+    final names = await _call(
+      'list ${directory.path}',
+      () => sftp.listdir(directory.path),
+    );
 
     final entries = <RemoteDirectoryEntry>[];
     for (final name in names) {
@@ -94,11 +92,14 @@ class RemoteFileBrowser implements RemoteDocumentFiles {
   Future<RemoteEntryKind?> kindOf(EnvironmentPath path) async {
     _requireOwnEnvironment(path);
     final sftp = await _client();
-    try {
-      return _kindOf(await sftp.stat(path.path, followLink: false));
-    } on SftpError {
-      return null;
-    }
+    return _call('read ${path.path}', () async {
+      try {
+        return _kindOf(await sftp.stat(path.path, followLink: false));
+      } on SftpStatusError catch (error) {
+        if (error.code == SftpStatusCode.noSuchFile) return null;
+        rethrow;
+      }
+    });
   }
 
   /// Creates the directory [path].
@@ -121,7 +122,10 @@ class RemoteFileBrowser implements RemoteDocumentFiles {
     await _run('create ${path.path}', () async {
       final file = await sftp.open(
         path.path,
-        mode: SftpFileOpenMode.create | SftpFileOpenMode.write,
+        mode:
+            SftpFileOpenMode.create |
+            SftpFileOpenMode.exclusive |
+            SftpFileOpenMode.write,
       );
       await file.close();
     });
@@ -333,22 +337,21 @@ class RemoteFileBrowser implements RemoteDocumentFiles {
   Future<void> close() async {
     final sftp = _sftp;
     _sftp = null;
-    await sftp?.close();
+    _sftpSession = null;
+    if (sftp == null) return;
+    try {
+      await (await sftp).close();
+    } on Object {
+      // It never opened, or its connection is already gone.
+    }
   }
 
   Future<EnvironmentPath> _resolve(String path) async {
     final sftp = await _client();
-    try {
-      return EnvironmentPath(
-        environmentId: environmentId,
-        path: await sftp.absolute(path),
-      );
-    } on SftpError catch (e) {
-      throw RemoteBrowseException(
-        'Cannot resolve "$path" on ${connection.host.address}',
-        cause: e,
-      );
-    }
+    return EnvironmentPath(
+      environmentId: environmentId,
+      path: await _call('resolve "$path"', () => sftp.absolute(path)),
+    );
   }
 
   /// Runs one SFTP call, turning the server's status into a sentence that
@@ -371,6 +374,8 @@ class RemoteFileBrowser implements RemoteDocumentFiles {
         cause: error,
       );
     } on SftpAbortError catch (error) {
+      // The channel ended, perhaps alone: the next call opens another.
+      _sftp = null;
       throw _unreachable(what, error);
     } on SftpError catch (error) {
       throw RemoteBrowseException(
@@ -397,18 +402,34 @@ class RemoteFileBrowser implements RemoteDocumentFiles {
   }
 
   Future<SftpClient> _client() async {
-    final existing = _sftp;
-    if (existing != null && connection.isConnected) return existing;
-    // A reconnect invalidates the old channel, so the SFTP client is rebuilt
-    // alongside it rather than being handed out dead.
-    _sftp = null;
+    final SSHClient session;
     try {
-      final client = await connection.client();
-      return _sftp = await client.sftp();
+      session = await connection.client();
     } on SshConnectionException catch (e) {
       throw RemoteUnreachableException(
         'Cannot browse ${connection.host.address}: ${e.message}',
         cause: e.cause ?? e,
+      );
+    }
+    final existing = _sftp;
+    if (existing != null && identical(_sftpSession, session)) return existing;
+    // Kept as a future, so calls made together share one channel.
+    _sftpSession = session;
+    return _sftp = _openChannel(session);
+  }
+
+  Future<SftpClient> _openChannel(SSHClient session) async {
+    try {
+      return await session.sftp();
+    } on Object catch (error) {
+      if (identical(_sftpSession, session)) _sftp = null;
+      if (!connection.isConnected) {
+        throw _unreachable('browse ${connection.host.address}', error);
+      }
+      if (error is! SSHError) rethrow;
+      throw RemoteBrowseException(
+        'Cannot open a file channel to ${connection.host.address}',
+        cause: error,
       );
     }
   }
