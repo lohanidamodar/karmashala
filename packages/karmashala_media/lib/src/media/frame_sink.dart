@@ -137,8 +137,12 @@ class IsolateFrameSink implements FrameSink {
   bool _closed = false;
   Object? _failure;
 
-  Future<void> _start() async {
-    if (_worker != null) return _ready.future;
+  /// The one spawn, set before it is awaited so [abort] can wait it out.
+  Future<void>? _started;
+
+  Future<void> _start() => _started ??= _spawn();
+
+  Future<void> _spawn() async {
     final receive = ReceivePort();
     final errors = ReceivePort();
     final exit = ReceivePort();
@@ -252,11 +256,12 @@ class IsolateFrameSink implements FrameSink {
   Future<FrameSinkResult> close() async {
     if (_closed || _failure != null) return _done.future;
     _closed = true;
-    if (_worker == null) {
+    final started = _started;
+    if (started == null) {
       // Nothing was ever rendered. An empty file would be the dishonest answer.
       throw StateError('no frames were rendered');
     }
-    await _ready.future;
+    await started;
     _commands!.send(const _EncodeFinish());
     return _done.future;
   }
@@ -269,18 +274,17 @@ class IsolateFrameSink implements FrameSink {
     if (_closed) return;
     _closed = true;
     _releaseWaiters(all: true);
-    final worker = _worker;
-    _worker = null;
-    if (worker != null) {
+    if (_started case final started?) {
       try {
-        await _ready.future;
+        await started;
         _commands?.send(const _EncodeAbort());
         await _aborted.future;
       } on Object {
         // The worker never got as far as answering; there is nothing it can
         // have left behind either.
       }
-      worker.kill(priority: Isolate.beforeNextEvent);
+      _worker?.kill(priority: Isolate.beforeNextEvent);
+      _worker = null;
     }
     if (!_done.isCompleted) {
       _done.completeError(StateError('encode aborted'));
