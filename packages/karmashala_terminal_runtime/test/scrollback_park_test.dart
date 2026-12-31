@@ -1,4 +1,5 @@
 import 'package:karmashala_terminal_runtime/scrollback.dart';
+import 'package:karmashala_terminal_runtime/screen_reading.dart';
 import 'package:karmashala_terminal_core/pane_lifecycle.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:xterm2/xterm.dart';
@@ -7,6 +8,24 @@ import 'package:xterm2/xterm.dart';
 /// scrollback. It has to give the memory back for real, and it has to give the
 /// history back when the session comes home.
 void main() {
+  test("a command's output reads wide glyphs and vowel signs as written", () {
+    final terminal = Terminal(maxLines: 100)..resize(40, 5);
+    final recorder = CommandBlockRecorder(terminal);
+    terminal
+      ..onPrivateOSC = recorder.handleOsc
+      ..write('\x1b]133;A\x07\$ \x1b]133;B\x07ls\r\n\x1b]133;C\x07')
+      ..write('你好 नमस्ते done\r\n\x1b]133;D;0\x07');
+    expect(readCommandOutput(terminal, recorder.tracker.latest!).lines, [
+      '你好 नमस्ते done',
+    ]);
+  });
+
+  test('tail lines read wide glyphs and vowel signs as they were written', () {
+    final terminal = Terminal(maxLines: 100)..resize(40, 5);
+    terminal.write('你好 नमस्ते done');
+    expect(terminalTailLines(terminal), ['你好 नमस्ते done']);
+  });
+
   const columns = 80;
   const rows = 24;
 

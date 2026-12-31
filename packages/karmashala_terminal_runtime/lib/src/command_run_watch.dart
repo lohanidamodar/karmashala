@@ -141,19 +141,11 @@ bool _isBlankRow(Terminal terminal, int y, int? to) {
   return true;
 }
 
-/// One row as plain text, styling dropped. A cell that was never written reads
-/// as 0 and becomes a space, the same way `terminalTailLines` renders it, so
-/// `terminal_run` and `terminal_output` never disagree about what a line says.
-String _rowText(Terminal terminal, int y, {required int from, int? to}) {
-  final line = terminal.buffer.lines[y];
-  final end = to == null || to > line.length ? line.length : to;
-  final out = StringBuffer();
-  for (var i = from; i < end; i++) {
-    final code = line.getCodePoint(i);
-    out.writeCharCode(code == 0 ? 32 : code);
-  }
-  return out.toString().trimRight();
-}
+/// One row as plain text, styling dropped, read as `terminalTailLines` reads
+/// it, so `terminal_run` and `terminal_output` never disagree about what a
+/// line says.
+String _rowText(Terminal terminal, int y, {required int from, int? to}) =>
+    terminal.buffer.lines[y].getText(from, to).trimRight();
 
 /// Waits for the *one* command a caller is about to type into a pane. It only
 /// **reads** the terminal, and never polls: the markers arrive on a callback.

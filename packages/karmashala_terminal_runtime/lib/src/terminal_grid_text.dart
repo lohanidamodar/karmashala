@@ -22,16 +22,10 @@ bool _isBlank(BufferLine line) {
   return true;
 }
 
-String _plainText(BufferLine line) {
-  final out = StringBuffer();
-  for (var i = 0; i < line.length; i++) {
-    final code = line.getCodePoint(i);
-    // A cell never written reads as 0; render it as a space so words on either
-    // side of an erased gap do not run together into a false match.
-    out.writeCharCode(code == 0 ? 32 : code);
-  }
-  return out.toString().trimRight();
-}
+/// A cell never written reads as a space, so words on either side of an erased
+/// gap do not run together into a false match. The server's `screenTailOf`
+/// reads a row the same way.
+String _plainText(BufferLine line) => line.getText().trimRight();
 
 /// How many lines of [terminal]'s buffer have anything on them, scrollback
 /// included. [stopAt] bounds the walk, since callers only compare a threshold.
