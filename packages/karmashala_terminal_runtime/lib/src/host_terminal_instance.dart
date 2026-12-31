@@ -652,7 +652,11 @@ class HostTerminalInstance
     await Future.any([next.future, _gone.future]);
     await waiting.cancel();
     if (_disposed || _exited || _link != null) return;
-    if (await _dial(await access.deployment(), redialing: true)) return;
+    try {
+      if (await _dial(await access.deployment(), redialing: true)) return;
+    } on Object catch (e) {
+      _logger.debug('pane $id could not ask its host again: $e');
+    }
     unawaited(_redial());
   }
 

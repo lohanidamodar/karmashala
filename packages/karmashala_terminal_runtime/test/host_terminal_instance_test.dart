@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:karmashala_host_protocol/host_access.dart';
 import 'package:karmashala_host_protocol/protocol.dart';
+import 'package:karmashala_terminal_core/pane_lifecycle.dart';
 import 'package:karmashala_terminal_runtime/host_link.dart';
 import 'package:karmashala_terminal_runtime/instances.dart';
 
@@ -102,4 +103,30 @@ void main() {
     expect(errors, isEmpty);
     expect(access.channels.single.only<DetachMessage>().sessionRef, 4);
   });
+
+  test(
+    'a reading that throws while reconnecting is not the end of it',
+    () async {
+      final errors = <Object>[];
+      await runZonedGuarded(() async {
+        final pane = paneOn();
+        await settle();
+        await access.channels.single.drop();
+        await settle();
+
+        access.deploymentError = StateError('no answer');
+        await SharedHostLinks.linkTo(access, deployment: access.ready);
+        await settle();
+        access.deploymentError = null;
+        await access.channels.last.drop();
+        await settle();
+        await SharedHostLinks.linkTo(access, deployment: access.ready);
+        await settle();
+
+        expect(access.channels.last.all<AttachMessage>(), hasLength(1));
+        expect(pane.liveness.value, PaneLiveness.live);
+      }, (error, _) => errors.add(error));
+      expect(errors, isEmpty);
+    },
+  );
 }
