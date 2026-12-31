@@ -136,6 +136,13 @@ class StreamRestartPolicy {
     return StreamRecoveryStep(StreamRecovery.restart, backoff[_attempt++]);
   }
 
+  /// The restart asked for has begun. What comes next is the new session's own
+  /// word, so its end is answered even inside [stepGrace].
+  void restarted() {
+    _lastStepAt = null;
+    _lastStepWasRestart = false;
+  }
+
   /// Starts the ladder again. For the restart the user asked for, and for a
   /// move to a different device: neither inherits the last one's failures.
   void reset() {

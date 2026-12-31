@@ -2,6 +2,33 @@
 // A mixin, applied after WidgetsBindingObserver to keep the override order.
 part of 'device_pane.dart';
 
+typedef DeviceLivePlayer = ({Player player, VideoController controller});
+typedef DeviceLivePlayerOpener = Future<DeviceLivePlayer> Function(Uri url);
+
+/// Builds a player pointed at [url] and waits for it to open.
+Future<DeviceLivePlayer> openDeviceLivePlayer(Uri url) async {
+  final player = Player(
+    configuration: const PlayerConfiguration(
+      // A live view wants the newest frame, not a smooth buffer.
+      bufferSize: 256 * 1024,
+      logLevel: MPVLogLevel.error,
+      protocolWhitelist: ['file', 'tcp', 'http'],
+    ),
+  );
+  return openOrRelease(
+    open: () async {
+      final native = player.platform as NativePlayer;
+      // libmpv buffers for smoothness; these make it a monitor. `setProperty`
+      // swallows libmpv's return code — verify a change by reading it back.
+      await configureDeviceLivePlayer(native.setProperty);
+      final controller = VideoController(player);
+      await player.open(Media(url.toString()));
+      return (player: player, controller: controller);
+    },
+    release: player.dispose,
+  );
+}
+
 /// Shared by the pane and the native-player verification probe.
 Future<void> configureDeviceLivePlayer(
   Future<void> Function(String, String) setProperty,
@@ -161,6 +188,9 @@ mixin _DeviceLiveStream on ConsumerState<DevicePane>, WidgetsBindingObserver {
 
   /// The stream's own opinion of itself. `null` before the first report.
   DeviceStreamHealth? _health;
+
+  /// The last report that came while [_starting]; see [_answerHeldHealth].
+  DeviceStreamHealth? _heldHealth;
   StreamSubscription<DeviceStreamHealth>? _healthSubscription;
 
   /// Where gestures in the live view go. Swapped for the adb fallback if the
@@ -276,6 +306,7 @@ mixin _DeviceLiveStream on ConsumerState<DevicePane>, WidgetsBindingObserver {
     _keyboardSink = null;
     _clipboard = null;
     _health = null;
+    _heldHealth = null;
     await health?.cancel();
     await clipboard?.dispose();
     await session?.stop();
@@ -350,8 +381,12 @@ mixin _DeviceLiveStream on ConsumerState<DevicePane>, WidgetsBindingObserver {
   /// [StreamRestartPolicy]'s call: a static screen is not an unhealthy stream.
   void _onHealth(DeviceStreamHealth health) {
     if (!mounted) return;
+    if (_starting) {
+      _heldHealth = health;
+      return;
+    }
     setState(() => _health = health);
-    if (_reconnectTimer != null || _starting) return;
+    if (_reconnectTimer != null) return;
     final session = _session;
     final step = _restarts.onHealth(
       health,
@@ -383,9 +418,19 @@ mixin _DeviceLiveStream on ConsumerState<DevicePane>, WidgetsBindingObserver {
         );
         _reconnectTimer = Timer(step.delay, () {
           _reconnectTimer = null;
-          if (mounted) _restartStream(manual: false);
+          if (!mounted) return;
+          _restarts.restarted();
+          _restartStream(manual: false);
         });
     }
+  }
+
+  /// Answers the report that came while a player was opening. An end is said
+  /// only once, so dropping it left a dead picture up for good.
+  void _answerHeldHealth() {
+    final held = _heldHealth;
+    _heldHealth = null;
+    if (held != null) _onHealth(held);
   }
 
   Future<void> _startStream(AndroidDevice device) async {
@@ -422,20 +467,26 @@ mixin _DeviceLiveStream on ConsumerState<DevicePane>, WidgetsBindingObserver {
         await session.stop();
         return;
       }
+      // Before the player: the stream may end while it is still opening.
+      final reports = session.health.listen(_onHealth);
+      _healthSubscription = reports;
       // A player that fails to open leaves the session to be stopped here, or
       // every retry leaks an `app_process`, a forward and a loopback server.
       final opened = await openOrRelease(
-        open: () => _openPlayer(session.url),
-        release: session.stop,
+        open: () => widget.openPlayer(session.url),
+        release: () async {
+          await reports.cancel();
+          await session.stop();
+        },
       );
       final player = opened.player;
       final controller = opened.controller;
       if (!mounted || token != _startToken) {
+        await reports.cancel();
         await session.stop();
         await player.dispose();
         return;
       }
-      _healthSubscription = session.health.listen(_onHealth);
       // From the moment there is a session, not from the moment the pane is
       // looked at: the pickers are elsewhere in the app, and it keeps working.
       _releaseQuiet = PickerQuiet.instance.register(session.setQuiet);
@@ -477,6 +528,7 @@ mixin _DeviceLiveStream on ConsumerState<DevicePane>, WidgetsBindingObserver {
       // The adb fallback needs a `wm size` round trip; fetched off the start
       // path so a slow answer delays gestures rather than the picture.
       if (sink == null) unawaited(_useAdbSink(session.serial));
+      _answerHeldHealth();
     } catch (error) {
       if (!mounted || token != _startToken) return;
       unawaited(_releaseHeldPicture());
@@ -487,32 +539,6 @@ mixin _DeviceLiveStream on ConsumerState<DevicePane>, WidgetsBindingObserver {
         _streamError = '$error';
       });
     }
-  }
-
-  /// Builds a player pointed at [url] and waits for it to open.
-  Future<({Player player, VideoController controller})> _openPlayer(
-    Uri url,
-  ) async {
-    final player = Player(
-      configuration: const PlayerConfiguration(
-        // A live view wants the newest frame, not a smooth buffer.
-        bufferSize: 256 * 1024,
-        logLevel: MPVLogLevel.error,
-        protocolWhitelist: ['file', 'tcp', 'http'],
-      ),
-    );
-    return openOrRelease(
-      open: () async {
-        final native = player.platform as NativePlayer;
-        // libmpv buffers for smoothness; these make it a monitor. `setProperty`
-        // swallows libmpv's return code — verify a change by reading it back.
-        await configureDeviceLivePlayer(native.setProperty);
-        final controller = VideoController(player);
-        await player.open(Media(url.toString()));
-        return (player: player, controller: controller);
-      },
-      release: player.dispose,
-    );
   }
 
   /// A failed `adb shell input` is a fact about the device, said once here
@@ -538,7 +564,7 @@ mixin _DeviceLiveStream on ConsumerState<DevicePane>, WidgetsBindingObserver {
       _holdingPicture = _heldVideo != null;
     });
     try {
-      final opened = await _openPlayer(session.url);
+      final opened = await widget.openPlayer(session.url);
       if (!mounted || token != _startToken || _session != session) {
         await opened.player.dispose();
         return;
@@ -552,12 +578,14 @@ mixin _DeviceLiveStream on ConsumerState<DevicePane>, WidgetsBindingObserver {
       WidgetsBinding.instance.addPostFrameCallback(
         (_) => unawaited(_releaseHeldPicture()),
       );
+      _answerHeldHealth();
     } catch (error) {
       _log.warning('Re-attaching the live view player failed: $error');
       if (!mounted || token != _startToken) return;
       // Leave the held frame up and let the ladder move on to a full restart;
       // a failed re-attach is not a reason to blank the pane.
       setState(() => _starting = false);
+      _answerHeldHealth();
     }
   }
 

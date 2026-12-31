@@ -59,17 +59,23 @@ part 'device_pane_simulator_preview.dart';
 /// its controls, install/launch and its log, in a tab of its own — so one
 /// phone can be watched while another's files are read (owner, 2026-09-30).
 class DevicePane extends ConsumerStatefulWidget {
-  const DevicePane({super.key}) : previewSerial = null, focused = false;
+  const DevicePane({this.openPlayer = openDeviceLivePlayer, super.key})
+    : previewSerial = null,
+      focused = false;
 
   /// The live preview of the device with [serial].
   const DevicePane.preview({
     required String serial,
     this.focused = false,
+    this.openPlayer = openDeviceLivePlayer,
     super.key,
   }) : previewSerial = serial;
 
   /// The one device this is a preview of, or null for the list.
   final String? previewSerial;
+
+  /// Opens the live view's player. A seam: a widget test has no libmpv.
+  final DeviceLivePlayerOpener openPlayer;
 
   /// Whether the workbench's focus is on this preview: typing then goes to
   /// the device.
