@@ -221,9 +221,9 @@ mixin _TranscriptFooter on ConsumerState<SessionTranscriptView> {
         final container = ProviderScope.containerOf(context, listen: false);
         Widget box(MessageReply? reply) => MessageComposer(
           draftOf: view.sessionId,
-          onSentAfterLeaving: (typed, paths) => container
+          onSending: (typed, paths) => container
               .read(parkedDraftsProvider)
-              .sent(view.sessionId, typed, paths: paths, reply: reply),
+              .sending(view.sessionId, typed, paths: paths, reply: reply),
           controller: _composer,
           reply: reply,
           onCancelReply: () => _reply.value = null,

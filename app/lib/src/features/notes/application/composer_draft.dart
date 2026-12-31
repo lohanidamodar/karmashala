@@ -6,6 +6,7 @@ import 'package:agent_cli/process.dart'
         PathTranslator,
         localHostEnvironmentId,
         posixQuote;
+import 'package:flutter/foundation.dart' show ChangeNotifier;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import 'package:karmashala_terminal_core/profiles.dart' show TerminalShell;
@@ -370,13 +371,57 @@ class ParkedDraft {
   final MessageReply? reply;
 }
 
+/// A message being sent, and what of it a view that closed has left.
+class _OnItsWay {
+  _OnItsWay(this.typed, this.paths, this.reply);
+
+  final String typed;
+  final Set<String> paths;
+  final MessageReply? reply;
+  ParkedDraft? left;
+}
+
 /// Half-typed text and its attachments a session's composer left when it
 /// closed, keyed by session id — the peek and the tab share one. Unlike an
 /// offer ([ComposerDrafts]) it is only ever put back into an **empty** box, so
 /// it never joins words someone is typing in another view of the same session.
 /// It lives as long as the app does, files included.
-class ParkedDrafts {
+///
+/// Tells its listeners when a message that failed is a draft again.
+class ParkedDrafts extends ChangeNotifier {
   final _parked = <String, ParkedDraft>{};
+
+  /// The messages on their way, by session.
+  final _sending = <String, List<_OnItsWay>>{};
+
+  /// Keeps a message [sessionId]'s box is sending — the words [typed], the
+  /// files at [paths], the [reply] it carries — out of its draft: a view that
+  /// closes and opens meanwhile must not offer it again. The answer is called
+  /// when the send is over; one that was not sent is a draft after all.
+  void Function({required bool sent}) sending(
+    String sessionId,
+    String typed, {
+    Set<String> paths = const {},
+    MessageReply? reply,
+  }) {
+    final message = _OnItsWay(typed, paths, reply);
+    final all = _sending[sessionId] ??= [];
+    all.add(message);
+    return ({required sent}) {
+      all.remove(message);
+      if (all.isEmpty && identical(_sending[sessionId], all)) {
+        _sending.remove(sessionId);
+      }
+      final left = message.left;
+      if (sent || left == null) return;
+      final since = _parked.remove(sessionId);
+      park(sessionId, left.text, files: left.files, reply: left.reply);
+      if (since != null) {
+        park(sessionId, since.text, files: since.files, reply: since.reply);
+      }
+      notifyListeners();
+    };
+  }
 
   /// Keeps [text] and [files] for [sessionId], after any already kept that
   /// differ; one file kept by two views is one attachment.
@@ -386,6 +431,28 @@ class ParkedDrafts {
     List<ComposerDraftFile> files = const [],
     MessageReply? reply,
   }) {
+    for (final message in _sending[sessionId] ?? const <_OnItsWay>[]) {
+      final itsFiles = [
+        for (final file in files)
+          if (message.paths.contains(file.path)) file,
+      ];
+      if (!text.startsWith(message.typed) ||
+          (message.typed.isEmpty && itsFiles.isEmpty)) {
+        continue;
+      }
+      final itsReply = identical(reply, message.reply) ? reply : null;
+      message.left = ParkedDraft(
+        text: message.typed,
+        files: itsFiles,
+        reply: itsReply,
+      );
+      text = textLeftAfterSend(text, message.typed);
+      files = [
+        for (final file in files)
+          if (!itsFiles.contains(file)) file,
+      ];
+      if (itsReply != null) reply = null;
+    }
     final words = text.trim().isEmpty ? '' : text;
     if (words.isEmpty && files.isEmpty && reply == null) return;
     final kept = _parked[sessionId];
@@ -407,27 +474,6 @@ class ParkedDrafts {
         for (final file in files)
           if (paths.add(file.path)) file,
       ],
-    );
-  }
-
-  /// Drops from [sessionId]'s draft a message that went after it was parked:
-  /// the words [typed], the files at [paths] and the [reply] it carried.
-  void sent(
-    String sessionId,
-    String typed, {
-    Set<String> paths = const {},
-    MessageReply? reply,
-  }) {
-    final kept = _parked.remove(sessionId);
-    if (kept == null) return;
-    park(
-      sessionId,
-      textLeftAfterSend(kept.text, typed),
-      files: [
-        for (final file in kept.files)
-          if (!paths.contains(file.path)) file,
-      ],
-      reply: identical(kept.reply, reply) ? null : kept.reply,
     );
   }
 

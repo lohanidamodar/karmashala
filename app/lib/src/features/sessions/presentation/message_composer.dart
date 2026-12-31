@@ -118,7 +118,7 @@ class MessageComposer extends StatefulWidget {
     this.onAskAside,
     this.readImage,
     this.draftOf,
-    this.onSentAfterLeaving,
+    this.onSending,
     super.key,
   });
 
@@ -126,10 +126,14 @@ class MessageComposer extends StatefulWidget {
   /// as it began, and leaves the box, by then another's, alone.
   final Object? draftOf;
 
-  /// Told the words and file paths of a message that went after the box had
-  /// closed or moved to another [draftOf]: whoever kept them as a draft has
-  /// them to drop.
-  final void Function(String typed, Set<String> files)? onSentAfterLeaving;
+  /// Told the words and file paths of a message as it sets off, and by the
+  /// answer how it ended: whoever keeps the box as a draft leaves them out
+  /// meanwhile.
+  final void Function({required bool sent}) Function(
+    String typed,
+    Set<String> files,
+  )?
+  onSending;
 
   /// Reads an attached picture that is on the server by its path, to be
   /// marked up here; null leaves Annotate off one.
@@ -465,7 +469,6 @@ class _MessageComposerState extends State<MessageComposer>
     // Read now: the box may be another session's, or gone, after an await.
     final onSend = widget.onSend;
     final mentions = widget.mentions;
-    final onSentAfterLeaving = widget.onSentAfterLeaving;
     final holding = _holding;
     bool here() => mounted && holding == _holding;
     if (_uploads.isNotEmpty) {
@@ -506,12 +509,15 @@ class _MessageComposerState extends State<MessageComposer>
       _busy = true;
       _sendError = null;
     });
+    final over = widget.onSending?.call(typed, {
+      for (final a in attached) a.path,
+    });
+    var sent = false;
     try {
       final message = buffer.toString();
       await onSend(await mentions?.expand(message) ?? message);
-      if (!here()) {
-        onSentAfterLeaving?.call(typed, {for (final a in attached) a.path});
-      } else {
+      sent = true;
+      if (here()) {
         // Only what went: text a note or a draft added meanwhile stays.
         final left = textLeftAfterSend(_input.text, typed);
         _input.value = TextEditingValue(
@@ -527,6 +533,7 @@ class _MessageComposerState extends State<MessageComposer>
       if (here()) setState(() => _sendError = words);
       messenger.showSnackBar(SnackBar(content: Text(words)));
     } finally {
+      over?.call(sent: sent);
       if (here()) {
         setState(() => _busy = false);
         if (hadKeys) {

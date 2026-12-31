@@ -319,7 +319,7 @@ class _SessionTranscriptViewState extends ConsumerState<SessionTranscriptView>
     super.initState();
     _drafts = ref.read(composerDraftProvider.notifier);
     _queuedFiles = ref.read(composerAttachmentsProvider.notifier);
-    _parked = ref.read(parkedDraftsProvider);
+    _parked = ref.read(parkedDraftsProvider)..addListener(_restoreReturned);
     _holding = ref.read(composersHoldingTextProvider.notifier);
     _composer.addListener(_tellHolding);
   }
@@ -371,6 +371,7 @@ class _SessionTranscriptViewState extends ConsumerState<SessionTranscriptView>
     // The workbench unmounts the conversation when it moves to another session,
     // so half-typed text is parked where the next mount already looks for it.
     _leaving = true;
+    _parked.removeListener(_restoreReturned);
     // The composer has already left its files with [_composerFiles].
     _parked.park(
       widget.sessionId,
@@ -446,6 +447,12 @@ class _SessionTranscriptViewState extends ConsumerState<SessionTranscriptView>
     _composer.selection = TextSelection.collapsed(
       offset: _composer.text.length,
     );
+  }
+
+  /// A message that failed after its view had gone is a draft again.
+  void _restoreReturned() {
+    _restoreDue = true;
+    _restoreParked();
   }
 
   /// Puts back what this session's last closed view left typed and attached

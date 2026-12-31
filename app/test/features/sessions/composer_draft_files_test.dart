@@ -376,6 +376,41 @@ void main() {
     expect(wordsIn(tester, 'view'), 'for one: @diff here');
   });
 
+  testWidgets('a view opened again while a message is on its way does not '
+      'offer it again', (tester) async {
+    final slow = _SlowDiff();
+    final views = ValueNotifier([('view', 'one')]);
+    await pump(tester, views, mentions: slow);
+    await tester.enterText(box('view'), 'for one: @diff here');
+    await tester.pumpAndSettle();
+    await pressSend(tester);
+
+    await show(tester, views, [('view', 'two')]);
+    await show(tester, views, [('view', 'one')]);
+    expect(wordsIn(tester, 'view'), isEmpty);
+
+    slow.read.complete('+a');
+    await tester.pumpAndSettle();
+    expect(server.sessionWork.sent, hasLength(1));
+    expect(wordsIn(tester, 'view'), isEmpty);
+  });
+
+  testWidgets('and has it back in the box when it fails', (tester) async {
+    final slow = _SlowDiff();
+    final views = ValueNotifier([('view', 'one')]);
+    await pump(tester, views, mentions: slow);
+    await tester.enterText(box('view'), 'for one: @diff here');
+    await tester.pumpAndSettle();
+    await pressSend(tester);
+
+    await show(tester, views, []);
+    await show(tester, views, [('again', 'one')]);
+    expect(wordsIn(tester, 'again'), isEmpty);
+    slow.read.completeError(StateError('git said no'));
+    await tester.pumpAndSettle();
+    expect(wordsIn(tester, 'again'), 'for one: @diff here');
+  });
+
   testWidgets('an image taken out of the draft has its file deleted', (
     tester,
   ) async {
