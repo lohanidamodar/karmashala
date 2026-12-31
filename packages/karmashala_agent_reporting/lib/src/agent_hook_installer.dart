@@ -191,9 +191,9 @@ class AgentHookInstaller {
   }) async {
     final spec = descriptor.hooks;
     if (spec == null) return const {};
-    final file = configFileFor(descriptor, storeHome)!;
     Map<String, Object?> hooks;
     try {
+      final file = await _configFile(descriptor, storeHome);
       final raw = await file.readAsString();
       final decoded = jsonDecode(raw.trim().isEmpty ? '{}' : raw);
       if (decoded is! Map<String, Object?>) return const {};
@@ -716,7 +716,7 @@ class AgentHookInstaller {
     AgentDescriptor descriptor,
     String storeHome,
   ) async {
-    final file = configFileFor(descriptor, storeHome)!;
+    final file = await _configFile(descriptor, storeHome);
     final raw = await file.exists() ? await file.readAsString() : '{}';
     final trimmed = raw.trim().isEmpty ? '{}' : raw;
     final decoded = jsonDecode(trimmed);
@@ -734,7 +734,7 @@ class AgentHookInstaller {
     bool Function(Map<String, Object?> hooks) edit,
   ) async {
     final spec = descriptor.hooks!;
-    final file = configFileFor(descriptor, storeHome)!;
+    final file = await _configFile(descriptor, storeHome);
     // Read-splice-rename, retried from a fresh read when the CLI saved the
     // file in between: renaming over its save would throw that save away.
     final attempts = checkForConcurrentSaves ? maxRewriteAttempts : 1;
@@ -835,6 +835,14 @@ class AgentHookInstaller {
     final spec = descriptor.hooks;
     if (spec == null) return null;
     return File(p.normalize(p.join(storeHome, spec.configFileName)));
+  }
+
+  /// [configFileFor] where it really lives: a config linked from a dotfiles
+  /// folder is edited there, and its link kept.
+  Future<File> _configFile(AgentDescriptor descriptor, String storeHome) async {
+    final file = await followSymlink(configFileFor(descriptor, storeHome)!);
+    refuseRealHomeUnderTest(file.path);
+    return file;
   }
 
   /// One installed handler, in the shape this agent reads.

@@ -78,10 +78,10 @@ class AgentMcpEntryInstaller {
     String storeHome, {
     Map<String, Object?>? entry,
   }) async {
-    final file = fileFor(descriptor, storeHome);
-    if (file == null || !await file.exists()) {
-      return KarmashalaMcpEntryState.absent;
-    }
+    final link = fileFor(descriptor, storeHome);
+    if (link == null) return KarmashalaMcpEntryState.absent;
+    final file = await followSymlink(link);
+    if (!await file.exists()) return KarmashalaMcpEntryState.absent;
     final (_, root) = await _read(file);
     final existing = _servers(root, descriptor)[karmashalaMcpEntryName];
     if (existing == null) return KarmashalaMcpEntryState.absent;
@@ -164,7 +164,7 @@ class AgentMcpEntryInstaller {
   /// around it, and the map itself is written two-space indented to sit in
   /// the file the way agy writes it.
   Future<void> _rewrite(
-    File file,
+    File link,
     AgentDescriptor descriptor,
     void Function(Map<String, Object?> servers) edit,
   ) async {
@@ -175,6 +175,9 @@ class AgentMcpEntryInstaller {
         '${descriptor.id} declares ${path.join('.')}',
       );
     }
+    refuseRealHomeUnderTest(link.path);
+    // A config linked from a dotfiles folder is edited there, its link kept.
+    final file = await followSymlink(link);
     refuseRealHomeUnderTest(file.path);
     final (raw, root) = await _read(file);
     final servers = Map<String, Object?>.of(_servers(root, descriptor));
