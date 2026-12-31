@@ -17,6 +17,43 @@ installs claim the same version name.
 
 ---
 
+## 1.34.40 — 2026-12-31 (build 107)
+
+**Messages**
+
+- **An empty terminal input no longer stops a message.** Karmashala could take the text under Claude's empty input for something typed, and answer "Could not send it now".
+- **Send now goes past a draft in Claude's terminal.** The draft is set aside, the message goes, and Claude puts the draft back. Codex has no way to set one aside, so Send now still refuses there.
+- **A message goes to the session it was sent from**, even when you switch session or close the view while it is on its way. It is not offered again as a draft, and comes back if it could not be sent.
+- **Send waits for a pasted picture**, and says so when one could not be attached.
+- **A failed Nudge or Abort merge says why.**
+
+**Speed**
+
+- **The server no longer stalls while it reads long conversations.** They are read off its main thread, and after a restart only what was added is read.
+- **Terminals keep up.** Output shows in the frame it arrives for, terminals side by side and in the dashboard's peek draw at full rate, and one that falls behind no longer loses output.
+- Typing after "@" in a large project is lighter.
+
+**Terminal**
+
+- Now on xterm2 5.6, which stops dictated words repeating on desktop.
+- Saved scrollback, search and copied text keep accents, vowel signs and emoji right.
+- A terminal that could not reconnect keeps trying, and a server that dies while starting is started again.
+
+**WSL and SSH**
+
+- The server no longer starts a WSL distribution by itself, and one distribution can be stopped from Settings or quick open.
+- WSL conversations are read through whichever share name answers, so Chat is no longer empty for them.
+- A file browser follows its connection across a reconnect, and a copy or save that cannot finish leaves the file as it was.
+
+**Agents, automations and devices**
+
+- **An agent's settings are never written over.** A linked settings file is edited where it really is, and one in a shape Karmashala does not know is left alone, with the reason.
+- An automation that runs past its time limit counts as a failure and runs its follow-up steps. GitHub automations neither repeat old events nor miss new ones.
+- Saving a file from a device never replaces one on this computer. A live view that ends while it starts is started again, and device dialogs fit a phone at large text.
+- Many smaller fixes in git, hooks, the browser, artifacts and media.
+
+Checked by automated tests; sending past a draft was also tried with real Claude. The device, simulator and browser fixes were not tried on real ones, and terminal speed was not measured in the running app.
+
 ## 1.34.39 — 2026-12-30 (build 106)
 
 - **Chat can be scrolled up again in sessions whose messages name pictures.** A picture that was not on disk drew a tall frame, then shrank to one line each time it came into view, which pulled the text back down and could drop you at the newest message. Whatever changes height above the text you are reading, the text now stays where it is, and a row comes back at its right size.
