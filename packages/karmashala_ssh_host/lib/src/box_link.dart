@@ -91,6 +91,7 @@ class BoxLink {
   final _events = StreamController<HostMessage>.broadcast(sync: true);
   final _closed = Completer<String>();
   StreamSubscription<Uint8List>? _subscription;
+  Future<void>? _released;
   int _requestId = 0;
   WelcomeMessage? _welcome;
   var _down = false;
@@ -122,9 +123,17 @@ class BoxLink {
       onError: (Object error) => link._fail('$error'),
       onDone: () => link._fail('the box host\'s channel closed'),
     );
-    final welcome = await link._request<WelcomeMessage>(
-      (id) => HelloMessage(requestId: id, clientId: clientId),
-    );
+    final WelcomeMessage welcome;
+    try {
+      welcome = await link._request<WelcomeMessage>(
+        (id) => HelloMessage(requestId: id, clientId: clientId),
+      );
+    } on Object catch (error) {
+      // Nobody else holds this channel, and the box keeps its end while it is
+      // open.
+      link._fail('$error');
+      rethrow;
+    }
     if (welcome.protocolVersion != kProtocolVersion) {
       await link.close();
       throw BoxLinkException(
@@ -196,6 +205,12 @@ class BoxLink {
   Future<void> close() async {
     if (_down) return;
     _fail('closed by the server');
+    await _released;
+  }
+
+  /// Lets go of the channel, whatever ended the link: one left open keeps its
+  /// `attach` running on the box and a slot of the connection's session limit.
+  Future<void> _release() async {
     await _subscription?.cancel();
     await _channel.close();
   }
@@ -234,8 +249,14 @@ class BoxLink {
         case ExitedMessage(:final sessionRef):
           _routes[sessionRef]?._add(message);
         case AttachedMessage(:final requestId, :final sessionRef):
+          final waiting = _pending.remove(requestId);
+          if (waiting == null) {
+            // Whoever asked gave up: nobody would read it, or ever detach it.
+            _send(DetachMessage(sessionRef));
+            continue;
+          }
           _routes[sessionRef] = BoxRoute._(this, message);
-          _pending.remove(requestId)?.complete(message);
+          waiting.complete(message);
         case ErrorMessage(:final requestId):
           final waiting = _pending.remove(requestId);
           if (waiting != null) {
@@ -278,6 +299,7 @@ class BoxLink {
     _routes.clear();
     unawaited(_events.close());
     if (!_closed.isCompleted) _closed.complete(why);
+    (_released = _release()).ignore();
   }
 
   void _send(HostMessage message) {

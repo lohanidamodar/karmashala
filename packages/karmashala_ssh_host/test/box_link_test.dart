@@ -9,9 +9,13 @@ final _at = DateTime.utc(2026, 9, 27, 12);
 
 /// A box host answering over a channel, one scripted frame at a time.
 class _ScriptedBox implements RemoteChannel {
-  _ScriptedBox({this.protocol = kProtocolVersion});
+  _ScriptedBox({this.protocol = kProtocolVersion, this.silent = false});
 
   final int protocol;
+
+  /// Reads what it is sent and answers none of it.
+  bool silent;
+  var closed = false;
   final _out = StreamController<Uint8List>();
   final _parser = FrameParser();
   final received = <HostMessage>[];
@@ -29,6 +33,7 @@ class _ScriptedBox implements RemoteChannel {
     for (final frame in _parser.add(bytes)) {
       final message = decodeMessage(frame);
       received.add(message);
+      if (silent) continue;
       switch (message) {
         case HelloMessage(:final requestId):
           say(
@@ -76,6 +81,7 @@ class _ScriptedBox implements RemoteChannel {
 
   @override
   Future<void> close() async {
+    closed = true;
     if (!_out.isClosed) await _out.close();
   }
 }
@@ -135,5 +141,61 @@ void main() {
     await ended;
     expect(await link.closed, contains('closed'));
     await expectLater(link.list(), throwsA(isA<BoxLinkException>()));
+  });
+
+  test('a box that never answers the greeting has its channel closed', () async {
+    final box = _ScriptedBox(silent: true);
+    await expectLater(
+      BoxLink.connect(
+        box,
+        hostId: 'h1',
+        bound: const Duration(milliseconds: 20),
+      ),
+      throwsA(isA<BoxLinkException>()),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(box.closed, isTrue);
+  });
+
+  test('a link ended by something unreadable lets its channel go', () async {
+    final box = _ScriptedBox();
+    final link = await BoxLink.connect(box, hostId: 'h1');
+    box._out.add(Uint8List.fromList(List.filled(16, 0xff)));
+    expect(await link.closed, contains('unreadable'));
+    await Future<void>.delayed(Duration.zero);
+    expect(box.closed, isTrue);
+  });
+
+  test('an attachment that answers after its asker gave up is detached',
+      () async {
+    final box = _ScriptedBox();
+    final link = await BoxLink.connect(
+      box,
+      hostId: 'h1',
+      bound: const Duration(milliseconds: 20),
+    );
+    box.silent = true;
+    await expectLater(
+      link.attach(sessionId: 'karmashala_local_p1'),
+      throwsA(isA<BoxLinkException>()),
+    );
+    box.say(
+      AttachedMessage(
+        requestId: box.received.whereType<AttachMessage>().single.requestId,
+        sessionRef: 9,
+        sessionId: 'karmashala_local_p1',
+        columns: 80,
+        rows: 24,
+        replayFromOffset: 0,
+        droppedBytes: 0,
+        totalBytes: 0,
+        holdsWriteToken: true,
+        writeHolder: 'karmashala-server',
+        observedAt: _at,
+      ),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(box.received.whereType<DetachMessage>().single.sessionRef, 9);
+    await link.close();
   });
 }
