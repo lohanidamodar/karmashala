@@ -178,27 +178,31 @@ class FrameFormatException implements Exception {
 /// Turns a byte stream into frames. A stream of bytes, not messages: nothing
 /// carrying them can be trusted to deliver one frame per event.
 class FrameParser {
-  final _buffer = BytesBuilder(copy: true);
+  /// What has arrived and not been read is `_buffer[_start.._end]`. Each byte
+  /// is copied in once and out once, however the chunks fall: a large frame
+  /// comes in hundreds of them.
+  var _buffer = Uint8List(0);
+  var _start = 0;
+  var _end = 0;
+
+  /// The largest buffer kept once it is empty.
+  static const _keptBytes = 1024 * 1024;
 
   /// Yields whatever frames completed. Throws [FrameFormatException] on an
   /// impossible header rather than resynchronising onto garbage.
   List<Frame> add(List<int> chunk) {
-    _buffer.add(chunk);
+    _append(chunk);
     final frames = <Frame>[];
-    while (true) {
-      final data = _buffer.toBytes();
-      if (data.length < Frame.headerBytes) {
-        _restore(data);
-        return frames;
-      }
-      final view = ByteData.view(data.buffer, data.offsetInBytes, data.length);
-      final type = MessageType.fromCode(data[0]);
-      final flags = data[1];
+    while (_end - _start >= Frame.headerBytes) {
+      final view = ByteData.sublistView(_buffer, _start, _end);
+      final code = view.getUint8(0);
+      final type = MessageType.fromCode(code);
+      final flags = view.getUint8(1);
       final ref = view.getUint16(2, Endian.big);
       final length = view.getUint32(4, Endian.big);
       if (type == null) {
         throw FrameFormatException(
-          'unknown message type 0x${data[0].toRadixString(16)}',
+          'unknown message type 0x${code.toRadixString(16)}',
         );
       }
       if (length > Frame.maxPayloadBytes) {
@@ -207,25 +211,39 @@ class FrameParser {
         );
       }
       final total = Frame.headerBytes + length;
-      if (data.length < total) {
-        _restore(data);
-        return frames;
-      }
+      if (_end - _start < total) break;
       frames.add(
         Frame(
           type,
           ref,
-          Uint8List.sublistView(data, Frame.headerBytes, total),
+          _buffer.sublist(_start + Frame.headerBytes, _start + total),
           flags: flags,
         ),
       );
-      _restore(Uint8List.sublistView(data, total));
+      _start += total;
     }
+    if (_start == _end) {
+      _start = _end = 0;
+      if (_buffer.length > _keptBytes) _buffer = Uint8List(0);
+    }
+    return frames;
   }
 
-  void _restore(Uint8List remaining) {
-    _buffer.clear();
-    if (remaining.isNotEmpty) _buffer.add(remaining);
+  void _append(List<int> chunk) {
+    if (_end + chunk.length > _buffer.length) {
+      final held = _end - _start;
+      final needed = held + chunk.length;
+      // Doubled, so moving what is held stays a constant cost a byte.
+      final into = needed * 2 > _buffer.length
+          ? Uint8List(needed * 2)
+          : _buffer;
+      into.setRange(0, held, _buffer, _start);
+      _buffer = into;
+      _start = 0;
+      _end = held;
+    }
+    _buffer.setRange(_end, _end + chunk.length, chunk);
+    _end += chunk.length;
   }
 }
 

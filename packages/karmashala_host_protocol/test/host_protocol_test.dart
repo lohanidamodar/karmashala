@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:karmashala_host_protocol/host_access.dart';
 import 'package:karmashala_host_protocol/protocol.dart';
 import 'package:test/test.dart';
@@ -33,6 +35,46 @@ void main() {
     expect(MessageType.stopCheck.code, 0xf0);
     expect(MessageType.stopCheckAnswer.code, 0xf1);
     expect(kProtocolVersion, 31);
+  });
+
+  test('frames come out whole however the stream is cut', () {
+    final sent = [
+      for (final (i, size) in [0, 1, 7, 8, 9, 300, 70000, 0, 5].indexed)
+        Frame(
+          MessageType.output,
+          i,
+          Uint8List.fromList([
+            for (var b = 0; b < size; b++) (b * 7 + i) % 256,
+          ]),
+          flags: i,
+        ),
+    ];
+    final bytes = [for (final frame in sent) ...frame.encode()];
+    for (final cut in [1, 3, 8, 13, 4096, 65536, bytes.length]) {
+      final parser = FrameParser();
+      final got = <Frame>[];
+      for (var at = 0; at < bytes.length; at += cut) {
+        final end = at + cut < bytes.length ? at + cut : bytes.length;
+        got.addAll(parser.add(bytes.sublist(at, end)));
+      }
+      // Compared at the end: no payload may be over a buffer used again.
+      expect(got, hasLength(sent.length), reason: 'cut at $cut');
+      for (final (i, frame) in got.indexed) {
+        expect((frame.sessionRef, frame.flags), (i, i));
+        expect(frame.payload, sent[i].payload, reason: 'frame $i, cut $cut');
+      }
+    }
+  });
+
+  test('an impossible header throws, and goes on throwing', () {
+    final parser = FrameParser();
+    final bad = [0xee, 0, 0, 0, 0, 0, 0, 0];
+    expect(() => parser.add(bad), throwsA(isA<FrameFormatException>()));
+    expect(() => parser.add(const []), throwsA(isA<FrameFormatException>()));
+    expect(
+      () => FrameParser().add([0x08, 0, 0, 0, 0xff, 0, 0, 0]),
+      throwsA(isA<FrameFormatException>()),
+    );
   });
 
   T roundTrip<T extends HostMessage>(HostMessage message) =>
