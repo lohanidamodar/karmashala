@@ -417,15 +417,23 @@ class TerminalSessionsController extends Notifier<TerminalSessionsState> {
   /// cannot see which tab is in front, and from [_publish] so no path skips it.
   void _applyIngestTiers() {
     final owner = _paneOwner;
-    final onScreen =
-        _activeTab?.layout.visiblePanes.toSet() ?? const <String>{};
+    // The front tab of every group, not only the focused one's: groups are
+    // drawn side by side.
+    final onScreen = {
+      for (final tabId in {
+        ?_activeTabId,
+        for (final group in _workspace?.groups ?? const <WorkspaceGroup>[])
+          group.activePaneId,
+      })
+        ...?_tabById(tabId)?.layout.visiblePanes,
+    };
     for (final entry in _instances.entries) {
       if (entry.value case final TieredTerminalInstance tiered) {
         final tabId = owner[entry.key];
         tiered.setIngestTier(
           tabId == null
               ? IngestTier.cold
-              : tabId == _activeTabId && onScreen.contains(entry.key)
+              : onScreen.contains(entry.key)
               ? IngestTier.hot
               : IngestTier.warm,
         );

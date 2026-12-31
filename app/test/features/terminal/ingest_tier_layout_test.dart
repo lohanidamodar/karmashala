@@ -72,6 +72,21 @@ void main() {
     }
   });
 
+  test('a tab shown in another group beside the focused one is hot', () {
+    final behind = controller.openTab(TerminalProfile.powerShell);
+    final beside = controller.openTab(TerminalProfile.powerShell);
+    controller.splitWorkspace(SplitAxis.horizontal);
+    final focused = controller.openTab(TerminalProfile.commandPrompt);
+
+    expect(pane(onlyPaneOf(focused)).ingestTier, IngestTier.hot);
+    expect(
+      pane(onlyPaneOf(beside)).ingestTier,
+      IngestTier.hot,
+      reason: 'side by side: both are being watched',
+    );
+    expect(pane(onlyPaneOf(behind)).ingestTier, IngestTier.warm);
+  });
+
   // Cold was the tier of a pane kept with no tab. Since 2026-09-30 a closed
   // tab drops its pane — the server keeps the terminal — so nothing in this
   // window is ever cold; these pin that nothing lingers to be.
