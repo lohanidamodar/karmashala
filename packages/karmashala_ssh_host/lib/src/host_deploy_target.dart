@@ -29,6 +29,10 @@ abstract class HostDeployTarget {
 String posixShellCommand(String command) =>
     "sh -c '${command.replaceAll("'", r"'\''")}'";
 
+/// A box prints what it likes — a banner, a log's last line — and one byte
+/// that is not UTF-8 must not lose the rest of the answer.
+const _lenientUtf8 = Utf8Decoder(allowMalformed: true);
+
 /// [HostDeployTarget] over the app's [SshConnection]. **Untested**: it needs a
 /// real sshd, and the stand-in WSL distribution does not run one.
 class SshHostDeployTarget implements HostDeployTarget {
@@ -49,11 +53,11 @@ class SshHostDeployTarget implements HostDeployTarget {
     final collecting = Future.wait([
       session.stdout
           .cast<List<int>>()
-          .transform(utf8.decoder)
+          .transform(_lenientUtf8)
           .forEach(out.write),
       session.stderr
           .cast<List<int>>()
-          .transform(utf8.decoder)
+          .transform(_lenientUtf8)
           .forEach(err.write),
     ]);
     await session.done;
