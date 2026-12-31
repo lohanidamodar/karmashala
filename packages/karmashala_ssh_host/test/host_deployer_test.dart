@@ -44,6 +44,9 @@ class FakeTarget implements HostDeployTarget {
     observedAt: DateTime.utc(2026),
   );
 
+  /// How many times `attach` finds no host to reach, and exits.
+  var attachExits = 0;
+
   Object? uploadError;
   int existingSize = -1;
   var execCount = 0;
@@ -55,6 +58,9 @@ class FakeTarget implements HostDeployTarget {
   /// How many sessions the running host reports when asked. Null refuses to
   /// say, which is a third answer and not zero.
   int? heldSessions = 0;
+
+  /// Sent instead of a session list: a host that answers with noise.
+  Uint8List? listReply;
 
   /// What the stop command prints. The default is a machine whose `serve`
   /// took the signal and went.
@@ -142,11 +148,20 @@ class FakeChannel implements RemoteChannel {
     for (final frame in _parser.add(bytes)) {
       final message = decodeMessage(frame);
       if (message is HelloMessage) {
+        if (_target.attachExits > 0) {
+          _target.attachExits--;
+          unawaited(_out.close());
+          return;
+        }
         final reply = _target.greet?.call(message);
         if (reply != null) _out.add(reply.toFrame().encode());
         continue;
       }
       if (message is! ListMessage) continue;
+      if (_target.listReply case final noise?) {
+        _out.add(noise);
+        continue;
+      }
       final held = _target.heldSessions;
       if (held == null) {
         _out.add(
@@ -243,6 +258,7 @@ class FakeBinaries implements HostBinarySource {
 HostDeployer deployerFor(
   FakeTarget target, {
   HostBinarySource? binaries,
+  Duration helloTimeout = const Duration(milliseconds: 50),
 }) => HostDeployer(
   target: target,
   binaries: binaries ?? FakeBinaries(),
@@ -250,7 +266,7 @@ HostDeployer deployerFor(
   // Production waits 15 s for an answer across a network. Paying that three
   // times in the gate for hosts that are *meant* to stay silent is a minute of
   // nothing; the bound under test is that it gives up, not how long it waits.
-  helloTimeout: const Duration(milliseconds: 50),
+  helloTimeout: helloTimeout,
 );
 
 WelcomeMessage welcomeSaying(String version) => WelcomeMessage(
@@ -465,6 +481,34 @@ void main() {
       },
     );
 
+    test('an attach that exits is no host yet: one is started, and asked '
+        'again until it is up', () async {
+      final target = FakeTarget()..attachExits = 3;
+      final waited = Stopwatch()..start();
+
+      final deployment = await deployerFor(
+        target,
+        helloTimeout: const Duration(seconds: 8),
+      ).deploy();
+
+      expect(deployment.status, HostDeploymentStatus.ready);
+      expect(deployment.restartedByUs, isTrue);
+      expect(waited.elapsed, lessThan(const Duration(seconds: 4)));
+    });
+
+    test('a stale host that lists its sessions as noise is left alone, and '
+        'nothing escapes the deploy', () async {
+      final target = FakeTarget()
+        ..runningServe = '/home/fake/.karmashala/bin/karmashala_host-0.0.1-x'
+        // A length no frame may have.
+        ..listReply = Uint8List.fromList(List.filled(16, 0xff));
+
+      final deployment = await deployerFor(target).deploy();
+
+      expect(deployment.status, HostDeploymentStatus.ready);
+      expect(deployment.reason, contains('would not say what it holds'));
+    });
+
     test(
       'it is unpacked into a directory of its own, replacing what was there',
       () async {
@@ -480,7 +524,8 @@ void main() {
         expect(
           unpack,
           contains(
-            "-C '/home/dlohani/.karmashala/bin/karmashala_host-$kHostVersion-linux-x64.d'",
+            "mv '/home/dlohani/.karmashala/bin/karmashala_host-$kHostVersion-linux-x64.d.part' "
+            "'/home/dlohani/.karmashala/bin/karmashala_host-$kHostVersion-linux-x64.d'",
           ),
         );
       },

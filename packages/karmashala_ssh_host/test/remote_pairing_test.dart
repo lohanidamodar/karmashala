@@ -13,6 +13,9 @@ class _RemoteHost implements HostDeployTarget {
   /// What to send back once the client has spoken. Null says nothing at all.
   final HostMessage? Function(PairMessage request)? answer;
 
+  /// `attach` with no host to reach: it exits without a word.
+  var exits = false;
+
   final asked = <PairMessage>[];
 
   @override
@@ -47,6 +50,10 @@ class _Channel implements RemoteChannel {
       final message = decodeMessage(frame);
       if (message is! PairMessage) continue;
       _host.asked.add(message);
+      if (_host.exits) {
+        unawaited(_out.close());
+        return;
+      }
       final reply = _host.answer?.call(message);
       if (reply != null) _out.add(reply.toFrame().encode());
     }
@@ -166,6 +173,14 @@ void main() {
     expect(window.status, PairingRequestStatus.noAnswer);
     expect(window.reason, contains('nothing expires'));
     expect(window.code, isNull);
+  });
+
+  test('an attach that exits is said at once, not after the bound', () async {
+    final window = await pairingOn(
+      _RemoteHost(null)..exits = true,
+    ).open(capabilities: 1);
+    expect(window.status, PairingRequestStatus.noAnswer);
+    expect(window.reason, contains('may not be running'));
   });
 
   test('the pane and the pairing run the same executable', () async {

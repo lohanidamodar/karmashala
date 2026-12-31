@@ -44,32 +44,47 @@ class RemotePairing {
       final parser = FrameParser();
       final answer = Completer<PairingWindow>();
 
-      final subscription = channel.stdout.listen((chunk) {
-        if (answer.isCompleted) return;
-        try {
-          for (final frame in parser.add(chunk)) {
-            final message = decodeMessage(frame);
-            if (message is PairedMessage) {
-              answer.complete(
-                PairingWindow(
-                  status: PairingRequestStatus.open,
-                  observedAt: _now(),
-                  reason: 'Type this into the phone before it expires.',
-                  code: message.code,
-                  expiresAt: message.expiresAt,
-                ),
-              );
-              return;
+      final subscription = channel.stdout.listen(
+        (chunk) {
+          if (answer.isCompleted) return;
+          try {
+            for (final frame in parser.add(chunk)) {
+              final message = decodeMessage(frame);
+              if (message is PairedMessage) {
+                answer.complete(
+                  PairingWindow(
+                    status: PairingRequestStatus.open,
+                    observedAt: _now(),
+                    reason: 'Type this into the phone before it expires.',
+                    code: message.code,
+                    expiresAt: message.expiresAt,
+                  ),
+                );
+                return;
+              }
+              if (message is ErrorMessage) {
+                answer.complete(_refusal(message));
+                return;
+              }
             }
-            if (message is ErrorMessage) {
-              answer.complete(_refusal(message));
-              return;
-            }
+          } on Object catch (error) {
+            if (!answer.isCompleted) answer.completeError(error);
           }
-        } on Object catch (error) {
-          if (!answer.isCompleted) answer.completeError(error);
-        }
-      }, onError: (Object _) {});
+        },
+        onError: (Object _) {},
+        onDone: () {
+          if (answer.isCompleted) return;
+          answer.complete(
+            PairingWindow(
+              status: PairingRequestStatus.noAnswer,
+              observedAt: _now(),
+              reason:
+                  'No host answered on ${target.address}: it may not be running. '
+                  'Nothing was opened, so nothing expires.',
+            ),
+          );
+        },
+      );
 
       // Hello first: the host refuses anything else as its opening frame, and
       // the version check it does there is the one that catches a skewed pair.

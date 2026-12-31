@@ -30,8 +30,8 @@ class HostDeployer {
   final HostDeployTarget target;
   final HostBinarySource binaries;
 
-  /// How long to wait for a `hello` to come back. A bound on an answer over a
-  /// network, not a poll — nothing asks twice.
+  /// How long to wait for a `hello` to come back, and for a `serve` just
+  /// started to begin answering.
   final Duration helloTimeout;
   final DateTime Function() _now;
   final AppLogger _logger;
@@ -109,7 +109,7 @@ class HostDeployer {
           restartedByUs: true,
         );
       }
-      greeting = await _sayHello(remotePath);
+      greeting = await _helloOnceUp(remotePath);
     }
     if (greeting == null) {
       return HostDeployment(
@@ -177,7 +177,7 @@ class HostDeployer {
       final held = await _sessionsHeld(remotePath);
       if (held == 0 && await _stopServe(home)) {
         final started = await _startServe(home, remotePath);
-        final fresh = started.ok ? await _sayHello(remotePath) : null;
+        final fresh = started.ok ? await _helloOnceUp(remotePath) : null;
         if (fresh != null) {
           greeting = fresh;
           restarted = true;
@@ -196,7 +196,7 @@ class HostDeployer {
       final held = await _sessionsHeld(remotePath);
       if (held == 0 && await _stopServe(home)) {
         final started = await _startServe(home, remotePath);
-        final fresh = started.ok ? await _sayHello(remotePath) : null;
+        final fresh = started.ok ? await _helloOnceUp(remotePath) : null;
         if (fresh != null) {
           greeting = fresh;
           restarted = true;
@@ -435,13 +435,15 @@ class HostDeployer {
     'chmod +x ${_quote(path)} 2>/dev/null; test -x ${_quote(path)}',
   )).ok;
 
-  /// Unpacks the bundle into a directory of its own, replacing whatever was
-  /// there: a half-extracted tree from an interrupted deploy is the one state
-  /// that would otherwise survive and look installed.
+  /// Unpacks the bundle beside [into] and moves it there whole: a
+  /// half-extracted tree from an interrupted deploy is the one state that
+  /// would otherwise survive and look installed.
   Future<void> _unpack(String archivePath, String into) async {
+    final part = '$into.part';
     final result = await target.run(
-      'rm -rf ${_quote(into)} && mkdir -p ${_quote(into)} && '
-      'tar -xzf ${_quote(archivePath)} -C ${_quote(into)}',
+      'rm -rf ${_quote(part)} && mkdir -p ${_quote(part)} && '
+      'tar -xzf ${_quote(archivePath)} -C ${_quote(part)} && '
+      'rm -rf ${_quote(into)} && mv ${_quote(part)} ${_quote(into)}',
     );
     if (!result.ok) {
       throw HostInstallException(
@@ -462,39 +464,48 @@ class HostDeployer {
       channel = await target.exec('$remotePath attach');
       final parser = FrameParser();
       final greeting = Completer<HostGreeting?>();
-      final subscription = channel.stdout.listen((chunk) {
-        if (greeting.isCompleted) return;
-        final List<Frame> frames;
-        try {
-          frames = parser.add(chunk);
-        } on Object catch (e) {
-          greeting.completeError(e); // Answered now, not after the hello bound.
-          return;
-        }
-        for (final frame in frames) {
-          final HostMessage message;
+      final subscription = channel.stdout.listen(
+        (chunk) {
+          if (greeting.isCompleted) return;
+          final List<Frame> frames;
           try {
-            message = decodeMessage(frame);
+            frames = parser.add(chunk);
           } on Object catch (e) {
-            greeting.completeError(e);
+            greeting.completeError(
+              e,
+            ); // Answered now, not after the hello bound.
             return;
           }
-          if (message is WelcomeMessage) {
-            greeting.complete(
-              HostGreeting(
-                hostVersion: message.hostVersion,
-                protocolVersion: message.protocolVersion,
-                ptyLibrary: message.ptyLibrary,
-              ),
-            );
-            return;
+          for (final frame in frames) {
+            final HostMessage message;
+            try {
+              message = decodeMessage(frame);
+            } on Object catch (e) {
+              greeting.completeError(e);
+              return;
+            }
+            if (message is WelcomeMessage) {
+              greeting.complete(
+                HostGreeting(
+                  hostVersion: message.hostVersion,
+                  protocolVersion: message.protocolVersion,
+                  ptyLibrary: message.ptyLibrary,
+                ),
+              );
+              return;
+            }
+            if (message is ErrorMessage) {
+              greeting.complete(_greetingFromRefusal(message));
+              return;
+            }
           }
-          if (message is ErrorMessage) {
-            greeting.complete(_greetingFromRefusal(message));
-            return;
-          }
-        }
-      }, onError: (Object _) {});
+        },
+        onError: (Object _) {},
+        onDone: () {
+          // `attach` exits at once where no host runs: that is the answer.
+          if (!greeting.isCompleted) greeting.complete(null);
+        },
+      );
       channel.add(
         const HelloMessage(
           requestId: 1,
@@ -513,6 +524,17 @@ class HostDeployer {
       return null;
     } finally {
       await channel?.close();
+    }
+  }
+
+  /// [_sayHello] to a `serve` started a moment ago: `attach` exits at once
+  /// until its socket is there, so it is asked again within [helloTimeout].
+  Future<HostGreeting?> _helloOnceUp(String remotePath) async {
+    final waited = Stopwatch()..start();
+    while (true) {
+      final greeting = await _sayHello(remotePath);
+      if (greeting != null || waited.elapsed >= helloTimeout) return greeting;
+      await Future<void>.delayed(const Duration(milliseconds: 250));
     }
   }
 
@@ -541,20 +563,30 @@ class HostDeployer {
       channel = await target.exec('$remotePath attach');
       final parser = FrameParser();
       final counted = Completer<int?>();
-      final subscription = channel.stdout.listen((chunk) {
-        if (counted.isCompleted) return;
-        for (final frame in parser.add(chunk)) {
-          final message = decodeMessage(frame);
-          if (message is SessionsMessage) {
-            counted.complete(message.summaries.length);
-            return;
+      final subscription = channel.stdout.listen(
+        (chunk) {
+          if (counted.isCompleted) return;
+          try {
+            for (final frame in parser.add(chunk)) {
+              final message = decodeMessage(frame);
+              if (message is SessionsMessage) {
+                counted.complete(message.summaries.length);
+                return;
+              }
+              if (message is ErrorMessage) {
+                counted.complete(null);
+                return;
+              }
+            }
+          } on Object catch (error) {
+            counted.completeError(error);
           }
-          if (message is ErrorMessage) {
-            counted.complete(null);
-            return;
-          }
-        }
-      }, onError: (Object _) {});
+        },
+        onError: (Object _) {},
+        onDone: () {
+          if (!counted.isCompleted) counted.complete(null);
+        },
+      );
       channel.add(
         const HelloMessage(
           requestId: 1,
