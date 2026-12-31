@@ -446,7 +446,7 @@ class _MessageComposerState extends State<MessageComposer>
     if (event.logicalKey == LogicalKeyboardKey.keyV &&
         (keys.isControlPressed || keys.isMetaPressed)) {
       // A shut box still holds the keys (it is read-only, not disabled).
-      if (widget.attaches && widget.enabled) _pasteImageIfAny();
+      if (widget.attaches && widget.enabled) _awaitImage(_pasteImageIfAny());
       return KeyEventResult.ignored;
     }
     final isEnter =
@@ -465,12 +465,23 @@ class _MessageComposerState extends State<MessageComposer>
     if (_busy || !widget.enabled || !_readyToSend) return;
     final typed = _input.text;
     final text = typed.trim();
-    if (text.isEmpty && _attachments.isEmpty && _uploads.isEmpty) return;
+    bool nothing() => text.isEmpty && _attachments.isEmpty && _uploads.isEmpty;
+    if (nothing() && _arriving.isEmpty) return;
     // Read now: the box may be another session's, or gone, after an await.
     final onSend = widget.onSend;
     final mentions = widget.mentions;
     final holding = _holding;
     bool here() => mounted && holding == _holding;
+    if (_arriving.isNotEmpty) {
+      setState(() => _busy = true);
+      final landed = await Future.wait([..._arriving]);
+      if (!mounted || !here()) return;
+      setState(() => _busy = false);
+      if (landed.contains(false) || !_readyToSend || nothing()) {
+        _scheduleDrain();
+        return;
+      }
+    }
     if (_uploads.isNotEmpty) {
       setState(() => _busy = true);
       final landed = await _uploadQueued();

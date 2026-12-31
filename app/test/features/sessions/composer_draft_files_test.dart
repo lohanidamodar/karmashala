@@ -34,6 +34,14 @@ final _png = base64Decode(
   '60e6kgAAAABJRU5ErkJggg==',
 );
 
+/// A disk with no room for an attachment.
+base class _FullDisk extends IOOverrides {
+  @override
+  File createFile(String path) => path.contains('attachments/img_')
+      ? throw FileSystemException('No space left', path)
+      : super.createFile(path);
+}
+
 /// Mentions whose diff is read only when [read] says so.
 class _SlowDiff implements MentionReads {
   final read = Completer<String>();
@@ -409,6 +417,83 @@ void main() {
     slow.read.completeError(StateError('git said no'));
     await tester.pumpAndSettle();
     expect(wordsIn(tester, 'again'), 'for one: @diff here');
+  });
+
+  /// Ctrl+V and Enter in one breath, before the clipboard has been read.
+  Future<void> pasteAndSend(WidgetTester tester, String key) async {
+    await tester.tap(box(key));
+    await tester.pump();
+    await tester.runAsync(() async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.control);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyV);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.control);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+    });
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('Enter right after a paste waits for the image', (tester) async {
+    final views = ValueNotifier([('view', 'one')]);
+    await pump(tester, views);
+    await tester.enterText(box('view'), 'look at this');
+    await pasteAndSend(tester, 'view');
+
+    final sent = server.sessionWork.sent.single.text;
+    expect(sent, contains('look at this'));
+    expect(sent, contains('Attached image(s):'));
+    expect(find.byTooltip(pastedChip), findsNothing);
+    expect(wordsIn(tester, 'view'), isEmpty);
+  });
+
+  testWidgets('a paste that fails holds the message, and says why', (
+    tester,
+  ) async {
+    final views = ValueNotifier([('view', 'one')]);
+    await pump(tester, views);
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('pasteboard'),
+      (call) async {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        throw PlatformException(code: 'busy');
+      },
+    );
+    await tester.enterText(box('view'), 'look at this');
+    await pasteAndSend(tester, 'view');
+
+    expect(server.sessionWork.sent, isEmpty);
+    expect(find.textContaining('could not be pasted'), findsOneWidget);
+    expect(wordsIn(tester, 'view'), 'look at this');
+
+    // Again, the image given up on. By key: the snack bar is over Send.
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(server.sessionWork.sent.single.text, 'look at this');
+  });
+
+  testWidgets('an image the keyboard inserted that cannot be saved says so', (
+    tester,
+  ) async {
+    final views = ValueNotifier([('page', 'one')]);
+    await pump(tester, views, elsewhere: true);
+    IOOverrides.global = _FullDisk();
+    addTearDown(() => IOOverrides.global = null);
+    await tester.runAsync(() async {
+      tester
+          .widget<TextField>(box('page'))
+          .contentInsertionConfiguration!
+          .onContentInserted(
+            KeyboardInsertedContent(
+              mimeType: 'image/png',
+              uri: 'content://image',
+              data: _png,
+            ),
+          );
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    });
+    IOOverrides.global = null;
+    await tester.pumpAndSettle();
+    expect(find.textContaining('could not be attached'), findsOneWidget);
   });
 
   testWidgets('an image taken out of the draft has its file deleted', (

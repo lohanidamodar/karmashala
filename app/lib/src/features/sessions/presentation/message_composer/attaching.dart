@@ -8,6 +8,15 @@ mixin _ComposerAttaching on State<MessageComposer> {
   /// Device files on their way to a server elsewhere. Send waits.
   final _uploads = <_Upload>[];
 
+  /// Pasted and inserted images still being read and saved, each answering
+  /// false when it failed and said so. Send waits.
+  final _arriving = <Future<bool>>{};
+
+  void _awaitImage(Future<bool> image) {
+    _arriving.add(image);
+    unawaited(image.whenComplete(() => _arriving.remove(image)));
+  }
+
   bool get _busy;
   bool get _touch;
   void _addPinNotes(String notes, {required String was, required String name});
@@ -65,13 +74,8 @@ mixin _ComposerAttaching on State<MessageComposer> {
         stamp: DateTime.now().microsecondsSinceEpoch,
         pins: marked.pins,
       );
-      await _addImageBytes(marked.png, name: saved);
-      if (!mounted) return;
       // An upload that failed said so, and left the original where it was.
-      final landed =
-          _attachments.any((attachment) => attachment.name == saved) ||
-          _uploads.any((upload) => upload.pick.name == saved);
-      if (!landed) return;
+      if (!await _addImageBytes(marked.png, name: saved) || !mounted) return;
       replace(saved);
       _addPinNotes(marked.notes, was: name, name: saved);
     } on Object catch (error, stack) {
@@ -90,21 +94,24 @@ mixin _ComposerAttaching on State<MessageComposer> {
   /// nothing behind — not a message, not a log line — and there was no way to
   /// tell a clipboard holding no image from one that could not be read. Both
   /// now say so, and only the second is an error.
-  Future<void> _pasteImageIfAny() async {
+  ///
+  /// False when there was an image, or may have been, and it did not land.
+  Future<bool> _pasteImageIfAny() async {
     final messenger = ScaffoldMessenger.of(context);
     try {
       final img = await Pasteboard.image;
       if (img != null && img.isNotEmpty) {
-        await _addImageBytes(img);
-        return;
+        return await _addImageBytes(img);
       }
       _log.debug('Paste: the clipboard holds no image.');
+      return true;
     } on Object catch (error, stack) {
       _log.warning('Paste: the clipboard could not be read.', error, stack);
-      if (!mounted) return;
+      if (!mounted) return false;
       messenger.showSnackBar(
         SnackBar(content: Text('That image could not be pasted: $error')),
       );
+      return false;
     }
   }
 
@@ -123,7 +130,8 @@ mixin _ComposerAttaching on State<MessageComposer> {
     return server == null || server.onThisMachine ? null : server;
   }
 
-  Future<void> _addImageBytes(
+  /// Whether the image is in the box: an upload that failed said so.
+  Future<bool> _addImageBytes(
     Uint8List bytes, {
     String ext = 'png',
     String? name,
@@ -148,22 +156,23 @@ mixin _ComposerAttaching on State<MessageComposer> {
         preview: preview,
         spilled: true,
       );
-      return;
+      return _attachments.any((attachment) => attachment.name == name) ||
+          _uploads.any((upload) => upload.pick.name == name);
     }
-    if (mounted) {
-      setState(
-        () => _attachments.add(
-          _Attachment(
-            path: file.path,
-            name: name!,
-            from: _From.temp,
-            serverName: '',
-            image: true,
-            preview: preview,
-          ),
+    if (!mounted) return false;
+    setState(
+      () => _attachments.add(
+        _Attachment(
+          path: file.path,
+          name: name!,
+          from: _From.temp,
+          serverName: '',
+          image: true,
+          preview: preview,
         ),
-      );
-    }
+      ),
+    );
+    return true;
   }
 
   /// Sends [pick] to [server], drawn as a chip until it lands and becomes an
@@ -617,9 +626,22 @@ mixin _ComposerAttaching on State<MessageComposer> {
       );
       return;
     }
-    unawaited(
-      _addImageBytes(bytes, ext: _insertableImages[content.mimeType] ?? 'png'),
+    _awaitImage(
+      _insertImage(bytes, _insertableImages[content.mimeType] ?? 'png'),
     );
+  }
+
+  Future<bool> _insertImage(Uint8List bytes, String ext) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      return await _addImageBytes(bytes, ext: ext);
+    } on Object catch (error, stack) {
+      _log.warning('Could not keep an inserted image.', error, stack);
+      messenger.showSnackBar(
+        SnackBar(content: Text('That image could not be attached: $error')),
+      );
+      return false;
+    }
   }
 
   Future<void> _attach() async {
