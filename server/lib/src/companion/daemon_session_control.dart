@@ -28,6 +28,7 @@ typedef ConversationPresenceOf =
     Future<ConversationPresence> Function(
       String agentId,
       String conversationId,
+      String environmentId,
     );
 
 /// The session host starting, resuming and reconfiguring its own sessions for
@@ -194,7 +195,7 @@ class DaemonSessionControl implements HostedSessionControl {
     }
     // Refused, never launched onto nothing: a conversation the agent's own
     // store read to the end does not hold. "Could not tell" goes ahead.
-    if (await presenceOf(agentId, conversation) ==
+    if (await presenceOf(agentId, conversation, installation.environmentId) ==
         ConversationPresence.absent) {
       throw RemoteApiRefusal(
         ErrorCode.badRequest,

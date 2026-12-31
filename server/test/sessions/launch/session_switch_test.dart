@@ -201,7 +201,7 @@ void main() {
       installationsIn: DataService(database).installationsIn,
       pathProbe: const _Everywhere(),
       directoryPresent: (_) => true,
-      presenceOf: (agentId, conversation) async =>
+      presenceOf: (agentId, conversation, environmentId) async =>
           presence['$agentId/$conversation'] ?? ConversationPresence.unknown,
     );
     spans = SessionAgentSpanDao(database);

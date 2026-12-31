@@ -7,8 +7,7 @@ import 'package:karmashala_notifications/attention.dart'
     show InboxItem, InboxItemKind;
 import 'package:agent_cli/discovery.dart' show SystemClock;
 import 'package:agent_cli/process.dart';
-import 'package:agent_cli/read.dart'
-    show CliStoreLocator, ConversationPresence, ConversationStoreIndex;
+import 'package:agent_cli/read.dart' show CliStoreLocator;
 import 'package:agent_cli/usage.dart' show AgentUsageService, UsageSample;
 import 'package:karmashala_automations/store.dart' show CheckoutRows;
 import 'package:karmashala_companion_server/karmashala_companion_server.dart';
@@ -34,6 +33,7 @@ import '../automations/session_mcp_access.dart';
 import '../data/data_service.dart';
 import '../domain/session_registry.dart';
 import '../domain/uuid.dart';
+import '../sessions/launch/conversation_presence.dart';
 import '../sessions/launch/launch_settings.dart';
 import '../sessions/session_records.dart';
 import 'package:karmashala_host_protocol/protocol.dart';
@@ -415,7 +415,13 @@ class DaemonCompanion implements CompanionHandler {
       sessions: _sessions,
       registry: registry,
       screens: screens,
-      presenceOf: _presenceOf,
+      presenceOf: ConversationPresenceReader(
+        locator: _stores,
+        environmentsHere: () => [
+          for (final environment in WorkspaceRows(database).environments())
+            if (_facts.isHere(environment)) environment,
+        ],
+      ).presenceOf,
       statusOf: prompts?.statusOf,
       press: prompts?.press,
       screenOf: prompts?.screen,
@@ -529,37 +535,6 @@ class DaemonCompanion implements CompanionHandler {
       );
     }
     return support;
-  }
-
-  /// Whether [agentId]'s own store on this machine holds [conversationId],
-  /// through its adapter's store capability.
-  Future<ConversationPresence> _presenceOf(
-    String agentId,
-    String conversationId,
-  ) async {
-    final store = AgentRegistry.builtIn.adapterFor(agentId)?.store;
-    if (store == null) return ConversationPresence.unknown;
-    final here = [
-      for (final environment in WorkspaceRows(database).environments())
-        if (_facts.isHere(environment)) environment,
-    ];
-    try {
-      var answer = ConversationPresence.unknown;
-      for (final located in await _stores.locate(here)) {
-        final home = located.homeFor(agentId);
-        if (home == null) continue;
-        final found = await const ConversationStoreIndex().presenceOf(
-          storeHome: home,
-          store: store,
-          conversationId: conversationId,
-        );
-        if (found == ConversationPresence.present) return found;
-        if (found == ConversationPresence.absent) answer = found;
-      }
-      return answer;
-    } on Object {
-      return ConversationPresence.unknown;
-    }
   }
 
   /// Serves by the server's config, following [sessionEvents] — the host's

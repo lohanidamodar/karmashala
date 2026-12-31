@@ -113,7 +113,7 @@ void main() {
       installationsIn: DataService(database).installationsIn,
       settings: () =>
           LaunchSettings.parse(database.readMetadata('settings.v1')),
-      presenceOf: (_, _) async => ConversationPresence.unknown,
+      presenceOf: (_, _, _) async => ConversationPresence.unknown,
       pathProbe: const _Everywhere(),
       directoryPresent: (_) => true,
     );

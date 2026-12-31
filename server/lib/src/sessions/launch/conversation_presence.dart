@@ -4,9 +4,9 @@ import 'package:agent_cli/read.dart'
     show CliStoreLocator, ConversationPresence, ConversationStoreIndex;
 
 /// Whether an agent's own store on this server's machine holds a
-/// conversation: `present` as soon as one store does, `absent` when a store
-/// was read to the end without it, else `unknown` — "could not tell" never
-/// refuses a resume.
+/// conversation: `present` as soon as any store does, `absent` only when the
+/// store of the environment the agent runs in was read to the end without it,
+/// else `unknown` — "could not tell" never refuses a resume.
 class ConversationPresenceReader {
   ConversationPresenceReader({
     required this.locator,
@@ -23,6 +23,7 @@ class ConversationPresenceReader {
   Future<ConversationPresence> presenceOf(
     String agentId,
     String conversationId,
+    String environmentId,
   ) async {
     final store = registry.adapterFor(agentId)?.store;
     if (store == null) return ConversationPresence.unknown;
@@ -37,7 +38,8 @@ class ConversationPresenceReader {
           conversationId: conversationId,
         );
         if (found == ConversationPresence.present) return found;
-        if (found == ConversationPresence.absent) answer = found;
+        // Windows' store says nothing about a WSL conversation.
+        if (located.environmentId == environmentId) answer = found;
       }
       return answer;
     } on Object {

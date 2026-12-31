@@ -1059,7 +1059,11 @@ class SessionContinuations {
     }
     // The two forms read one store, which the terminal agent's adapter knows.
     final terminal = registry.foldedIdOf(source.agentId);
-    if (await launches.presenceOf?.call(terminal, conversation) ==
+    if (await launches.presenceOf?.call(
+          terminal,
+          conversation,
+          source.environmentId,
+        ) ==
         ConversationPresence.absent) {
       throw StateError(
         '$name has no record of this conversation, so it cannot be moved. '

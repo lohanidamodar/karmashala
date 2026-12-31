@@ -121,7 +121,7 @@ void main() {
       installationsIn: DataService(database).installationsIn,
       settings: () =>
           LaunchSettings.parse(database.readMetadata('settings.v1')),
-      presenceOf: (agent, conversation) async =>
+      presenceOf: (agent, conversation, environment) async =>
           presence[conversation] ?? ConversationPresence.unknown,
       pathProbe: const _Everywhere(),
       directoryPresent: (_) => directoryThere,

@@ -30,11 +30,13 @@ import 'launch_settings.dart';
 /// The [SessionLaunchGate] kind a session launch waits under.
 const String kSessionStartLaunchKind = 'session.start';
 
-/// Asks an agent's own store whether it holds a conversation.
+/// Asks an agent's own store, where that agent runs, whether it holds a
+/// conversation.
 typedef ConversationPresenceIn =
     Future<ConversationPresence> Function(
       String agentId,
       String conversationId,
+      String environmentId,
     );
 
 /// A session, checkout or installation a launch names is not there — refused
@@ -880,14 +882,16 @@ class ServerSessionLauncher {
         : null;
     final row = minted ?? reused;
     if (row == null || row.isArchived) return null;
-    if (await presence(agentId, conversation) != ConversationPresence.absent) {
+    if (await presence(agentId, conversation, installation.environmentId) !=
+        ConversationPresence.absent) {
       return null;
     }
     final name = agents.nameOf(agentId);
     if (minted == null) {
       final holder = sessions.getByExternalSessionId(row.id);
       if ((holder == null || holder.id == row.id) &&
-          await presence(agentId, row.id) == ConversationPresence.present) {
+          await presence(agentId, row.id, installation.environmentId) ==
+              ConversationPresence.present) {
         _refuseIfForbidden(agentId, row.id);
         sessions.updateExternalSessionId(row.id, row.id);
         log?.call(
