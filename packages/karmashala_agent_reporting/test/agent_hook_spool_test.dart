@@ -51,6 +51,21 @@ void main() {
     );
   });
 
+  test('a payload cut inside a character is still read and removed', () async {
+    // The script bounds a payload in bytes, so the cut can land anywhere.
+    final cut = File(p.join(dir.path, '100-0.json'))
+      ..writeAsBytesSync([
+        ...'agent=claudeCode\nevent=Stop\n\n{"m":"'.codeUnits,
+        0xE0,
+        0xA4,
+      ]);
+
+    final events = await spool.drain(dir);
+
+    expect(events.single.event, 'Stop');
+    expect(cut.existsSync(), isFalse, reason: 'it would hold a slot forever');
+  });
+
   test('the payload is timed by its own file, not by the drain', () async {
     // What makes an unclean exit harmless. A backlog drained on the next launch
     // carries its real age, so the five-minute window in `AgentStatusService`

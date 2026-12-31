@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
@@ -73,7 +74,9 @@ class AgentHookSpool {
     for (final (modified, _, file) in files.take(limit)) {
       String raw;
       try {
-        raw = await file.readAsString();
+        // Leniently: the script cuts a long payload by bytes, and one cut
+        // inside a character must still be read, and so removed.
+        raw = utf8.decode(await file.readAsBytes(), allowMalformed: true);
       } on FileSystemException {
         continue;
       }
