@@ -190,6 +190,20 @@ class FakeVmService {
         'alias': 'Flutter Tools',
       });
 
+  /// An `Isolate` stream event of [kind] about [isolateId].
+  void emitIsolate(String kind, String isolateId, {String? extension}) =>
+      emit(EventStreams.kIsolate, <String, Object?>{
+        'kind': kind,
+        'isolate': <String, Object?>{
+          'type': '@Isolate',
+          'id': isolateId,
+          'name': 'main',
+          'number': '2',
+          'isSystemIsolate': false,
+        },
+        'extensionRPC': ?extension,
+      });
+
   void emitServiceUnregistered(String service) =>
       emit(EventStreams.kService, <String, Object?>{
         'kind': EventKind.kServiceUnregistered,

@@ -39,7 +39,7 @@ class FlutterAppLink {
     this.uri,
     this._logger,
     this._now, {
-    required this.isolateId,
+    required this._isolateId,
     required this.attachedAt,
     required this.toolEventStreamListenable,
   });
@@ -47,8 +47,11 @@ class FlutterAppLink {
   final VmService _service;
   final Uri uri;
 
-  /// The main isolate, which every service extension call is addressed to.
-  final String isolateId;
+  /// The main isolate, which every service extension call is addressed to. A
+  /// hot restart ends it and starts another.
+  String get isolateId => _isolateId;
+  String _isolateId;
+  bool _isolateExited = false;
 
   /// When the handshake finished. The boundary between the app's history and
   /// what is happening now — see [AppLogRecord.beforeAttach].
@@ -160,6 +163,7 @@ class FlutterAppLink {
       EventStreams.kLogging,
       EventStreams.kExtension,
       EventStreams.kService,
+      EventStreams.kIsolate,
       kToolEventStream,
     ]) {
       subscriptions.add(
@@ -269,8 +273,25 @@ class FlutterAppLink {
         _onExtension(event);
       case EventStreams.kService:
         _onService(event);
+      case EventStreams.kIsolate:
+        _onIsolate(event);
       case kToolEventStream:
         _onToolEvent(event);
+    }
+  }
+
+  void _onIsolate(Event event) {
+    final id = event.isolate?.id;
+    if (id == null) return;
+    if (event.kind == EventKind.kIsolateExit) {
+      if (id == _isolateId) _isolateExited = true;
+    } else if (_isolateExited &&
+        event.kind == EventKind.kServiceExtensionAdded &&
+        event.extensionRPC == kInspectorShow) {
+      // Only once ours is gone: another engine in the process registers the
+      // same extension.
+      _isolateId = id;
+      _isolateExited = false;
     }
   }
 

@@ -230,6 +230,23 @@ void main() {
   });
 
   group('the inspector', () {
+    test('follows the app into the isolate a hot restart makes', () async {
+      // The old isolate is gone, so every pick after a restart asked nobody.
+      final (link, fake) = await build();
+      addTearDown(link.dispose);
+      const added = 'ServiceExtensionAdded';
+      // A second engine in the same process is not a restart.
+      fake.emitIsolate(added, 'isolates/9', extension: kInspectorShow);
+      await pumpEventQueue();
+      expect(link.isolateId, 'isolates/1');
+
+      fake.emitIsolate('IsolateExit', 'isolates/1');
+      fake.emitIsolate(added, 'isolates/2', extension: kInspectorShow);
+      await pumpEventQueue();
+      await link.setWidgetSelectMode(enabled: true);
+      expect(fake.paramsFor(kInspectorShow)!['isolateId'], 'isolates/2');
+    });
+
     test('asks whether this build carries widget locations', () async {
       final (link, fake) = await build();
       addTearDown(link.dispose);
