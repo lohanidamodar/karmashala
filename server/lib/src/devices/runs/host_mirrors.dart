@@ -153,7 +153,9 @@ class HostMirrors {
     }
     upload.busy = true;
     try {
-      await upload.file.writeAsBytes(bytes, mode: FileMode.append, flush: true);
+      // Not flushed: an upload never outlives this process, and a flush per
+      // chunk took 100 ms each on a busy disk.
+      await upload.file.writeAsBytes(bytes, mode: FileMode.append);
       upload.received += bytes.length;
     } on FileSystemException catch (error) {
       _drop(upload);

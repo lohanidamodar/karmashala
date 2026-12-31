@@ -1,3 +1,8 @@
+// Real git, dozens of processes a test: seconds alone, and more than the
+// default 30 on a machine running the whole suite.
+@Timeout(Duration(minutes: 3))
+library;
+
 import 'dart:convert';
 import 'dart:io';
 
