@@ -93,25 +93,31 @@ mixin _TranscriptFooter on ConsumerState<SessionTranscriptView> {
         'this session',
   );
 
-  /// The box's Send: its words, quoting the message they answer.
-  Future<void> _sendFromBox(String text) => _send(text, reply: _reply.value);
-
-  /// Sends [text]; the box's [reply] goes with it, and stays if it was not
-  /// sent.
-  Future<void> _send(String text, {MessageReply? reply}) async {
+  /// Sends [text] to [view]'s session, whatever this view shows by then, or
+  /// if it has closed: hence [container], which outlives it. The box's [reply]
+  /// goes with it, and stays if it was not sent.
+  Future<void> _send(
+    ProviderContainer container,
+    SessionTranscriptView view,
+    String text, {
+    MessageReply? reply,
+  }) async {
+    final sessionId = view.sessionId;
+    bool here() => mounted && widget.sessionId == sessionId;
     // `/operator` first: typing it is the person letting this session operate
     // Karmashala. It is taken off the message; alone, it is the whole act.
-    final afterOperator = widget.bot ? null : textAfterOperatorCommand(text);
+    final afterOperator = view.bot ? null : textAfterOperatorCommand(text);
     if (afterOperator != null) {
+      if (!mounted) throw StateError('The chat closed before it was sent.');
       await setOperatorGrant(
         context,
         ref,
-        widget.sessionId,
+        sessionId,
         granted: true,
         confirm: false,
       );
       if (afterOperator.isEmpty) {
-        _say('This session may now operate Karmashala.');
+        if (here()) _say('This session may now operate Karmashala.');
         return;
       }
       text = '$kOperatorGrantedNote\n\n$afterOperator';
@@ -119,30 +125,29 @@ mixin _TranscriptFooter on ConsumerState<SessionTranscriptView> {
     // An @ask: the person picked is their word that this agent may message
     // that session: granted at the server first, and the agent told how.
     // Read off their own words, before a quoted reply joins them.
-    final asked = widget.bot
+    final asked = view.bot
         ? const <String>[]
-        : ref.read(sessionMentionsProvider(widget.sessionId)).asked(text);
+        : container.read(sessionMentionsProvider(sessionId)).asked(text);
     if (reply != null) text = reply.render(text);
-    text = await ref
+    text = await container
         .read(mentionGrantActionsProvider)
-        .prepare(widget.sessionId, text, asked: asked);
-    // Sending takes a reader who had scrolled back to the newest message.
-    _followLatest();
-    if (text != _keyedText) {
+        .prepare(sessionId, text, asked: asked);
+    var key = newSessionInputId();
+    if (here()) {
+      // Sending takes a reader who had scrolled back to the newest message.
+      _followLatest();
+      if (text == _keyedText) key = _sendKey ?? key;
       _keyedText = text;
-      _sendKey = newSessionInputId();
+      _sendKey = key;
     }
-    final actions = ref.read(sessionActionsProvider);
-    await (widget.resumesInBackground
-        ? actions.continueInBackground(
-            widget.sessionId,
-            text,
-            requestId: _sendKey,
-          )
-        : actions.continueSession(widget.sessionId, text, requestId: _sendKey));
+    final actions = container.read(sessionActionsProvider);
+    await (view.resumesInBackground
+        ? actions.continueInBackground(sessionId, text, requestId: key)
+        : actions.continueSession(sessionId, text, requestId: key));
+    if (!here()) return;
     _keyedText = null;
     _sendKey = null;
-    if (reply != null && mounted && identical(_reply.value, reply)) {
+    if (reply != null && identical(_reply.value, reply)) {
       _reply.value = null;
     }
   }
@@ -210,7 +215,15 @@ mixin _TranscriptFooter on ConsumerState<SessionTranscriptView> {
             : !active && !caps.mayStart
             ? kStartNotGranted
             : null;
+        // Both are this session's own, for a message still on its way when
+        // the view moves to another session or closes.
+        final view = widget;
+        final container = ProviderScope.containerOf(context, listen: false);
         Widget box(MessageReply? reply) => MessageComposer(
+          draftOf: view.sessionId,
+          onSentAfterLeaving: (typed, paths) => container
+              .read(parkedDraftsProvider)
+              .sent(view.sessionId, typed, paths: paths, reply: reply),
           controller: _composer,
           reply: reply,
           onCancelReply: () => _reply.value = null,
@@ -269,7 +282,7 @@ mixin _TranscriptFooter on ConsumerState<SessionTranscriptView> {
                   : asleep
                   ? kAsleepComposerHint
                   : 'Type to continue this session…'),
-          onSend: _sendFromBox,
+          onSend: (text) => _send(container, view, text, reply: reply),
         );
         return ValueListenableBuilder(
           valueListenable: _reply,

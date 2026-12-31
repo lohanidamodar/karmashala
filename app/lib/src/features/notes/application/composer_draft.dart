@@ -410,6 +410,27 @@ class ParkedDrafts {
     );
   }
 
+  /// Drops from [sessionId]'s draft a message that went after it was parked:
+  /// the words [typed], the files at [paths] and the [reply] it carried.
+  void sent(
+    String sessionId,
+    String typed, {
+    Set<String> paths = const {},
+    MessageReply? reply,
+  }) {
+    final kept = _parked.remove(sessionId);
+    if (kept == null) return;
+    park(
+      sessionId,
+      textLeftAfterSend(kept.text, typed),
+      files: [
+        for (final file in kept.files)
+          if (!paths.contains(file.path)) file,
+      ],
+      reply: identical(kept.reply, reply) ? null : kept.reply,
+    );
+  }
+
   /// Takes [sessionId]'s parked draft, leaving nothing behind.
   ParkedDraft? take(String sessionId) => _parked.remove(sessionId);
 }

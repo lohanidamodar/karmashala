@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -12,6 +13,8 @@ import 'package:karmashala/src/core/util/clock_provider.dart';
 import 'package:karmashala/src/features/sessions/application/delivery_providers.dart';
 import 'package:karmashala/src/features/sessions/application/host_lifecycle/host_lifecycle_providers.dart';
 import 'package:karmashala/src/features/sessions/application/session_chat_source.dart';
+import 'package:karmashala/src/features/sessions/application/session_mention_reads.dart';
+import 'package:karmashala/src/features/sessions/application/session_mentions.dart';
 import 'package:karmashala/src/features/sessions/presentation/session_transcript_view.dart';
 import 'package:karmashala/src/features/terminal/application/system_terminal_providers.dart';
 import 'package:karmashala_session/delivery.dart';
@@ -30,6 +33,33 @@ final _png = base64Decode(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA'
   '60e6kgAAAABJRU5ErkJggg==',
 );
+
+/// Mentions whose diff is read only when [read] says so.
+class _SlowDiff implements MentionReads {
+  final read = Completer<String>();
+
+  @override
+  Future<String> diff(String base) => read.future;
+
+  @override
+  Future<({List<String> files, String? gitignore})> files() async =>
+      (files: const <String>[], gitignore: null);
+
+  @override
+  List<MentionTerminal> terminals() => const [];
+
+  @override
+  String? terminalTail(String id, int lines) => null;
+
+  @override
+  List<MentionSession> sessions() => const [];
+
+  @override
+  List<MentionSession> subagents() => const [];
+
+  @override
+  Future<String?> lastAnswer(String id) async => null;
+}
 
 /// **A draft keeps its pictures**: an image pasted into a session's box stays
 /// with the half-typed text when the view closes or moves to another session,
@@ -72,6 +102,7 @@ void main() {
     WidgetTester tester,
     ValueNotifier<List<(String key, String sessionId)>> views, {
     bool elsewhere = false,
+    MentionReads? mentions,
   }) async {
     tester.view.physicalSize = const Size(1400, 1800);
     tester.view.devicePixelRatio = 1;
@@ -92,6 +123,10 @@ void main() {
         await server.override(),
         ...fakeTerminalOverrides(machine: db),
         clockProvider.overrideWithValue(FixedClock(testTime)),
+        if (mentions != null)
+          sessionMentionsProvider.overrideWith(
+            (ref, _) => SessionMentions(mentions),
+          ),
         serverOfferProvider.overrideWithValue(
           ServerOffer(
             sameMachine: !elsewhere,
@@ -241,6 +276,104 @@ void main() {
 
     await show(tester, views, [('view', 'one')]);
     expect(find.byTooltip(pastedChip), findsOneWidget);
+  });
+
+  String wordsIn(WidgetTester tester, String key) =>
+      tester.widget<TextField>(box(key)).controller!.text;
+
+  /// Presses Send and leaves it under way: the button spins, so nothing
+  /// settles.
+  Future<void> pressSend(WidgetTester tester) async {
+    await tester.tap(
+      find.byTooltip('Send (Enter) · Shift + Enter for a new line'),
+    );
+    await tester.pump();
+  }
+
+  testWidgets('an image pasted while a message is on its way stays for the '
+      'next one', (tester) async {
+    final slow = _SlowDiff();
+    final views = ValueNotifier([('view', 'one')]);
+    await pump(tester, views, mentions: slow);
+    await tester.enterText(box('view'), 'look at @diff now');
+    await tester.pumpAndSettle();
+    await pressSend(tester);
+    await tester.runAsync(() async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.control);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyV);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.control);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    });
+    await tester.pump();
+    expect(find.byTooltip(pastedChip), findsOneWidget);
+
+    slow.read.complete('+a');
+    await tester.pumpAndSettle();
+
+    final sent = server.sessionWork.sent.single.text;
+    expect(sent, contains('look at'));
+    expect(sent, isNot(contains('Attached image(s):')));
+    expect(find.byTooltip(pastedChip), findsOneWidget);
+  });
+
+  testWidgets('a message on its way goes to its own session when the view '
+      'moves to another, and is no draft after', (tester) async {
+    final slow = _SlowDiff();
+    final views = ValueNotifier([('view', 'one')]);
+    await pump(tester, views, mentions: slow);
+    await tester.enterText(box('view'), 'for one: @diff here');
+    await tester.pumpAndSettle();
+    await pressSend(tester);
+
+    await show(tester, views, [('view', 'two')]);
+    await tester.enterText(box('view'), 'for two');
+    slow.read.complete('+a');
+    await tester.pumpAndSettle();
+
+    expect(server.sessionWork.sent.single.sessionId, 'one');
+    expect(server.sessionWork.sent.single.text, contains('for one'));
+    expect(wordsIn(tester, 'view'), 'for two');
+
+    await show(tester, views, [('view', 'one')]);
+    expect(wordsIn(tester, 'view'), isEmpty);
+  });
+
+  testWidgets('a message on its way still goes when its view closes, and is '
+      'no draft after', (tester) async {
+    final slow = _SlowDiff();
+    final views = ValueNotifier([('view', 'one')]);
+    await pump(tester, views, mentions: slow);
+    await tester.enterText(box('view'), 'for one: @diff here');
+    await tester.pumpAndSettle();
+    await pressSend(tester);
+
+    await show(tester, views, []);
+    slow.read.complete('+a');
+    await tester.pumpAndSettle();
+    expect(server.sessionWork.sent.single.sessionId, 'one');
+
+    await show(tester, views, [('again', 'one')]);
+    expect(wordsIn(tester, 'again'), isEmpty);
+  });
+
+  testWidgets('a message that fails after the view moved is a draft of its '
+      'own session', (tester) async {
+    final slow = _SlowDiff();
+    final views = ValueNotifier([('view', 'one')]);
+    await pump(tester, views, mentions: slow);
+    await tester.enterText(box('view'), 'for one: @diff here');
+    await tester.pumpAndSettle();
+    await pressSend(tester);
+
+    await show(tester, views, [('view', 'two')]);
+    slow.read.completeError(StateError('git said no'));
+    await tester.pumpAndSettle();
+    expect(server.sessionWork.sent, isEmpty);
+    // The snackbar says it; the other session's box does not.
+    expect(find.text('git said no'), findsOneWidget);
+
+    await show(tester, views, [('view', 'one')]);
+    expect(wordsIn(tester, 'view'), 'for one: @diff here');
   });
 
   testWidgets('an image taken out of the draft has its file deleted', (

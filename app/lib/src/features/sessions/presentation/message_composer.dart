@@ -117,8 +117,19 @@ class MessageComposer extends StatefulWidget {
     this.onCancelReply,
     this.onAskAside,
     this.readImage,
+    this.draftOf,
+    this.onSentAfterLeaving,
     super.key,
   });
+
+  /// Whose message the box holds. A send under way when it changes finishes
+  /// as it began, and leaves the box, by then another's, alone.
+  final Object? draftOf;
+
+  /// Told the words and file paths of a message that went after the box had
+  /// closed or moved to another [draftOf]: whoever kept them as a draft has
+  /// them to drop.
+  final void Function(String typed, Set<String> files)? onSentAfterLeaving;
 
   /// Reads an attached picture that is on the server by its path, to be
   /// marked up here; null leaves Annotate off one.
@@ -272,6 +283,9 @@ class _MessageComposerState extends State<MessageComposer>
   late final FocusNode _focusNode = FocusNode(onKeyEvent: _handleKey);
   late final AppLifecycleListener _lifecycle;
 
+  /// Counts the [MessageComposer.draftOf]s this box has held.
+  int _holding = 0;
+
   int get _uploading => _uploads.where((upload) => upload.running).length;
 
   /// A thumb's composer: 48dp controls, any file, uploads drawn in the chips.
@@ -351,6 +365,11 @@ class _MessageComposerState extends State<MessageComposer>
   @override
   void didUpdateWidget(MessageComposer oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.draftOf != widget.draftOf) {
+      _holding++;
+      _busy = false;
+      _sendError = null;
+    }
     if (oldWidget.controller != widget.controller) {
       _input
         ..removeListener(_matchCommands)
@@ -443,10 +462,16 @@ class _MessageComposerState extends State<MessageComposer>
     final typed = _input.text;
     final text = typed.trim();
     if (text.isEmpty && _attachments.isEmpty && _uploads.isEmpty) return;
+    // Read now: the box may be another session's, or gone, after an await.
+    final onSend = widget.onSend;
+    final mentions = widget.mentions;
+    final onSentAfterLeaving = widget.onSentAfterLeaving;
+    final holding = _holding;
+    bool here() => mounted && holding == _holding;
     if (_uploads.isNotEmpty) {
       setState(() => _busy = true);
       final landed = await _uploadQueued();
-      if (!mounted) return;
+      if (!mounted || !here()) return;
       setState(() => _busy = false);
       if (!landed) {
         // Not busy any more: a server file offered meanwhile is taken now.
@@ -455,6 +480,8 @@ class _MessageComposerState extends State<MessageComposer>
       }
     }
 
+    // An image pasted from here on is the next message's.
+    final attached = [..._attachments];
     final buffer = StringBuffer(text);
     void list(String heading, Iterable<_Attachment> attached) {
       if (attached.isEmpty) return;
@@ -466,8 +493,8 @@ class _MessageComposerState extends State<MessageComposer>
       }
     }
 
-    list('Attached image(s):', _attachments.where((a) => a.image));
-    list('Attached file(s):', _attachments.where((a) => !a.image));
+    list('Attached image(s):', attached.where((a) => a.image));
+    list('Attached file(s):', attached.where((a) => !a.image));
 
     final messenger = ScaffoldMessenger.of(context);
     final touch = _touch;
@@ -481,24 +508,26 @@ class _MessageComposerState extends State<MessageComposer>
     });
     try {
       final message = buffer.toString();
-      await widget.onSend(await widget.mentions?.expand(message) ?? message);
-      if (mounted) {
+      await onSend(await mentions?.expand(message) ?? message);
+      if (!here()) {
+        onSentAfterLeaving?.call(typed, {for (final a in attached) a.path});
+      } else {
         // Only what went: text a note or a draft added meanwhile stays.
         final left = textLeftAfterSend(_input.text, typed);
         _input.value = TextEditingValue(
           text: left,
           selection: TextSelection.collapsed(offset: left.length),
         );
-        setState(_attachments.clear);
+        setState(() => _attachments.removeWhere(attached.contains));
       }
     } on Object catch (e, stack) {
       // Keep the text/attachments so the user can retry.
       final words = e is StateError ? e.message : '$e';
       _log.warning('Send failed: $words', e, stack);
-      if (mounted) setState(() => _sendError = words);
+      if (here()) setState(() => _sendError = words);
       messenger.showSnackBar(SnackBar(content: Text(words)));
     } finally {
-      if (mounted) {
+      if (here()) {
         setState(() => _busy = false);
         if (hadKeys) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1050,13 +1079,3 @@ class _MessageComposerState extends State<MessageComposer>
 
 /// A tool the phone's folded "+" lists.
 enum _Tool { attach, snippet, mention, aside }
-
-/// What stays in a box that held [now] once [sent] — the box's text when Send
-/// was pressed — has gone: anything added meanwhile, never the sent words.
-String textLeftAfterSend(String now, String sent) {
-  if (now == sent) return '';
-  if (sent.isNotEmpty && now.startsWith(sent)) {
-    return now.substring(sent.length).trimLeft();
-  }
-  return now;
-}

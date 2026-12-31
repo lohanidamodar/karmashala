@@ -12,3 +12,13 @@ class ComposerDraftFile {
   final String path;
   final Object payload;
 }
+
+/// What stays in a box that held [now] once [sent] — the box's text when Send
+/// was pressed — has gone: anything added meanwhile, never the sent words.
+String textLeftAfterSend(String now, String sent) {
+  if (now == sent) return '';
+  if (sent.isNotEmpty && now.startsWith(sent)) {
+    return now.substring(sent.length).trimLeft();
+  }
+  return now;
+}

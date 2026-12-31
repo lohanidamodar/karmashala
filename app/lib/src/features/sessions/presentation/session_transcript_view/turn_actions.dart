@@ -6,7 +6,11 @@ mixin _TranscriptTurnActions on ConsumerState<SessionTranscriptView> {
   ValueNotifier<int> get _composerFocus;
   void _say(String message);
   void _backToComposer(String text);
-  Future<void> _send(String text);
+  Future<void> _send(
+    ProviderContainer container,
+    SessionTranscriptView view,
+    String text,
+  );
 
   List<ChatMessage>? _pointsMessages;
   List<Checkpoint>? _pointsChain;
@@ -77,7 +81,11 @@ mixin _TranscriptTurnActions on ConsumerState<SessionTranscriptView> {
 
   /// Retry: the person's words again, as a new turn.
   void _retry(String words) => unawaited(
-    _send(words).catchError((Object error) {
+    _send(
+      ProviderScope.containerOf(context, listen: false),
+      widget,
+      words,
+    ).catchError((Object error) {
       _say(error is StateError ? error.message : '$error');
     }),
   );
