@@ -123,6 +123,30 @@ void main() {
     expect(stats.span, const Duration(minutes: 5));
   });
 
+  test('two reads of one grown record at once count it once', () async {
+    write('s1', [user('one')]);
+    final reader = ClaudeStoreReader(cache: ClaudeStoreCache());
+    await reader.readSessionStats(pathFor('s1'));
+    File(pathFor('s1')).writeAsStringSync(
+      line(user('two')) +
+          line(assistantBlock('msg_a', {'type': 'text', 'text': 'sure'})),
+      mode: FileMode.append,
+    );
+
+    // The store scan and the stats dialog share this cache.
+    final both = await Future.wait([
+      reader.readSessionStats(pathFor('s1')),
+      reader.readSessionStats(pathFor('s1')),
+    ]);
+    final after = await reader.readSessionStats(pathFor('s1'));
+
+    for (final stats in [...both, after]) {
+      expect(stats!.turns, 2);
+      expect(stats.replies, 1);
+      expect(stats.tokens.output, 100);
+    }
+  });
+
   test('a response split across records is charged once', () async {
     write('s1', [
       user('go'),

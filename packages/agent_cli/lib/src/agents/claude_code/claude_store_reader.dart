@@ -183,10 +183,10 @@ class ClaudeStoreReader implements StoreSessionReader, SessionStatsReader {
     var cwd = resume?.cwd;
     var entrypoint = resume?.entrypoint;
     var consumed = resume?.consumed ?? 0;
-    // Carried by reference and mutated in place: the counts resume with the
-    // byte offset rather than being recomputed, which is the whole point of
-    // keeping them here instead of in a second reader.
-    final counters = resume?.counters ?? _ClaudeCounters();
+    // The counts resume with the byte offset rather than being recomputed. A
+    // copy: the store scan and the stats dialog can resume from one entry at
+    // the same time, and a read that fails must leave it as it was.
+    final counters = resume?.counters.copy() ?? _ClaudeCounters();
 
     var readable = true;
     var anchor = Uint8List(0);
@@ -263,8 +263,7 @@ class ClaudeStoreReader implements StoreSessionReader, SessionStatsReader {
     // the next scan rather than being frozen at whatever it managed to say.
     // One that simply has no `cwd` yet *is* remembered: it still grows, and a
     // size change is what brings it back.
-    // The entry resumed from goes too: its counters were moved past it.
-    readable ? _cache._store(path, entry) : _cache._forget(path);
+    if (readable) _cache._store(path, entry);
     return entry;
   }
 
@@ -328,7 +327,7 @@ class _ClaudeStoreEntry {
   final String? cwd;
   final String? entrypoint;
 
-  /// The running counts, mutated in place as the file is resumed.
+  /// The counts at [consumed]. Never changed: a resume counts into a copy.
   final _ClaudeCounters counters;
 
   SessionStats get stats => counters.toStats();
@@ -385,7 +384,7 @@ class _ClaudeStoreEntry {
 
 /// What one session file adds up to, counted as it is read.
 ///
-/// Mutable and carried by [_ClaudeStoreEntry], so a resumed read continues the
+/// Carried by [_ClaudeStoreEntry] and copied, so a resumed read continues the
 /// tally from where the last one stopped instead of starting over — the same
 /// bargain the byte offset makes, applied to the numbers.
 class _ClaudeCounters {
@@ -443,6 +442,32 @@ class _ClaudeCounters {
         key: [value.input, value.output, value.cacheCreated, value.cacheRead],
     },
   };
+
+  _ClaudeCounters copy() {
+    final counters = _ClaudeCounters()
+      ..turns = turns
+      ..replies = replies
+      ..toolCalls = toolCalls
+      ..inputTokens = inputTokens
+      ..outputTokens = outputTokens
+      ..cacheCreatedTokens = cacheCreatedTokens
+      ..cacheReadTokens = cacheReadTokens
+      ..reasoningTokens = reasoningTokens
+      ..sawUsage = sawUsage
+      ..sawThinking = sawThinking
+      ..lastPromptTokens = lastPromptTokens
+      ..firstAt = firstAt
+      ..lastAt = lastAt
+      ..lastReplyId = lastReplyId;
+    counters.toolCallsByName.addAll(toolCallsByName);
+    counters.outputPerTurn.addAll(outputPerTurn);
+    counters.reasoningPerTurn.addAll(reasoningPerTurn);
+    for (final MapEntry(:key, :value) in byModel.entries) {
+      counters.byModel[key] = _ModelTally()
+        ..add(value.input, value.output, value.cacheCreated, value.cacheRead);
+    }
+    return counters;
+  }
 
   int turns = 0;
   int replies = 0;
@@ -674,8 +699,6 @@ class ClaudeStoreCache {
     _byPath[path] = entry;
     _saved?.call()?.save(_savedAs, path, entry.consumed, entry.toSaved);
   }
-
-  void _forget(String path) => _byPath.remove(path);
 
   /// Entries held — the cost claim, and what a test asserts on.
   int get length => _byPath.length;
