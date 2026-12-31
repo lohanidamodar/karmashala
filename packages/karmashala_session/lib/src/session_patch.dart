@@ -23,8 +23,7 @@ final class SessionPatch {
   SessionPatch.rename(String title, {bool byUser = false})
     : this._({_title: title, _titleByUser: byUser});
 
-  SessionPatch.status(SessionStatus status)
-    : this._({_status: status.name});
+  SessionPatch.status(SessionStatus status) : this._({_status: status.name});
 
   /// The pane it runs in, or none.
   SessionPatch.pane(String? paneId) : this._({_paneId: paneId});
@@ -120,8 +119,7 @@ final class SessionPatch {
 
   /// The same patch without the status it names — what a server that records
   /// the session's lifecycle itself applies.
-  SessionPatch withoutStatus() =>
-      SessionPatch._({..._fields}..remove(_status));
+  SessionPatch withoutStatus() => SessionPatch._({..._fields}..remove(_status));
 
   bool get isEmpty => _fields.isEmpty;
 
@@ -209,8 +207,11 @@ final class SessionPatch {
           ? _dateOf(read<String>(_worktreeRemovedAt))
           : row.worktreeRemovedAt,
       titleByUser: read<bool>(_titleByUser) ?? row.titleByUser,
-      operatorGranted:
-          read<bool>(_operatorGranted) ?? row.operatorGranted,
+      operatorGranted: read<bool>(_operatorGranted) ?? row.operatorGranted,
+      role: row.role,
+      viaBot: row.viaBot,
+      asleepAt: row.asleepAt,
+      lastActiveAt: row.lastActiveAt,
     );
   }
 

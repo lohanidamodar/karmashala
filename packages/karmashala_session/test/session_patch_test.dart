@@ -34,6 +34,26 @@ void main() {
     titleByUser: true,
   );
 
+  test('a patch leaves every column it does not name', () {
+    final row = Session(
+      id: 's1',
+      repositoryId: 'r1',
+      agentInstallationId: 'a1',
+      title: 'Work',
+      useWorktree: false,
+      status: SessionStatus.running,
+      createdAt: at,
+      role: kSessionRoleBot,
+      viaBot: true,
+      asleepAt: at,
+      lastActiveAt: at,
+    );
+    expect(SessionPatch.none.applyTo(row), row);
+    final renamed = SessionPatch.rename('New').applyTo(row);
+    expect(renamed, row.copyWith(title: 'New'));
+    expect(renamed.isBot, isTrue);
+  });
+
   test('every value round-trips through JSON', () {
     expect(Session.fromJson(full.toJson()), full);
     final bare = Session(
