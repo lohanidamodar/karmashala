@@ -87,6 +87,22 @@ void main() {
     expect(pane(onlyPaneOf(behind)).ingestTier, IngestTier.warm);
   });
 
+  test('a pane drawn in two other places is hot until both let go', () {
+    final behind = controller.openTab(TerminalProfile.powerShell);
+    controller.openTab(TerminalProfile.powerShell);
+    final drawn = pane(onlyPaneOf(behind));
+
+    final first = controller.holdOnScreen(onlyPaneOf(behind));
+    final second = controller.holdOnScreen(onlyPaneOf(behind));
+    first();
+    first();
+    expect(drawn.ingestTier, IngestTier.hot);
+    controller.openTab(TerminalProfile.powerShell);
+    expect(drawn.ingestTier, IngestTier.hot, reason: 'a publish keeps it');
+    second();
+    expect(drawn.ingestTier, IngestTier.warm);
+  });
+
   // Cold was the tier of a pane kept with no tab. Since 2026-09-30 a closed
   // tab drops its pane — the server keeps the terminal — so nothing in this
   // window is ever cold; these pin that nothing lingers to be.

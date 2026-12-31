@@ -413,6 +413,28 @@ class TerminalSessionsController extends Notifier<TerminalSessionsState> {
       for (final paneId in tab.layout.panes) paneId: tab.id,
   };
 
+  /// How many places outside the tabs draw each pane.
+  final Map<String, int> _drawnElsewhere = {};
+
+  /// Counts [paneId] as on screen while a place outside its tab draws it, as
+  /// the dashboard's peek does. The answer lets go, once.
+  void Function() holdOnScreen(String paneId) {
+    _drawnElsewhere.update(paneId, (held) => held + 1, ifAbsent: () => 1);
+    _applyIngestTiers();
+    var held = true;
+    return () {
+      if (!held) return;
+      held = false;
+      final left = _drawnElsewhere[paneId]! - 1;
+      if (left == 0) {
+        _drawnElsewhere.remove(paneId);
+      } else {
+        _drawnElsewhere[paneId] = left;
+      }
+      if (!_disposed) _applyIngestTiers();
+    };
+  }
+
   /// Tells every pane how visible it is — hot, warm, cold. Here because a pane
   /// cannot see which tab is in front, and from [_publish] so no path skips it.
   void _applyIngestTiers() {
@@ -426,15 +448,16 @@ class TerminalSessionsController extends Notifier<TerminalSessionsState> {
           group.activePaneId,
       })
         ...?_tabById(tabId)?.layout.visiblePanes,
+      ..._drawnElsewhere.keys,
     };
     for (final entry in _instances.entries) {
       if (entry.value case final TieredTerminalInstance tiered) {
         final tabId = owner[entry.key];
         tiered.setIngestTier(
-          tabId == null
-              ? IngestTier.cold
-              : onScreen.contains(entry.key)
+          onScreen.contains(entry.key)
               ? IngestTier.hot
+              : tabId == null
+              ? IngestTier.cold
               : IngestTier.warm,
         );
       }

@@ -4,11 +4,16 @@ import 'package:agent_cli/descriptors.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:karmashala/src/features/overview/presentation/overview_peek.dart';
+import 'package:karmashala/src/features/terminal/application/terminal_sessions_controller.dart';
+import 'package:karmashala_terminal_core/pane_lifecycle.dart';
+import 'package:karmashala_terminal_core/profiles.dart';
 import 'package:karmashala/src/features/explorer/application/agent_states.dart';
 import 'package:karmashala/src/features/overview/application/overview_providers.dart';
 import 'package:karmashala/src/features/sessions/application/session_prompt_answers.dart';
 import 'package:karmashala_agent_status/karmashala_agent_status.dart';
 
+import '../terminal/fake_instance.dart';
 import 'mission_fixture.dart';
 
 class _Recorder implements PromptAnswering {
@@ -70,6 +75,7 @@ void main() {
     bool phone = false,
     double textScale = 1,
     bool pane = true,
+    Map<String, String>? panes,
   }) async {
     final recorder = _Recorder(checklist);
     final container = await pumpMission(
@@ -96,7 +102,7 @@ void main() {
             ),
           ),
         ],
-        panes: pane ? const {'mcp': 'pane-mcp'} : const {},
+        panes: panes ?? (pane ? const {'mcp': 'pane-mcp'} : const {}),
       ),
       prefsDir: dir,
       size: size,
@@ -163,6 +169,41 @@ void main() {
       findsOneWidget,
     );
     expect(recorder.asked, isEmpty, reason: 'no key was sent');
+    await unmountMission(tester);
+  });
+
+  testWidgets('the peeked terminal draws at full rate until the peek closes', (
+    tester,
+  ) async {
+    final panes = <String, String>{};
+    final (c, _) = await pump(tester, panes: panes);
+    final terminals = c.read(terminalSessionsControllerProvider.notifier);
+    final behind = terminals.openTab(TerminalProfile.powerShell);
+    terminals.openTab(TerminalProfile.powerShell);
+    final paneId = c
+        .read(terminalSessionsControllerProvider)
+        .tabs
+        .firstWhere((tab) => tab.id == behind)
+        .layout
+        .panes
+        .single;
+    final instance = terminals.instanceFor(paneId)! as FakeTerminalInstance;
+    expect(instance.ingestTier, IngestTier.warm);
+    panes['mcp'] = paneId;
+    c.invalidate(overviewSessionPaneProvider('mcp'));
+    await settleMission(tester);
+
+    final button = inCard(find.text('Answer in the terminal'));
+    await tester.ensureVisible(button);
+    await settleMission(tester);
+    await tester.tap(button);
+    await settleMission(tester);
+    expect(find.byKey(ValueKey('overview-peek-terminal:$paneId')), findsOne);
+    expect(instance.ingestTier, IngestTier.hot);
+
+    c.read(overviewFocusProvider.notifier).showTab(OverviewPeekTab.chat);
+    await settleMission(tester);
+    expect(instance.ingestTier, IngestTier.warm);
     await unmountMission(tester);
   });
 

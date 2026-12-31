@@ -2,13 +2,52 @@
 part of '../overview_peek.dart';
 
 /// The session's own terminal pane, live: what is typed here goes to it.
-class _PeekTerminal extends ConsumerWidget {
+class _PeekTerminal extends ConsumerStatefulWidget {
   const _PeekTerminal({required this.paneId});
 
   final String paneId;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_PeekTerminal> createState() => _PeekTerminalState();
+}
+
+class _PeekTerminalState extends ConsumerState<_PeekTerminal> {
+  /// Lets go of the pane, held at full rate while this draws it.
+  void Function()? _release;
+
+  /// Holds the pane while on screen: a dashboard behind another tab keeps its
+  /// peek mounted.
+  void _hold() {
+    final before = _release;
+    _release = Visibility.of(context)
+        ? ref
+              .read(terminalSessionsControllerProvider.notifier)
+              .holdOnScreen(widget.paneId)
+        : null;
+    before?.call();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _hold();
+  }
+
+  @override
+  void didUpdateWidget(_PeekTerminal old) {
+    super.didUpdateWidget(old);
+    if (old.paneId != widget.paneId) _hold();
+  }
+
+  @override
+  void dispose() {
+    _release?.call();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final paneId = widget.paneId;
     final instance = ref
         .read(terminalSessionsControllerProvider.notifier)
         .instanceFor(paneId);
