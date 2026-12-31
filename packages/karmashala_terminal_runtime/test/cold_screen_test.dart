@@ -385,6 +385,17 @@ void main() {
       expect('first frame'.allMatches(text).length, 1);
     });
 
+    test('a question the program asked while detached is answered once', () {
+      final cold = coldIngest();
+      final answers = <String>[];
+      cold.terminal.onOutput = answers.add;
+
+      cold.add(utf8Bytes('\x1b[6nready\r\n'));
+      cold.reattach();
+
+      expect(answers, hasLength(1));
+    });
+
     test('a parked pane still rebuilds itself from the whole spool', () {
       final cold = coldIngest();
       cold.add(utf8Bytes('while detached\r\n'));

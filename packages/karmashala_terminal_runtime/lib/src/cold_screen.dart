@@ -5,6 +5,7 @@ import 'package:xterm2/xterm.dart';
 
 import 'package:karmashala_terminal_core/pane_lifecycle.dart';
 import 'scrollback_park.dart';
+import 'scrollback_replay.dart';
 import 'scrollback_spool.dart';
 import 'terminal_ingest_budget.dart';
 
@@ -198,13 +199,13 @@ class ColdIngest {
       screen.flush();
       return;
     }
+    // Drawn before the replay writes it again: a query in it is answered here,
+    // once, and never by the replay.
+    screen.flush();
     // `unpark` writes to whichever buffer is *in front*, so a TUI would swallow
     // the snapshot: `?47` switches without clearing (parser.dart:985).
     final onAltScreen = terminal.isUsingAltBuffer;
     if (onAltScreen) terminal.write('\x1b[?1048h\x1b[?47l');
-    // Before the replay, not after: what the screen refresh drew is about to be
-    // written again, in order, from the spool.
-    screen.reset();
     park.unpark();
     if (onAltScreen) terminal.write('\x1b[?47h\x1b[?1048l');
     _replay();
@@ -230,7 +231,10 @@ class ColdIngest {
       );
     }
     if (bytes.isNotEmpty) {
-      terminal.write(const Utf8Decoder(allowMalformed: true).convert(bytes));
+      replayScrollback(
+        terminal,
+        const Utf8Decoder(allowMalformed: true).convert(bytes),
+      );
     }
   }
 }
