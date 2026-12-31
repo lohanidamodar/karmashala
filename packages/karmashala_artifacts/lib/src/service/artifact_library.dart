@@ -68,7 +68,9 @@ class ArtifactLibrary {
     ArtifactOrigin origin = ArtifactOrigin.tool,
   }) async {
     if ((source == null) == (content == null)) {
-      throw ArgumentError('Pass either a path or content, not both or neither.');
+      throw ArgumentError(
+        'Pass either a path or content, not both or neither.',
+      );
     }
     final named = title?.trim();
     if (source != null) {
@@ -77,50 +79,56 @@ class ArtifactLibrary {
           'path must be absolute on the session\'s host, not "${source.path}".',
         );
       }
-      final existing = _dao.bySource(sessionId, source);
-      if (existing != null) {
-        return _serially(existing.id, () async {
-          var current = await _refreshNow(existing) ?? existing;
-          if ((named != null && named.isNotEmpty && named != current.title) ||
-              (mode != null && mode != current.mode)) {
-            current = current.copyWith(
-              title: named == null || named.isEmpty ? null : named,
-              mode: mode,
-              updatedAt: _now(),
+      // One show of a file at a time, or two at once would each make one.
+      return _serially(
+        '$sessionId ${source.environmentId} ${source.path}',
+        () async {
+          final existing = _dao.bySource(sessionId, source);
+          if (existing != null) {
+            return _serially(existing.id, () async {
+              var current = await _refreshNow(existing) ?? existing;
+              if ((named != null &&
+                      named.isNotEmpty &&
+                      named != current.title) ||
+                  (mode != null && mode != current.mode)) {
+                current = current.copyWith(
+                  title: named == null || named.isEmpty ? null : named,
+                  mode: mode,
+                  updatedAt: _now(),
+                );
+                _dao.update(current);
+                onChanged?.call(current);
+              }
+              if (current.sourceState != ArtifactSourceState.present) {
+                throw StateError(_unreadable(current));
+              }
+              return current;
+            });
+          }
+          final fileName = hostBaseName(source.path);
+          final resolvedKind = kind ?? artifactKindForName(fileName);
+          if (resolvedKind == null) {
+            throw ArgumentError(
+              'Cannot tell what "$fileName" is from its name; pass kind '
+              '(${ArtifactKind.values.map((k) => k.name).join(', ')}).',
             );
-            _dao.update(current);
-            onChanged?.call(current);
           }
-          if (current.sourceState != ArtifactSourceState.present) {
-            throw StateError(_unreadable(current));
-          }
-          return current;
-        });
-      }
-      final fileName = hostBaseName(source.path);
-      final resolvedKind = kind ?? artifactKindForName(fileName);
-      if (resolvedKind == null) {
-        throw ArgumentError(
-          'Cannot tell what "$fileName" is from its name; pass kind '
-          '(${ArtifactKind.values.map((k) => k.name).join(', ')}).',
-        );
-      }
-      final bytes = await _readSource(source);
-      return _create(
-        sessionId: sessionId,
-        source: source,
-        fileName: fileName,
-        title: named == null || named.isEmpty ? fileName : named,
-        kind: resolvedKind,
-        mode: mode,
-        origin: origin,
-        bytes: bytes,
+          final bytes = await _readSource(source);
+          return _create(
+            sessionId: sessionId,
+            source: source,
+            fileName: fileName,
+            title: named == null || named.isEmpty ? fileName : named,
+            kind: resolvedKind,
+            mode: mode,
+            origin: origin,
+            bytes: bytes,
+          );
+        },
       );
     }
     if (kind == null) {
-      throw ArgumentError(
-        'Content needs a kind: ${_textKinds.join(', ')}.',
-      );
+      throw ArgumentError('Content needs a kind: ${_textKinds.join(', ')}.');
     }
     if (!kind.isText) {
       throw ArgumentError(
@@ -204,7 +212,9 @@ class ArtifactLibrary {
     }
     final path = p.normalize(p.absolute(wanted.path));
     if (!p.isWithin(_directory, path)) {
-      throw StateError('Artifact $id\'s snapshot is outside the artifact store.');
+      throw StateError(
+        'Artifact $id\'s snapshot is outside the artifact store.',
+      );
     }
     return File(path).readAsBytes();
   }
@@ -341,8 +351,9 @@ class ArtifactLibrary {
     final revision = artifact.revision + 1;
     final folder = Directory(p.join(_directory, artifact.id))
       ..createSync(recursive: true);
-    final file = File(p.join(folder.path, '$revision.${_extensionOf(artifact)}'))
-      ..writeAsBytesSync(bytes, flush: true);
+    final file = File(
+      p.join(folder.path, '$revision.${_extensionOf(artifact)}'),
+    )..writeAsBytesSync(bytes, flush: true);
     final at = _now();
     _dao.insertRevision(
       ArtifactRevision(

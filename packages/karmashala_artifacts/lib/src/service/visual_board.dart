@@ -4,6 +4,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:agent_cli/process.dart';
+import 'package:crypto/crypto.dart';
 import 'package:karmashala_core/visuals.dart';
 import 'package:path/path.dart' as p;
 
@@ -109,13 +110,19 @@ class VisualBoard {
     final visualId = handle == null || handle.isEmpty ? _newId() : handle;
     String? note;
     var stored = existing?.data;
+    var redrawn = false;
     if (data != null) {
       var spec = append
           ? appendVisualSpec(existing!.spec, data)
           : parseVisualSpec(visualKind, data);
       if (append) note = _trimmed(spec);
       if (spec is ImageVisual && spec.path != null) {
-        spec = await _keepImage(sessionId, visualId, environmentId, spec);
+        (spec, redrawn) = await _keepImage(
+          sessionId,
+          visualId,
+          environmentId,
+          spec,
+        );
       }
       stored = spec.toJson();
     }
@@ -126,6 +133,7 @@ class VisualBoard {
       title: named,
       data: stored,
       existing: existing,
+      redrawn: redrawn,
       note: note,
     );
   }
@@ -137,11 +145,13 @@ class VisualBoard {
     required String? title,
     required Object? data,
     required SessionVisual? existing,
+    required bool redrawn,
     String? note,
   }) {
     final now = _now();
     final keptTitle = title == null || title.isEmpty ? existing?.title : title;
     if (existing != null &&
+        !redrawn &&
         keptTitle == existing.title &&
         jsonEncode(data) == jsonEncode(existing.data)) {
       return VisualDrawn(existing, created: false, note: note);
@@ -169,8 +179,9 @@ class VisualBoard {
   }
 
   /// Copies an image file's bytes beside the database; the visual keeps
-  /// its name, type and size, never the path.
-  Future<VisualSpec> _keepImage(
+  /// its name, type and size, never the path. Also says whether the bytes
+  /// differ from those kept, which name and size may not show.
+  Future<(VisualSpec, bool)> _keepImage(
     String sessionId,
     String id,
     String environmentId,
@@ -198,14 +209,18 @@ class VisualBoard {
     }
     final file = File(_imagePath(sessionId, id));
     await file.parent.create(recursive: true);
-    await file.writeAsBytes(bytes, flush: true);
+    final redrawn =
+        !file.existsSync() ||
+        sha256.convert(await file.readAsBytes()) != sha256.convert(bytes);
+    if (redrawn) await file.writeAsBytes(bytes, flush: true);
     final name = hostBaseName(path);
-    return ImageVisual(
+    final kept = ImageVisual(
       alt: image.alt,
       fileName: name,
       mimeType: visualImageMimeType(name),
       size: bytes.length,
     );
+    return (kept, redrawn);
   }
 
   /// The bytes of image visual [id]. Throws [StateError] when there are none.

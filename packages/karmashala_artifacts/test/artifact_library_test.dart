@@ -58,6 +58,16 @@ void main() {
     expect(changed.single.id, shown.id);
   });
 
+  test('a file shown twice at once is one artifact', () async {
+    files.put('/w/report.html', 'x');
+    final shown = await Future.wait([
+      for (var i = 0; i < 2; i++)
+        library.show(sessionId: 's1', source: at('/w/report.html')),
+    ]);
+    expect(shown.first.id, shown.last.id);
+    expect(library.forSession('s1'), hasLength(1));
+  });
+
   test('a title defaults to the file name', () async {
     files.put('/w/coverage-report.html', 'x');
     final shown = await library.show(
@@ -81,10 +91,7 @@ void main() {
 
       expect(refreshed!.revision, 2);
       expect(utf8.decode(await library.content(shown.id)), 'two');
-      expect(
-        utf8.decode(await library.content(shown.id, revision: 1)),
-        'one',
-      );
+      expect(utf8.decode(await library.content(shown.id, revision: 1)), 'one');
       expect(library.revisions(shown.id).map((r) => r.revision), [1, 2]);
       expect(changed.last.revision, 2);
     },
@@ -102,10 +109,7 @@ void main() {
     'showing the same file again refreshes it rather than adding one',
     () async {
       files.put('/w/r.svg', '<svg/>');
-      final first = await library.show(
-        sessionId: 's1',
-        source: at('/w/r.svg'),
-      );
+      final first = await library.show(sessionId: 's1', source: at('/w/r.svg'));
       files.put('/w/r.svg', '<svg></svg>', at: DateTime.utc(2030));
       final again = await library.show(
         sessionId: 's1',

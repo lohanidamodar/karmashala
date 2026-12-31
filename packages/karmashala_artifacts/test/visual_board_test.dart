@@ -194,6 +194,18 @@ void main() {
     );
   });
 
+  test('an image redrawn at the same size is a new revision', () async {
+    files.put('/w/shot.png', 'aaaa');
+    await draw(id: 'shot', kind: VisualKind.image, data: '/w/shot.png');
+    files.put('/w/shot.png', 'bbbb');
+    final again = await draw(id: 'shot', data: '/w/shot.png');
+    expect(again.visual.revision, 2);
+    expect(changed, hasLength(2));
+    final same = await draw(id: 'shot', data: '/w/shot.png');
+    expect(same.visual.revision, 2);
+    expect(changed, hasLength(2));
+  });
+
   test('an image past the byte cap is refused', () async {
     files.put('/work/big.png', 'x' * (VisualCaps.imageBytes + 1));
     expect(
