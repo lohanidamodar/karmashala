@@ -20,6 +20,7 @@ class McpHttpEndpoint {
   static const String path = '/mcp';
 
   static const int _maxRequestBytes = 1024 * 1024;
+  static const int _maxDroppedBytes = 32 * _maxRequestBytes;
 
   final McpServer server;
   final McpCallerLookup callers;
@@ -72,10 +73,24 @@ class McpHttpEndpoint {
         return;
       }
 
-      final body = await _readBoundedBody(request);
+      final bytes = await _readBoundedBody(request);
+      if (bytes == null) {
+        await _send(
+          response,
+          const McpReply(HttpStatus.requestEntityTooLarge, <String, Object?>{
+            'jsonrpc': '2.0',
+            'id': null,
+            'error': <String, Object?>{
+              'code': McpErrorCode.invalidRequest,
+              'message': 'Request body exceeds the 1 MiB limit.',
+            },
+          }),
+        );
+        return;
+      }
       Object? decoded;
       try {
-        decoded = jsonDecode(body);
+        decoded = jsonDecode(utf8.decode(bytes));
       } on FormatException catch (error) {
         await _send(
           response,
@@ -168,18 +183,22 @@ class McpHttpEndpoint {
     return headers;
   }
 
-  Future<String> _readBoundedBody(HttpRequest request) async {
-    if (request.contentLength > _maxRequestBytes) {
-      throw const FormatException('Request body exceeds the 1 MiB limit.');
-    }
+  /// The whole body, or null when it is over [_maxRequestBytes]. The rest of
+  /// one that is over is read and dropped, as far as [_maxDroppedBytes]:
+  /// hanging up on a caller still sending loses it the answer.
+  Future<List<int>?> _readBoundedBody(HttpRequest request) async {
     final bytes = <int>[];
+    var received = 0;
     await for (final chunk in request) {
-      bytes.addAll(chunk);
-      if (bytes.length > _maxRequestBytes) {
-        throw const FormatException('Request body exceeds the 1 MiB limit.');
+      received += chunk.length;
+      if (received <= _maxRequestBytes) {
+        bytes.addAll(chunk);
+      } else {
+        bytes.clear();
+        if (received > _maxDroppedBytes) return null;
       }
     }
-    return utf8.decode(bytes);
+    return received > _maxRequestBytes ? null : bytes;
   }
 
   Future<void> _send(HttpResponse response, McpReply reply) async {
