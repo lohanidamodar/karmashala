@@ -25,6 +25,37 @@ void main() {
   });
 
   group('TsMuxer', () {
+    test('writes the same bytes it always has', () {
+      // Every size around a packet boundary, plus one too long for a declared
+      // PES length. The check value pins the wire format through a rewrite.
+      final muxer = TsMuxer();
+      final sizes = [
+        for (var i = 0; i < 400; i++) i,
+        5000,
+        65521,
+        65522,
+        90000,
+      ];
+      var check = 0;
+      var pts = 1000;
+      for (final (index, size) in sizes.indexed) {
+        final unit = Uint8List(size);
+        for (var i = 0; i < size; i++) {
+          unit[i] = (i * 31 + index) & 0xFF;
+        }
+        final bytes = muxer.frame(unit, pts, keyframe: index % 30 == 0);
+        check = mpegCrc32([
+          (check >> 24) & 0xFF,
+          (check >> 16) & 0xFF,
+          (check >> 8) & 0xFF,
+          check & 0xFF,
+          ...bytes,
+        ]);
+        pts += 16667;
+      }
+      expect(check, 1348631566);
+    });
+
     test('emits whole 188-byte packets that all start with the sync byte', () {
       final bytes = TsMuxer().frame(
         Uint8List.fromList(List.filled(500, 0xAB)),

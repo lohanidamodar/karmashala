@@ -178,11 +178,11 @@ class TsMuxer {
     }
     final ptsRelUs = _lastPtsUs;
 
-    final out = BytesBuilder(copy: false);
+    Uint8List? tables;
     if (keyframe ||
         !_startedVideo ||
         ptsRelUs - _lastTablesUs >= tablePeriodUs) {
-      out.add(tables());
+      tables = this.tables();
       _lastTablesUs = ptsRelUs;
     }
 
@@ -196,25 +196,33 @@ class TsMuxer {
         ? pesBodyLength
         : 0;
 
-    final pes = <int>[
+    final header = <int>[
       0x00, 0x00, 0x01, 0xE0, // PES start code, stream_id = video
       (declaredLength >> 8) & 0xFF, declaredLength & 0xFF,
       0x84, // marker bits + data_alignment_indicator
       0x80, // PTS present, no DTS
       0x05, // PES header data length
       ...encodeTimestamp(pts90, 0x2),
-      ...accessUnit,
     ];
+
+    // Written once, into the bytes that go out: this runs for every frame of a
+    // 60 fps view. The first packet gives 8 bytes to the PCR.
+    const payloadSize = kTsPacketSize - 4;
+    final pesLength = header.length + accessUnit.length;
+    final packets = (pesLength + 8 + payloadSize - 1) ~/ payloadSize;
+    final tablesLength = tables?.length ?? 0;
+    final out = Uint8List(tablesLength + packets * kTsPacketSize);
+    if (tables != null) out.setRange(0, tablesLength, tables);
 
     var offset = 0;
     var first = true;
-    while (offset < pes.length) {
-      final packet = Uint8List(kTsPacketSize);
+    for (var at = tablesLength; at < out.length; at += kTsPacketSize) {
+      final packet = Uint8List.sublistView(out, at, at + kTsPacketSize);
       packet[0] = 0x47;
       packet[1] = (first ? 0x40 : 0x00) | ((kVideoPid >> 8) & 0x1F);
       packet[2] = kVideoPid & 0xFF;
 
-      final remaining = pes.length - offset;
+      final remaining = pesLength - offset;
       // The first packet of a frame carries the PCR; the last is padded with a
       // stuffing adaptation field so every packet is exactly 188 bytes.
       var adaptation = first ? 8 : 0;
@@ -254,18 +262,23 @@ class TsMuxer {
       }
       _videoContinuity++;
 
-      final start = 4 + adaptation;
+      var start = 4 + adaptation;
       final count = kTsPacketSize - start;
+      if (first) {
+        // The adaptation field never leaves less than the header's room.
+        packet.setRange(start, start + header.length, header);
+        start += header.length;
+      }
       packet.setRange(
         start,
         kTsPacketSize,
-        pes.sublist(offset, offset + count),
+        accessUnit,
+        first ? 0 : offset - header.length,
       );
       offset += count;
       first = false;
-      out.add(packet);
     }
     _startedVideo = true;
-    return out.toBytes();
+    return out;
   }
 }
