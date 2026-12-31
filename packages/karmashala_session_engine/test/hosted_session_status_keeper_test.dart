@@ -6,6 +6,18 @@ import 'package:karmashala_session_engine/store.dart';
 
 final _t0 = DateTime.utc(2026, 9, 25, 12);
 
+class _CountingDao extends SessionDao {
+  _CountingDao(super._db);
+
+  var wholeReads = 0;
+
+  @override
+  List<Session> getAll() {
+    wholeReads++;
+    return super.getAll();
+  }
+}
+
 void main() {
   late AppDatabase db;
   late SessionDao dao;
@@ -111,6 +123,34 @@ void main() {
     expect(statusOf('in-app'), SessionStatus.running);
     expect(statusOf('remote'), SessionStatus.running);
     expect(statusOf('done'), SessionStatus.completed);
+  });
+
+  test('a fact finds its row without reading every row', () {
+    final counting = _CountingDao(db);
+    final direct = HostedSessionStatusKeeper(
+      counting,
+      runsOnThisMachine: (_) => true,
+    );
+    addTearDown(direct.dispose);
+    insert('s1', status: SessionStatus.unknown);
+    insert('s.2', status: SessionStatus.unknown);
+    SessionFacts running(String hostSessionId) => SessionFacts(
+      hostSessionId: hostSessionId,
+      state: HostSessionState.running,
+      observedAt: _t0,
+    );
+    direct.applySnapshot([
+      running(hostSessionIdOf('s1')),
+      running(hostSessionIdOf('gone')),
+      running('shell_1'),
+    ]);
+    expect(statusOf('s1'), SessionStatus.running);
+    expect(counting.wholeReads, 0);
+
+    // An id its host's name altered is still found, by reading them all.
+    direct.applySnapshot([running(hostSessionIdOf('s.2'))]);
+    expect(statusOf('s.2'), SessionStatus.running);
+    expect(counting.wholeReads, 1);
   });
 
   test('sessionRunsOnThisMachine reads the row\'s environment', () {

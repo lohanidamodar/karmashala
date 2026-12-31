@@ -62,8 +62,18 @@ class HostedSessionStatusKeeper {
 
   Future<void> dispose() => _recorder.dispose();
 
-  String? _sessionIdOf(String hostSessionId) => sessionIdForHostId(
-    hostSessionId,
-    _sessions.getAll().where((s) => !s.isArchived).map((s) => s.id),
-  );
+  /// Asked for every fact a host tells, so the row is looked up by its id;
+  /// every row is read only for an id its host's name could have altered.
+  String? _sessionIdOf(String hostSessionId) {
+    final prefix = hostSessionIdOf('');
+    if (!hostSessionId.startsWith(prefix)) return null;
+    final id = hostSessionId.substring(prefix.length);
+    final row = _sessions.getById(id);
+    if (row != null && !row.isArchived) return id;
+    if (!id.contains('_')) return null;
+    return sessionIdForHostId(
+      hostSessionId,
+      _sessions.getAll().where((s) => !s.isArchived).map((s) => s.id),
+    );
+  }
 }
