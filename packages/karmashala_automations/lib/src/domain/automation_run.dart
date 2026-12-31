@@ -158,6 +158,7 @@ class AutomationRun {
   Duration? get duration => finishedAt?.difference(firedAt);
 
   AutomationRun copyWith({
+    DateTime? firedAt,
     AutomationRunState? state,
     String? reason,
     String? baseCheckpointId,
@@ -172,7 +173,7 @@ class AutomationRun {
     id: id,
     automationId: automationId,
     scheduledFor: scheduledFor,
-    firedAt: firedAt,
+    firedAt: firedAt ?? this.firedAt,
     state: state ?? this.state,
     reason: reason ?? this.reason,
     baseCheckpointId: baseCheckpointId ?? this.baseCheckpointId,

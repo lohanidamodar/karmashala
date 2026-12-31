@@ -207,6 +207,13 @@ void main() {
     expect(run.reason, contains('no such folder'));
   });
 
+  test('any other failure to start it fails the run too', () async {
+    commands.failWith = const FormatException('cannot write the script');
+    final run = await fired(command());
+    expect(run.state, AutomationRunState.failed);
+    expect(run.reason, contains('cannot write the script'));
+  });
+
   test('in a folder it needs no checkout and takes no checkpoint', () async {
     facts.repo = null;
     const notes = EnvironmentPath(environmentId: 'local', path: '~/notes');

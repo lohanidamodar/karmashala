@@ -51,12 +51,14 @@ void main() {
   late _Launcher launcher;
   late AutomationRunner runner;
   var ids = 0;
+  var clock = fixtureTime;
 
   final unattended = PermissionSelection.parse(
     'approval=never;sandbox=danger-full-access',
   );
 
   setUp(() {
+    clock = fixtureTime;
     db = fixtureDatabase();
     dao = AutomationDao(db);
     ProjectCheckDao(db)
@@ -79,7 +81,7 @@ void main() {
       facts: facts,
       checkpoints: checkpoints,
       launcher: launcher,
-      now: () => fixtureTime,
+      now: () => clock,
       newId: () => 'run-${++ids}',
     );
   });
@@ -88,6 +90,24 @@ void main() {
   Automation automation() => fixtureAutomation(
     armedAt: fixtureTime,
   ).copyWith(permissionMode: unattended);
+
+  test('a run that waited in the queue is timed from its start', () async {
+    final waiting = AutomationRun(
+      id: 'waiting',
+      automationId: 'auto1',
+      scheduledFor: fixtureTime,
+      firedAt: fixtureTime,
+      state: AutomationRunState.queued,
+      reason: 'busy',
+    );
+    dao.insertRun(waiting);
+    clock = fixtureTime.add(const Duration(hours: 2));
+    await runner.fire(automation(), fixtureTime, queued: waiting);
+    final run = dao.runById('waiting')!;
+    expect(run.state, AutomationRunState.running);
+    expect(run.scheduledFor, fixtureTime);
+    expect(run.firedAt, clock);
+  });
 
   test('a fire records its base, then the session it started', () async {
     await runner.fire(automation(), fixtureTime);

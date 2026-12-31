@@ -138,8 +138,14 @@ class AutomationFollowUps {
           ),
         };
         results.add(_result(kind, AutomationStepOutcome.done, detail));
-      } on StateError catch (error) {
-        results.add(_result(kind, AutomationStepOutcome.failed, error.message));
+      } on Object catch (error) {
+        results.add(
+          _result(
+            kind,
+            AutomationStepOutcome.failed,
+            error is StateError ? error.message : '$error',
+          ),
+        );
         if (kind == AutomationStepKind.command ||
             kind == AutomationStepKind.webhook ||
             kind == AutomationStepKind.pipeline) {

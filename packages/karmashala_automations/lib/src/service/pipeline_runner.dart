@@ -467,10 +467,15 @@ class PipelineRunner {
       : '${text.substring(0, kPipelineArtifactMaxChars)}\n…(cut)';
 
   Future<void> _watch(String runId, PipelineStageRecord record) async {
-    final turn = await _watcher.turnOf(
-      record.sessionId!,
-      since: record.startedAt ?? _now(),
-    );
+    StageTurn turn;
+    try {
+      turn = await _watcher.turnOf(
+        record.sessionId!,
+        since: record.startedAt ?? _now(),
+      );
+    } on Object catch (error) {
+      turn = StageTurn.failed('Could not follow ${record.role}: $error');
+    }
     final run = _stillAt(runId, record);
     if (run == null || run.current!.state != PipelineStageState.running) {
       return;

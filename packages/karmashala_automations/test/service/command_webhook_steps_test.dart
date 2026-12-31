@@ -29,6 +29,7 @@ class _Commands implements StepCommandRunner {
 class _Webhooks implements StepWebhookPoster {
   final posts = <({Uri url, String body, String key, bool private})>[];
   var status = 200;
+  Object? failWith;
 
   @override
   Future<StepWebhookResult> post(
@@ -38,6 +39,7 @@ class _Webhooks implements StepWebhookPoster {
     required bool allowPrivate,
     required Duration timeout,
   }) async {
+    if (failWith case final error?) throw error;
     posts.add((
       url: url,
       body: body,
@@ -268,6 +270,27 @@ void main() {
         dao.runById('run1')!.stepResults.single.outcome,
         AutomationStepOutcome.failed,
       );
+    });
+
+    test('any other failure fails its step, and the rest still run', () async {
+      webhooks.failWith = const FormatException('bad answer');
+      final run = arm(const [
+        AutomationStep(
+          kind: AutomationStepKind.webhook,
+          url: 'https://hooks.example.com/k',
+          text: '{}',
+        ),
+        AutomationStep(
+          kind: AutomationStepKind.notify,
+          when: AutomationStepWhen.failure,
+          text: '{{run.status}}',
+        ),
+      ]);
+      await followUps().after(run);
+      final result = dao.runById('run1')!.stepResults.first;
+      expect(result.outcome, AutomationStepOutcome.failed);
+      expect(result.detail, contains('bad answer'));
+      expect(notified.single, 'failed');
     });
 
     test('the run keeps its trigger\'s variables in the store', () {

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:karmashala_automations/pipelines.dart';
 import 'package:karmashala_core/verdicts.dart';
 import 'package:test/test.dart';
@@ -34,6 +36,19 @@ void main() {
   PipelineRun run(String id) => records.run(id)!;
 
   final threeStages = kPipelineTemplates.first;
+
+  test('a stage nobody can follow fails instead of running forever', () async {
+    final started = runner.start(
+      definition: threeStages,
+      repositoryId: 'repo',
+      input: 'x',
+    );
+    await pumpEventQueue();
+    (watcher.turns['s1'] ??= Completer()).completeError(StateError('gone'));
+    await pumpEventQueue();
+    expect(run(started.id).state, PipelineRunState.failed);
+    expect(run(started.id).current!.reason, contains('gone'));
+  });
 
   test(
     'a 3-stage run hands each stage on, holding at its approval gate',

@@ -108,6 +108,8 @@ class AutomationRunner implements AutomationFiring {
             variables: values,
           )
         : queued.copyWith(
+            // Its time limit counts from here, not from when it was queued.
+            firedAt: now,
             state: AutomationRunState.running,
             reason: said(note.isEmpty ? queued.reason : note),
           );
@@ -118,7 +120,7 @@ class AutomationRunner implements AutomationFiring {
     }
 
     void settle(AutomationRunState state, String reason) {
-      run = run.copyWith(state: state, reason: reason, finishedAt: now);
+      run = run.copyWith(state: state, reason: reason, finishedAt: _now());
       _dao.updateRun(run);
       _onChanged();
     }
@@ -247,11 +249,12 @@ class AutomationRunner implements AutomationFiring {
           }),
           timeout: timeout,
         );
-      } on StateError catch (error) {
+      } on Object catch (error) {
         finish(
           started,
           AutomationRunState.failed,
-          'The command did not start: ${error.message}',
+          'The command did not start: '
+          '${error is StateError ? error.message : error}',
         );
         return;
       }

@@ -411,10 +411,12 @@ class AutomationDao implements AutomationRecords {
 
   @override
   void updateRun(AutomationRun run) => _db.execute(
-    'UPDATE automation_runs SET state = ?, reason = ?, base_checkpoint_id = ?, '
-    'session_id = ?, finished_at = ?, commits_made = ?, step_results = ?, '
-    'exit_code = ?, output = ? WHERE id = ?;',
+    'UPDATE automation_runs SET fired_at = ?, state = ?, reason = ?, '
+    'base_checkpoint_id = ?, session_id = ?, finished_at = ?, '
+    'commits_made = ?, step_results = ?, exit_code = ?, output = ? '
+    'WHERE id = ?;',
     [
+      isoFromDate(run.firedAt),
       run.state.name,
       run.reason,
       run.baseCheckpointId,
@@ -595,10 +597,13 @@ class AutomationDao implements AutomationRecords {
   /// per-checkout guard does not catch when they are in different checkouts.
   @override
   AutomationRun? liveRunOf(String automationId) {
-    for (final run in liveRuns()) {
-      if (run.automationId == automationId) return run;
-    }
-    return null;
+    final rows = _db.query(
+      'SELECT * FROM automation_runs WHERE automation_id = ? '
+      "AND state IN ('queued', 'running') "
+      'ORDER BY scheduled_for, fired_at LIMIT 1;',
+      [automationId],
+    );
+    return rows.isEmpty ? null : _run(rows.first);
   }
 
   /// When this install last *did* anything about this automation — fired it,
