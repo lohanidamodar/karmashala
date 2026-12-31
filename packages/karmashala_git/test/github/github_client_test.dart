@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:karmashala_git/github.dart';
 import 'package:karmashala_git/github_testing.dart';
 import 'package:test/test.dart';
@@ -56,6 +58,24 @@ void main() {
     expect(answer.text, 'log');
     expect(github.requests.single.authorization, 'Bearer tok');
     expect(elsewhere.requests.single.authorization, isNull);
+  });
+
+  test('a log that is not UTF-8 is still a log', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) {
+      request.response
+        ..headers.contentType = ContentType('text', 'plain')
+        ..add([...'ok '.codeUnits, 0xff, ...' end'.codeUnits])
+        ..close();
+    });
+    final answer = await GithubClient(
+      credentials: GithubCredentials(
+        saved: GithubTokenMap({'github.com': 'tok'}),
+      ),
+      apiBaseOf: (_) => Uri.parse('http://127.0.0.1:${server.port}/'),
+    ).rest('github.com', 'log', accept: '*/*');
+    expect(answer.text, 'ok \uFFFD end');
   });
 
   test('a redirect on the same host keeps the token', () async {

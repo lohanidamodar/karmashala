@@ -249,7 +249,10 @@ class GithubClient {
         response.headers.forEach((name, values) {
           headers[name.toLowerCase()] = values.join(', ');
         });
-        final text = await utf8.decodeStream(response).timeout(timeout);
+        // A job's log is whatever its steps printed, UTF-8 or not.
+        final text = await const Utf8Decoder(
+          allowMalformed: true,
+        ).bind(response).join().timeout(timeout);
         final answer = GithubResponse(
           status: status,
           body: _decode(text, headers['content-type']),
@@ -273,6 +276,10 @@ class GithubClient {
       }
     } on SocketException catch (error) {
       throw GithubApiException('Could not reach ${url.host}: ${error.message}');
+    } on TlsException catch (error) {
+      throw GithubApiException(
+        'Could not reach ${url.host} securely: ${error.message}',
+      );
     } on TimeoutException {
       throw GithubApiException('${url.host} did not answer in time.');
     } on HttpException catch (error) {
