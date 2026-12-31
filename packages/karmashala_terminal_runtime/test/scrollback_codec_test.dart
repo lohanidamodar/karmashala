@@ -23,6 +23,17 @@ List<List<int>> cellsOf(Terminal terminal, int lines, int width) => [
 ];
 
 void main() {
+  test('vowel signs, accents and joined emoji survive a round trip', () {
+    const text = 'नमस्ते e\u0301 👨‍👩‍👧 end';
+    final source = terminalWith('$text\r\n');
+    final restored = blank()..write(encodeScrollback(source));
+    expect(
+      restored.buffer.lines[0].getText(),
+      source.buffer.lines[0].getText(),
+    );
+    expect(restored.buffer.lines[0].getText(), contains('नमस्ते'));
+  });
+
   test('an empty buffer encodes to an empty string', () {
     expect(encodeScrollback(blank()), '');
   });

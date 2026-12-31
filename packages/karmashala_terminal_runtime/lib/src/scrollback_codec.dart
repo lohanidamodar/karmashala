@@ -151,7 +151,11 @@ String _encodeLine(
         (line.getCodePoint(cell) == 0) == blank) {
       final width = line.getWidth(cell);
       final advance = width < 1 ? 1 : width;
-      if (!blank) text.writeCharCode(line.getCodePoint(cell));
+      if (!blank) {
+        text.writeCharCode(line.getCodePoint(cell));
+        // A vowel sign, an accent, the rest of an emoji: kept beside the cell.
+        text.write(line.getCombiningCharacters(cell) ?? '');
+      }
       runCells += advance;
       cell += advance;
     }
