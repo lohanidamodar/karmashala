@@ -15,6 +15,10 @@ class SimulatorFrames {
         _logger.warning('The picture stream stopped reason=$error');
         if (!_errors.isClosed) _errors.add('$error');
       },
+      onDone: () {
+        // It never ends by design, so an end is a failure too.
+        if (!_errors.isClosed) _errors.add('The picture stream ended.');
+      },
     );
   }
 

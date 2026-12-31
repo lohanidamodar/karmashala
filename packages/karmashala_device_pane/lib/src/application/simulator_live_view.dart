@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:riverpod/riverpod.dart';
 
 import 'package:karmashala_core/logging.dart';
@@ -60,9 +62,16 @@ class SimulatorLiveViewController extends Notifier<SimulatorLiveViewState> {
   /// `state` inside a life-cycle callback is forbidden.
   SimulatorLiveViewState _current = const SimulatorLiveViewIdle();
 
+  /// Moves on every start, stop and dispose, so a start that was overtaken
+  /// while WebDriverAgent came up lets go instead of showing itself.
+  int _generation = 0;
+
   @override
   SimulatorLiveViewState build() {
-    ref.onDispose(() => _teardown(_current));
+    ref.onDispose(() {
+      _generation++;
+      _teardown(_current);
+    });
     return _current = const SimulatorLiveViewIdle();
   }
 
@@ -73,24 +82,41 @@ class SimulatorLiveViewController extends Notifier<SimulatorLiveViewState> {
   Future<void> start(String udid) async {
     final backend = ref.read(simulatorBackendProvider);
     if (backend == null) return;
-    if (state is SimulatorLiveViewStarting) return;
+    if (_current case SimulatorLiveViewStarting(
+      udid: final starting,
+    ) when starting == udid) {
+      return;
+    }
 
-    await stop();
+    final stopped = stop();
+    final generation = _generation;
+    await stopped;
+    if (generation != _generation) return;
     _set(SimulatorLiveViewStarting(udid));
 
-    SimulatorFrames? frames;
+    SimulatorVideoFeed? feed;
     try {
       // Half resolution, deliberately: WDA streams the full backing store
       // (1206x2622 on an iPhone 17) and the pane throws that detail away.
-      final feed = await backend.startVideo(udid, scale: 0.5);
+      feed = await backend.startVideo(udid, scale: 0.5);
       // Read once, here: it costs an accessibility round trip, and it cannot
       // change while the picture is up short of a rotation.
-      final screen = await backend.screen(udid);
-      frames = SimulatorFrames(MjpegStream.connect(feed.url));
+      final screen = generation == _generation
+          ? await backend.screen(udid)
+          : null;
+      if (generation != _generation) {
+        await _stopFeed(feed);
+        return;
+      }
+      final frames = SimulatorFrames(MjpegStream.connect(feed.url));
       frames.errors.listen((message) {
-        if (_current is SimulatorLiveViewRunning) {
-          _set(SimulatorLiveViewFailed(udid, message));
+        final failed = _current;
+        if (failed is! SimulatorLiveViewRunning ||
+            failed.view.frames != frames) {
+          return;
         }
+        _set(SimulatorLiveViewFailed(udid, message));
+        unawaited(_teardown(failed));
       });
 
       // Both halves, or neither: naming the simulator while an Android serial
@@ -109,12 +135,15 @@ class SimulatorLiveViewController extends Notifier<SimulatorLiveViewState> {
       );
     } on Object catch (error, stack) {
       _logger.warning('The simulator live view would not start', error, stack);
-      await frames?.dispose();
-      _set(SimulatorLiveViewFailed(udid, '$error'));
+      if (feed != null) await _stopFeed(feed);
+      if (generation == _generation) {
+        _set(SimulatorLiveViewFailed(udid, '$error'));
+      }
     }
   }
 
   Future<void> stop() async {
+    _generation++;
     final previous = _current;
     _set(const SimulatorLiveViewIdle());
     await _teardown(previous);
@@ -123,12 +152,16 @@ class SimulatorLiveViewController extends Notifier<SimulatorLiveViewState> {
   Future<void> _teardown(SimulatorLiveViewState previous) async {
     if (previous is! SimulatorLiveViewRunning) return;
     final view = previous.view;
+    await _stopFeed(view.feed);
+    await view.frames.dispose();
+  }
+
+  Future<void> _stopFeed(SimulatorVideoFeed feed) async {
     try {
-      await view.feed.stop();
+      await feed.stop();
     } on Object {
       // The picture is going away either way.
     }
-    await view.frames.dispose();
   }
 }
 
