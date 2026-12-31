@@ -450,7 +450,6 @@ class SessionRecordReadings {
   }
 }
 
-/// The end of a record: a question is the newest thing in it while open.
 /// The newest model in the last [bytes] of the record at [path]. The wide look
 /// is another isolate's: splitting megabytes here holds up every terminal.
 Future<ActiveModelReading?> _latestModel(
@@ -464,6 +463,7 @@ Future<ActiveModelReading?> _latestModel(
   return bytes > 262144 ? Isolate.run(read) : read();
 }
 
+/// The end of a record: a question is the newest thing in it while open.
 Future<String> _tail(File file, {int bytes = 65536}) async {
   final handle = await file.open();
   try {

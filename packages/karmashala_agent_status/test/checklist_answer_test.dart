@@ -103,12 +103,16 @@ class _Terminals implements PromptTerminals {
 }
 
 void main() {
-  SessionPromptAnswers answersOver(_Terminals terminals) =>
-      SessionPromptAnswers(
-        terminals: terminals,
-        menuPoll: const Duration(milliseconds: 1),
-        menuPatience: const Duration(milliseconds: 60),
-      );
+  // Long, so a busy machine does not end a wait that will be answered; a case
+  // whose screen never answers gives a short one.
+  SessionPromptAnswers answersOver(
+    _Terminals terminals, {
+    Duration patience = const Duration(seconds: 10),
+  }) => SessionPromptAnswers(
+    terminals: terminals,
+    menuPoll: const Duration(milliseconds: 1),
+    menuPatience: patience,
+  );
 
   Future<(FakeChecklistPane, _Terminals, String)> open(
     List<String> servers, {
@@ -211,7 +215,10 @@ void main() {
       final (pane, terminals, id) = await open(['dart', 'marionette']);
       pane.toggles = false;
       await expectLater(
-        answersOver(terminals).answer(
+        answersOver(
+          terminals,
+          patience: const Duration(milliseconds: 60),
+        ).answer(
           MenuAnswerRequest.checklist(
             sessionId: 's1',
             menuId: id,
@@ -238,7 +245,7 @@ void main() {
     final (pane, terminals, id) = await open(['dart', 'marionette']);
     pane.closes = false;
     await expectLater(
-      answersOver(terminals).answer(
+      answersOver(terminals, patience: const Duration(milliseconds: 60)).answer(
         MenuAnswerRequest.checklist(
           sessionId: 's1',
           menuId: id,

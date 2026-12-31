@@ -75,7 +75,7 @@ void main() {
   late FakePtyLauncher launcher;
   late DaemonAgentStatus status;
   late SessionQueue queue;
-  late SessionInput input;
+
   late _Claude claude;
 
   setUp(() async {
@@ -140,7 +140,7 @@ void main() {
       newId: () => 'q${++n}',
       now: () => t0,
     );
-    input = SessionInput(
+    SessionInput(
       prompts: DaemonPromptAnswers(status: status, database: database),
       typist: typist,
       queue: queue,
