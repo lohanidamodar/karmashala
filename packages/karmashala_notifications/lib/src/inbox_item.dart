@@ -527,6 +527,7 @@ class AttentionInbox {
               kind: item.kind,
               at: item.at,
               seen: item.seen,
+              detail: item.detail,
             )
           else
             item,

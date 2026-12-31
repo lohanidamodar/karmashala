@@ -205,6 +205,25 @@ void main() {
       expect(after.unseen, 0);
     });
 
+    test('a renamed session\'s item keeps the agent\'s own words', () {
+      final a = session('a');
+      final inbox = AttentionInbox.empty.apply(
+        InboxUpdate(
+          watched: {a.key},
+          waiting: [waiting(a)],
+          details: {a.key: 'Run make deploy?'},
+        ),
+        t0,
+      );
+      final renamed = session('a', label: 'Deploy');
+      final after = inbox.apply(
+        InboxUpdate(watched: {a.key}, waiting: [waiting(renamed)]),
+        at(5),
+      );
+      expect(after.items.single.label, 'Deploy');
+      expect(after.items.single.detail, 'Run make deploy?');
+    });
+
     test('an unchanged session still costs nothing', () {
       final a = session('a');
       final inbox = AttentionInbox.empty.apply(
