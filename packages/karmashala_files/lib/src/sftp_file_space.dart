@@ -181,6 +181,12 @@ class SftpFileSpace extends FileSpace {
     } on RemoteUnreachableException {
       rethrow;
     } on RemoteBrowseException {
+      // Created and then not filled is a full disk or a quota: writing in
+      // place would empty a file there is no room to write again.
+      if (await files.statFile(temp) != null) {
+        await _removeQuietly(temp);
+        rethrow;
+      }
       // A folder we may not create in can still hold a file we may write.
       await files.overwriteFile(target, bytes);
       return;
@@ -273,15 +279,16 @@ class SftpFileSpace extends FileSpace {
     void Function(int bytes)? onProgress,
   }) async {
     requireOwnPath(source);
-    final sink = File(destination).openWrite();
-    try {
-      await _guard(
-        'download ${pathContext.basename(source.path)}',
-        () => _browser.readInto(source, sink, onProgress: onProgress),
-      );
-    } finally {
-      await sink.close();
-    }
+    await _guard('download ${pathContext.basename(source.path)}', () async {
+      final sink = File(destination).openWrite();
+      // A failed write is reported by `close`; until then nobody listens.
+      sink.done.ignore();
+      try {
+        await _browser.readInto(source, sink, onProgress: onProgress);
+      } finally {
+        await sink.close();
+      }
+    });
   }
 
   @override

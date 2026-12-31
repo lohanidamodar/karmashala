@@ -54,11 +54,8 @@ class FakeRemoteSpace extends FileSpace {
   }
 
   @override
-  Future<Uint8List> read(
-    EnvironmentPath path, {
-    int offset = 0,
-    int? length,
-  }) => throw UnimplementedError();
+  Future<Uint8List> read(EnvironmentPath path, {int offset = 0, int? length}) =>
+      throw UnimplementedError();
 
   @override
   Future<FileStamp> write(
@@ -240,6 +237,48 @@ void main() {
         .where((e) => p.basename(e.path).startsWith('ks-transfer-'))
         .length;
     expect(after, before, reason: 'the staging directory was deleted');
+  });
+
+  test(
+    'a file copied onto itself is refused with its contents intact',
+    () async {
+      final notes = File(p.join(tmp.path, 'notes.md'))
+        ..writeAsStringSync('hello');
+
+      await expectLater(
+        transfer.copy(
+          from: here,
+          source: local('notes.md'),
+          to: here,
+          destination: local(''),
+        ),
+        throwsA(isA<FileSpaceException>()),
+      );
+      expect(notes.readAsStringSync(), 'hello');
+    },
+  );
+
+  test('between two hosts a name this machine cannot spell still '
+      'crosses', () async {
+    const name = 'why?.log';
+    final one = FakeRemoteSpace('ssh:one')
+      ..files['/srv/$name'] = utf8.encode('log lines');
+    final two = FakeRemoteSpace('ssh:two');
+
+    await transfer.copy(
+      from: one,
+      source: const EnvironmentPath(
+        environmentId: 'ssh:one',
+        path: '/srv/$name',
+      ),
+      to: two,
+      destination: const EnvironmentPath(
+        environmentId: 'ssh:two',
+        path: '/var/tmp',
+      ),
+    );
+
+    expect(utf8.decode(two.files['/var/tmp/$name']!), 'log lines');
   });
 
   test('a name that is a path is refused before anything is written', () async {

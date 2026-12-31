@@ -225,7 +225,12 @@ class LocalFileSpace extends FileSpace {
       '.${context.basename(host)}.karmashala-$pid-${_tempCounter++}.tmp',
     );
     final file = File(temp);
-    await file.writeAsBytes(bytes, flush: true);
+    try {
+      await file.writeAsBytes(bytes, flush: true);
+    } on Object {
+      await _deleteQuietly(file);
+      rethrow;
+    }
     try {
       final now = await _statHost(host);
       if (!expect.accepts(now.stamp)) throw FileStaleException(now.stamp);
@@ -342,14 +347,25 @@ class LocalFileSpace extends FileSpace {
     String to,
     void Function(int bytes)? onProgress,
   ) => _guard('Cannot copy ${p.basename(from)}', () async {
+    // Opening the destination empties it, so everything that can refuse comes
+    // first.
+    final source = File(from);
+    if (!await source.exists()) {
+      throw const FileSpaceException('it is not there any more');
+    }
+    if (await File(to).exists() && await FileSystemEntity.identical(from, to)) {
+      throw const FileSpaceException('it is already there');
+    }
     final sink = File(to).openWrite();
     var moved = 0;
     try {
-      await for (final chunk in File(from).openRead()) {
-        sink.add(chunk);
-        moved += chunk.length;
-        onProgress?.call(moved);
-      }
+      await sink.addStream(
+        source.openRead().map((chunk) {
+          moved += chunk.length;
+          onProgress?.call(moved);
+          return chunk;
+        }),
+      );
     } finally {
       await sink.close();
     }

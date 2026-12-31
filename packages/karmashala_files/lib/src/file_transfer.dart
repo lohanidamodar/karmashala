@@ -52,6 +52,10 @@ class FileTransfer {
     final refusal = nameRefusal(leaf);
     if (refusal != null) throw FileSpaceException(refusal);
     final target = to.child(destination, leaf);
+    if (from.environmentId == to.environmentId &&
+        to.pathContext.equals(source.path, target.path)) {
+      throw FileSpaceException('$leaf is already in that folder.');
+    }
     void report(int bytes) => onProgress?.call(
       FileTransferProgress(name: leaf, bytes: bytes, total: totalBytes),
     );
@@ -72,7 +76,8 @@ class FileTransfer {
     // comes down and goes back up, and the temporary copy is deleted whatever
     // happens to the second leg.
     final staging = await Directory.systemTemp.createTemp('ks-transfer-');
-    final staged = '${staging.path}${Platform.pathSeparator}$leaf';
+    // Never the file's own name: `10:30.log` is fine on a host and not here.
+    final staged = '${staging.path}${Platform.pathSeparator}part';
     try {
       await from.copyToLocal(source, staged, onProgress: report);
       await to.copyFromLocal(staged, target, onProgress: report);

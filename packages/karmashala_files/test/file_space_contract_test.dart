@@ -342,6 +342,22 @@ void main() {
       expect(files.leftovers, isEmpty);
     });
 
+    test('a temp file the host had no room for is an error, never a reason '
+        'to empty the original', () async {
+      files.full = true;
+
+      await expectLater(
+        source.write(
+          path,
+          _bytes('echo two\n'),
+          expect: WriteExpectation.version(await version()),
+        ),
+        throwsA(isA<FileSpaceException>()),
+      );
+      expect(files.textOf(path), 'echo one\n');
+      expect(files.leftovers, isEmpty);
+    });
+
     test('a symlink is written through, not replaced by a file', () async {
       files.nodes['/home/me/link.sh'] = FakeRemoteNode.file(
         Uint8List(0),

@@ -60,6 +60,9 @@ class FakeRemoteFiles implements RemoteDocumentFiles {
   /// The link is down: every call fails as a dropped connection does.
   bool offline = false;
 
+  /// The disk is full: a file can be created or emptied, but not filled.
+  bool full = false;
+
   /// A stat that answers only when the test says so — a slow link.
   Completer<void>? statGate;
 
@@ -178,6 +181,10 @@ class FakeRemoteFiles implements RemoteDocumentFiles {
       userId: writerUserId,
       modified: ++_clock,
     );
+    if (full) {
+      nodes[path.path]!.bytes = Uint8List(0);
+      throw RemoteBrowseException('Cannot write ${path.path} on box');
+    }
     afterCreate?.call(path.path);
   }
 
@@ -193,6 +200,10 @@ class FakeRemoteFiles implements RemoteDocumentFiles {
         modified: ++_clock,
       );
       return;
+    }
+    if (full) {
+      node.bytes = Uint8List(0);
+      throw RemoteBrowseException('Cannot write ${path.path} on box');
     }
     node
       ..bytes = Uint8List.fromList(bytes)

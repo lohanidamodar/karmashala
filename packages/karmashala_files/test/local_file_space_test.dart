@@ -149,6 +149,21 @@ void main() {
     expect(reported.last, 2048);
   });
 
+  test('a copy that cannot be made leaves the destination as it was', () async {
+    final kept = File(p.join(tmp.path, 'kept.txt'))..writeAsStringSync('keep');
+
+    await expectLater(
+      space.copyToLocal(at('gone.txt'), kept.path),
+      throwsA(isA<FileSpaceException>()),
+    );
+    // The same file, as another environment's spelling of it would name it.
+    await expectLater(
+      space.copyToLocal(at('kept.txt'), p.join(tmp.path, '.', 'kept.txt')),
+      throwsA(isA<FileSpaceException>()),
+    );
+    expect(kept.readAsStringSync(), 'keep');
+  });
+
   test('a path from another machine is refused, never written to', () async {
     const elsewhere = EnvironmentPath(
       environmentId: 'ssh:box',
