@@ -821,6 +821,7 @@ class HostTerminalInstance
     } on Object catch (e) {
       _link = null;
       if (link != null) unawaited(link.close().catchError((Object _) {}));
+      if (_disposed) return false;
       if (redialing) {
         _logger.debug('pane $id could not redial its host: $e');
         return false;
@@ -972,6 +973,7 @@ class HostTerminalInstance
   /// Ends the pane with [message] — a line or two a person can act on — in
   /// its terminal, and [detail] behind its Details and in the log.
   void _fail(String message, {String? detail, bool didNotStart = false}) {
+    if (_disposed) return;
     _exited = true;
     _exitCode = null;
     _failureDetail = detail;

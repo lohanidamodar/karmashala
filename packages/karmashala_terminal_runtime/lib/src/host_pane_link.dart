@@ -226,7 +226,15 @@ class HostPaneLink {
   );
 
   Future<HostAttachment> _attachment(HostMessage Function(int) build) async {
+    const gone = HostLinkException('This pane closed while attaching.');
+    if (_closed) throw gone;
     final attached = await _link.request<AttachedMessage>(build, _attachBound);
+    if (_closed) {
+      // Closed before the host named the attachment, so [close] had no ref to
+      // let go of: kept, it would hold the write token with no pane behind it.
+      _link.detach(attached.sessionRef);
+      throw gone;
+    }
     _sessionRef = attached.sessionRef;
     lastOffset = attached.replayFromOffset;
     _ackedOffset = lastOffset;
