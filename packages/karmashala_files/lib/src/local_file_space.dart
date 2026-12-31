@@ -413,18 +413,21 @@ LocalFileSpace wslFileSpace({
       EnvironmentPath(environmentId: environmentId, path: '/home'),
 );
 
-/// The `\\wsl.localhost` spelling of a POSIX path in [distribution].
+/// The share path of a POSIX path in [distribution].
 String wslSharePath(String distribution, String posixPath) {
   final trimmed = posixPath.replaceAll(RegExp(r'^/+'), '');
   final tail = trimmed.replaceAll('/', r'\');
-  final root = r'\\wsl.localhost\' + distribution;
+  final root = WslShare.rootOf(distribution);
   return tail.isEmpty ? root : '$root\\$tail';
 }
 
-/// The POSIX path a `\\wsl.localhost` path names, back again.
+/// The POSIX path a share path names, by either name, back again.
 String wslPosixPath(String distribution, String hostPath) {
-  final root = r'\\wsl.localhost\' + distribution;
-  if (!hostPath.toLowerCase().startsWith(root.toLowerCase())) return hostPath;
+  final path = hostPath.toLowerCase();
+  final root = WslShare.rootsOf(
+    distribution,
+  ).where((root) => path.startsWith(root.toLowerCase())).firstOrNull;
+  if (root == null) return hostPath;
   final tail = hostPath.substring(root.length).replaceAll(r'\', '/');
   return tail.isEmpty ? '/' : (tail.startsWith('/') ? tail : '/$tail');
 }

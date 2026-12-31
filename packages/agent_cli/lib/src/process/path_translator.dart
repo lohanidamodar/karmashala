@@ -1,6 +1,7 @@
 import '../environments/environment_kind.dart';
 import '../environments/environment_path.dart';
 import '../environments/execution_environment.dart';
+import 'wsl_share.dart';
 
 /// Raised when a path cannot be translated between two environments.
 class PathTranslationException implements Exception {
@@ -19,6 +20,7 @@ class PathTranslationException implements Exception {
 /// Supported mappings:
 /// * Windows drive path `C:\a\b` ⇄ WSL `/mnt/c/a/b`.
 /// * WSL non-`/mnt` path `/home/x` → Windows UNC `\\wsl.localhost\<distro>\home\x`
+///   (`\\wsl$\…` while [WslShare] says only that name answers)
 ///   and the reverse.
 class PathTranslator {
   const PathTranslator();
@@ -146,11 +148,8 @@ class PathTranslator {
           .group(1)!
           .replaceAll(_trailingPosixSep, '')
           .replaceAll('/', r'\');
-      return rest.isEmpty
-          ? r'\\wsl.localhost\'
-                '$distro'
-          : r'\\wsl.localhost\'
-                '$distro\\$rest';
+      final root = WslShare.rootOf(distro);
+      return rest.isEmpty ? root : '$root\\$rest';
     }
     throw PathTranslationException(
       'Cannot translate WSL path to Windows: $wslPath',

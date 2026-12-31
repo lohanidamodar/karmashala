@@ -10,6 +10,7 @@ import '../../environments/execution_environment.dart';
 import '../../process/command_runner.dart';
 import '../../process/command_runner_factory.dart';
 import '../../process/path_translator.dart';
+import '../../process/wsl_share.dart';
 import '../../agents/adapter/store_server_launch.dart';
 
 /// The CLI store homes to scan for one environment, keyed by agent registry id.
@@ -52,6 +53,7 @@ class CliStoreLocator {
     this.registry = AgentRegistry.builtIn,
     this.installations = const [],
     Map<String, String>? environment,
+    this.directoryAnswers = _directoryAnswers,
   }) : environment = environment ?? Platform.environment;
 
   /// The runner that reaches one environment, by id.
@@ -76,6 +78,17 @@ class CliStoreLocator {
   /// The process environment the home directory is read from. Injected so the
   /// per-platform lookup is testable off the platform it describes.
   final Map<String, String> environment;
+
+  /// Whether a host directory can be opened. False for a share that fails.
+  final Future<bool> Function(String path) directoryAnswers;
+
+  static Future<bool> _directoryAnswers(String path) async {
+    try {
+      return await Directory(path).exists();
+    } on FileSystemException {
+      return false;
+    }
+  }
 
   Future<List<CliStore>> locate(List<ExecutionEnvironment> environments) async {
     // The machine this app is running on, whichever OS that is. Matching only
@@ -115,6 +128,7 @@ class CliStoreLocator {
         if (env.kind != EnvironmentKind.wsl) continue;
         final wslHome = await _wslHome(env);
         if (wslHome == null) continue;
+        await _chooseShare(env.wslDistribution, wslHome);
         // A UNC path into the distribution, so it is spelled the Windows way
         // even though what it names is a Linux home.
         final unc = translator
@@ -134,6 +148,21 @@ class CliStoreLocator {
       }
     }
     return stores;
+  }
+
+  /// Settles which of [distribution]'s share names this process uses: the
+  /// first that opens [home], or the usual one when none does.
+  Future<void> _chooseShare(String? distribution, String home) async {
+    if (distribution == null) return;
+    final roots = WslShare.rootsOf(distribution);
+    var chosen = roots.first;
+    for (final root in roots) {
+      if (await directoryAnswers('$root${home.replaceAll('/', r'\')}')) {
+        chosen = root;
+        break;
+      }
+    }
+    WslShare.use(distribution, chosen);
   }
 
   /// This user's home directory: `%USERPROFILE%` on Windows, `$HOME` elsewhere.

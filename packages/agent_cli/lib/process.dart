@@ -20,6 +20,7 @@ export 'src/process/disk_space.dart';
 export 'src/process/io_process_handle.dart';
 export 'src/process/local_command_runner.dart';
 export 'src/process/path_translator.dart';
+export 'src/process/wsl_share.dart';
 export 'src/process/posix_quote.dart';
 export 'src/process/process_handle.dart';
 export 'src/process/process_spawn.dart';

@@ -91,6 +91,52 @@ void main() {
     });
   });
 
+  group("a distribution's share", () {
+    Future<String?> homeWhen(bool Function(String path) answers) async {
+      final stores = await CliStoreLocator(
+        runnerFor: _homeIs('/home/me'),
+        environment: const {'USERPROFILE': r'C:\Users\me'},
+        directoryAnswers: (path) async => answers(path),
+      ).locate([windowsEnv(), wslEnv()]);
+      return stores
+          .firstWhere((s) => s.environmentId == 'wsl:Ubuntu')
+          .homeFor(AgentIds.claudeCode);
+    }
+
+    const current = r'\\wsl.localhost\Ubuntu\home\me\.claude';
+
+    test(r'is read as \\wsl$ when \\wsl.localhost does not answer', () async {
+      expect(
+        await homeWhen((path) => path == r'\\wsl$\Ubuntu\home\me'),
+        r'\\wsl$\Ubuntu\home\me\.claude',
+      );
+    });
+
+    test(r'is \\wsl.localhost again when both answer, or neither', () async {
+      await homeWhen((path) => path.startsWith(r'\\wsl$'));
+      expect(await homeWhen((_) => true), current);
+      await homeWhen((path) => path.startsWith(r'\\wsl$'));
+      expect(await homeWhen((_) => false), current);
+    });
+
+    test('is followed by every path built afterwards', () async {
+      String translated() => const PathTranslator()
+          .translate(
+            const EnvironmentPath(
+              environmentId: 'wsl:Ubuntu',
+              path: '/home/me/repo/.git',
+            ),
+            from: wslEnv(),
+            to: windowsEnv(),
+          )
+          .path;
+      await homeWhen((path) => path.startsWith(r'\\wsl$'));
+      expect(translated(), r'\\wsl$\Ubuntu\home\me\repo\.git');
+      await homeWhen((_) => true);
+      expect(translated(), r'\\wsl.localhost\Ubuntu\home\me\repo\.git');
+    });
+  });
+
   test('builds one home per descriptor that declares a store', () async {
     final stores = await CliStoreLocator(
       runnerFor: _homeIs('/home/me'),

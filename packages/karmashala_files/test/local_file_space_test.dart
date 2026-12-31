@@ -179,6 +179,10 @@ void main() {
         '/home/me/notes.md',
       );
       expect(wslPosixPath('Ubuntu', r'\\wsl.localhost\Ubuntu'), '/');
+      expect(
+        wslPosixPath('Ubuntu', r'\\wsl$\Ubuntu\home\me\notes.md'),
+        '/home/me/notes.md',
+      );
       // A path that is not on the share is left alone rather than mangled.
       expect(wslPosixPath('Ubuntu', r'C:\src'), r'C:\src');
     });
