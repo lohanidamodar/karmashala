@@ -16,6 +16,9 @@ import 'package:karmashala_session/session.dart';
 abstract interface class WatchedRows {
   List<Session> sessions();
 
+  /// One of [sessions], or null when it is gone.
+  Session? session(String id);
+
   /// Imported history, superseded records already left out.
   List<ImportedSession> imported();
 
@@ -79,9 +82,14 @@ class WatchedSessions {
   List<ImportedSession>? _imported;
   Map<String, String>? _agentOf;
   DateTime? _rowsReadAt;
+  final Set<String> _moved = {};
 
   /// The sampling pass in flight, or nothing: for tests.
   Future<void> settle() => _sampling ?? Future<void>.value();
+
+  /// A write moved session row [id]: that row alone is read again on the
+  /// next [load].
+  void sessionMoved(String id) => _moved.add(id);
 
   /// A write moved the rows: read them again on the next [load].
   void invalidate() {
@@ -90,12 +98,37 @@ class WatchedSessions {
     _agentOf = null;
   }
 
+  /// Rereads the sessions named to [sessionMoved]. Imported history goes with
+  /// them only when a conversation changed hands, which is what supersedes it.
+  void _readMoved() {
+    final sessions = _sessions!;
+    for (final id in _moved) {
+      final row = rows.session(id);
+      final at = sessions.indexWhere((session) => session.id == id);
+      final before = at < 0 ? null : sessions[at];
+      if (before?.externalSessionId != row?.externalSessionId) {
+        _imported = null;
+      }
+      if (at < 0) {
+        if (row != null) sessions.add(row);
+      } else if (row == null) {
+        sessions.removeAt(at);
+      } else {
+        sessions[at] = row;
+      }
+    }
+    _moved.clear();
+    _imported ??= rows.imported();
+  }
+
   void _readRows(DateTime now) {
     final stale =
         _sessions == null ||
         _rowsReadAt == null ||
         now.difference(_rowsReadAt!) > rowsRecheck;
-    if (!stale) return;
+    // Past a handful, one read of the table costs less than one each.
+    if (!stale && _moved.length <= 32) return _readMoved();
+    _moved.clear();
     _sessions = rows.sessions();
     _imported = rows.imported();
     _agentOf = {

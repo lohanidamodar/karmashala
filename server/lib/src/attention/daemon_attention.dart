@@ -182,11 +182,11 @@ class DaemonAttention {
           } else {
             _archived.remove(session.id);
           }
-          rows = true;
+          watched.sessionMoved(session.id);
           followUps = true;
         case SessionRowRemoved(:final id):
           _archived.remove(id);
-          rows = true;
+          watched.sessionMoved(id);
           followUps = true;
         case ImportedChanged() || ImportedRemoved():
           rows = true;
@@ -278,8 +278,8 @@ class DaemonAttention {
   /// at work or asking, or a usage limit whose reset is known.
   bool _waitsOnOthers(WatchedSession session) {
     if (usageLimitOf(session.openId) != null) return true;
-    for (final row in _sessions.getAll()) {
-      if (row.parentSessionId != session.openId || row.isArchived) continue;
+    for (final row in _sessions.childrenOf(session.openId)) {
+      if (row.isArchived) continue;
       switch (status.reportForOpenId(row.id)?.status) {
         case AgentActivityStatus.working ||
             AgentActivityStatus.awaitingApproval:
@@ -371,6 +371,9 @@ class _StoreRows implements WatchedRows {
 
   @override
   List<Session> sessions() => _sessions.getAll();
+
+  @override
+  Session? session(String id) => _sessions.getById(id);
 
   @override
   List<ImportedSession> imported() => _imported.getAll();
