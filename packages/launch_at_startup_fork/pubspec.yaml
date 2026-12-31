@@ -1,11 +1,12 @@
-# Local fork of launch_at_startup 0.5.1, wired via a dependency_override. The
-# published package is the newest there is and still pins `win32_registry ^2`,
+# Local fork of launch_at_startup 0.5.1, wired via a dependency_override. 0.5.1
+# pins `win32_registry ^2`,
 # which held `win32` at 5.x across the whole app and blocked device_info_plus
 # 13 and wakelock_plus 1.8. lib/ is upstream's, verbatim (MIT, see LICENSE),
 # except `src/app_auto_launcher_impl_windows.dart` — win32_registry 3 renamed
 # most of the API it used — and `windows.dart`, which exposes that class so a
-# test can drive it. Delete this directory and the override when upstream
-# ships a release on win32_registry 3.
+# test can drive it. Upstream 0.6.0 (December 2026) drops win32_registry for the
+# native plugin `nativeapi`: moving to it would retire this fork, but has not
+# been tried.
 name: launch_at_startup
 description: Local fork of launch_at_startup, built against win32_registry 3.
 version: 0.5.1+win32registry3
