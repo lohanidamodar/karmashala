@@ -67,6 +67,15 @@ void main() {
     );
   });
 
+  test('a reading that threw is taken again, not remembered', () async {
+    final access = LocalHostSessionAccess(
+      paths: paths,
+      executable: _ThrowsOnce(executableDirectory: home.path),
+    );
+    await expectLater(access.deployment(), throwsStateError);
+    expect((await access.deployment()).isReady, isFalse);
+  });
+
   test('and this very test run is one', () async {
     expect(Platform.environment['FLUTTER_TEST'], 'true');
   });
@@ -756,4 +765,17 @@ class _FakeProcess implements Process {
 
   @override
   bool kill([ProcessSignal signal = ProcessSignal.sigterm]) => true;
+}
+
+class _ThrowsOnce extends LocalHostExecutable {
+  _ThrowsOnce({required super.executableDirectory});
+
+  var _asked = false;
+
+  @override
+  File? locate() {
+    if (_asked) return null;
+    _asked = true;
+    throw StateError('the disk said no');
+  }
 }

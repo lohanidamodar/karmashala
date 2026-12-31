@@ -112,18 +112,26 @@ class LocalHostSessionAccess implements HostSessionAccess {
       // Memoised on the future, not the result: two panes opening at once must
       // share one measurement rather than racing two `serve` starts onto the
       // same lock.
-      _reading ??= _measure().then((reading) {
-        _logger.debug('local host: ${reading.status.name} — ${reading.reason}');
-        // A reading nobody could take is a moment, not a fact (§19): the next
-        // pane asks again rather than inheriting a busy one.
-        // An outdated host is asked again too: once its sessions end, the next
-        // pane is the moment to replace it.
-        if (reading.status == HostDeploymentStatus.unknown ||
-            reading.hostOutdated) {
+      _reading ??= _measure().then(
+        (reading) {
+          _logger.debug(
+            'local host: ${reading.status.name} — ${reading.reason}',
+          );
+          // A reading nobody could take is a moment, not a fact (§19): the next
+          // pane asks again rather than inheriting a busy one.
+          // An outdated host is asked again too: once its sessions end, the next
+          // pane is the moment to replace it.
+          if (reading.status == HostDeploymentStatus.unknown ||
+              reading.hostOutdated) {
+            _reading = null;
+          }
+          return _last = reading;
+        },
+        onError: (Object error, StackTrace stack) {
           _reading = null;
-        }
-        return _last = reading;
-      });
+          Error.throwWithStackTrace(error, stack);
+        },
+      );
 
   /// Forgets the reading, so the next pane measures again. Called when a dial
   /// fails: a remembered `ready` would send every later pane at a socket
