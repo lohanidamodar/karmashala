@@ -142,6 +142,19 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('a nudge that did not go says so', (tester) async {
+    await tester.pumpWidget(host(report(quietSince: since)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Quiet 15m'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Nudge…'));
+    await tester.pumpAndSettle();
+    // No server here to take it.
+    await tester.tap(find.text('Send'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Not sent: '), findsOneWidget);
+  });
+
   testWidgets('with no peek on offer, the menu leaves it out', (tester) async {
     await tester.pumpWidget(host(report(quietSince: since)));
     await tester.pumpAndSettle();

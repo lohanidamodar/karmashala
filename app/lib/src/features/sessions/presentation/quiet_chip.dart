@@ -11,6 +11,7 @@ import 'package:karmashala_ui/rows.dart' show compactAge;
 import 'package:karmashala_ui/tokens.dart';
 
 import '../../../core/util/clock_provider.dart';
+import '../../../core/util/failure_words.dart';
 import '../application/session_actions.dart';
 import '../application/session_input.dart' show newSessionInputId;
 import '../application/session_providers.dart';
@@ -227,6 +228,9 @@ Future<void> runQuietAction(
     case 'peek':
       onPeek?.call();
     case 'nudge':
+      // Read first: the chip goes once the session is quiet no more.
+      final messenger = ScaffoldMessenger.maybeOf(context);
+      final actions = ref.read(sessionActionsProvider);
       final ok = await showConfirmDialog(
         context,
         title: 'Nudge "$title"?',
@@ -234,13 +238,17 @@ Future<void> runQuietAction(
         confirmLabel: 'Send',
       );
       if (!ok) return;
-      await ref
-          .read(sessionActionsProvider)
-          .continueSession(
-            sessionId,
-            kQuietNudgeText,
-            requestId: newSessionInputId(),
-          );
+      try {
+        await actions.continueSession(
+          sessionId,
+          kQuietNudgeText,
+          requestId: newSessionInputId(),
+        );
+      } on Object catch (error) {
+        messenger?.showSnackBar(
+          SnackBar(content: Text('Not sent: ${describeFailure(error)}')),
+        );
+      }
     case 'stop':
       ref.read(turnStopsProvider.notifier).pressed(sessionId);
       final why = await ref.read(sessionTurnInterruptProvider)(sessionId);

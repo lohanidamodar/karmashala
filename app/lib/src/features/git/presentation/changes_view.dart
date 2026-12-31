@@ -1,3 +1,4 @@
+import '../../../core/util/failure_words.dart';
 import '../data/git_data.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -193,6 +194,7 @@ class _AbortMergeButton extends ConsumerWidget {
     EnvironmentPath checkout,
   ) async {
     final messenger = ScaffoldMessenger.of(context);
+    final git = ref.read(gitDataProvider);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -218,10 +220,18 @@ class _AbortMergeButton extends ConsumerWidget {
     );
     if (confirmed != true) return;
 
-    final restored = await ref.read(gitDataProvider).abortMerge(checkout);
+    final bool restored;
+    try {
+      restored = await git.abortMerge(checkout);
+    } on Object catch (error) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('Merge not aborted: ${describeFailure(error)}')),
+      );
+      return;
+    }
     // Only on the half that rewrote files; an abort that found nothing to undo
     // changed no file.
-    if (restored) ref.invalidate(repositoryChangesProvider);
+    if (restored && context.mounted) ref.invalidate(repositoryChangesProvider);
     messenger.showSnackBar(
       SnackBar(
         content: Text(

@@ -219,6 +219,22 @@ void main() {
     },
   );
 
+  testWidgets('an abort git refuses says why', (tester) async {
+    server.gitWork.refusals[GitAbortMerge.name] = const DataRefused(
+      DataRefusalCode.failed,
+      'fatal: Entry lib/a.dart not uptodate. Cannot merge.',
+    );
+    await pump(tester, changes: [conflicted]);
+
+    await tester.tap(find.byTooltip('Abort merge'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Abort merge').last);
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('not uptodate'), findsOneWidget);
+    expect(find.textContaining('Merge aborted'), findsNothing);
+  });
+
   testWidgets('a conflicted file is rendered as one, and says which kind', (
     tester,
   ) async {
