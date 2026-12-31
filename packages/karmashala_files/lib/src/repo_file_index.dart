@@ -295,6 +295,9 @@ class RepoFileIndex {
       List<FileEntry> entries;
       try {
         entries = await space.list(directory, details: false);
+      } on FileUnreachableException {
+        // Nothing was learned, so an empty list must not pass for the tree.
+        return _keepPartial(root, separator, files, directories, elapsed);
       } on Object {
         // A folder we cannot read is not an error worth surfacing; a file we
         // cannot see is simply not findable.

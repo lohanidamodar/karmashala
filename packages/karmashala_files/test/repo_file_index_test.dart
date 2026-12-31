@@ -135,6 +135,19 @@ void main() {
       expect(found.separator, '/');
       expect(found.pathOf(box, 'lib/b.dart').path, '/home/me/app/lib/b.dart');
     });
+
+    test('a dropped connection is not an empty checkout', () async {
+      final files = FakeRemoteFiles()..addFile('/a.txt', [1]);
+      final space = _Listed(files);
+      final index = build(spaces: {'ssh:box': space});
+      const box = EnvironmentPath(environmentId: 'ssh:box', path: '/');
+      expect(paths(await index.index(box)), ['a.txt']);
+
+      files.offline = true;
+      index.touch(box);
+      expect(paths(await index.index(box)), ['a.txt']);
+      expect(index.isFresh(box), isFalse, reason: 'the next ask looks again');
+    });
   });
 
   group('freshness', () {
@@ -518,6 +531,7 @@ class _Listed extends SftpFileSpace {
     EnvironmentPath directory, {
     bool details = true,
   }) async {
+    if (remote.offline) throw const FileUnreachableException('lost');
     final prefix = directory.path.endsWith('/')
         ? directory.path
         : '${directory.path}/';
