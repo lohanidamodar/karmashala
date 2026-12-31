@@ -17,6 +17,7 @@ import 'package:agent_cli/src/process/process_handle.dart';
 import 'package:agent_cli/src/process/path_translator.dart';
 import 'package:agent_cli/src/process/process_spawner.dart';
 import 'package:agent_cli/src/process/wsl_command_runner.dart';
+import 'package:agent_cli/src/process/wsl_share.dart';
 import 'package:test/test.dart';
 
 import '../support/fake_command_runner.dart';
@@ -222,6 +223,13 @@ void main() {
       } on ProcessException {
         distribution = null;
       }
+      if (distribution == null) return;
+      // The locator settles which share name answers, as it does for the
+      // paths production hands to this I/O.
+      await CliStoreLocator(
+        runnerFor: (id) =>
+            WslCommandRunner(environmentId: id, distribution: distribution!),
+      ).locate([windows, wslEnv(distribution!)]);
     });
 
     Future<String> sh(
@@ -261,7 +269,7 @@ void main() {
       spawner = IsolateProcessSpawner();
       dir = (await sh('mktemp -d /tmp/karmashala-wsl-auth-test.XXXXXX')).trim();
       expect(dir, startsWith('/tmp/karmashala-wsl-auth-test.'));
-      unc = '\\\\wsl.localhost\\$distribution${dir.replaceAll('/', r'\')}';
+      unc = '${WslShare.rootOf(distribution!)}${dir.replaceAll('/', r'\')}';
       final env = wslEnv(distribution!);
       final real = WslCommandRunner(
         environmentId: env.id,
