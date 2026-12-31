@@ -12,6 +12,7 @@ import 'package:karmashala/src/features/overview/application/overview_prefs.dart
 import 'package:karmashala/src/features/overview/application/overview_providers.dart';
 import 'package:karmashala_data_protocol/karmashala_data_protocol.dart'
     show SessionsArchived;
+import 'package:karmashala_session/delivery.dart';
 import 'package:karmashala_ui/menus.dart';
 import 'package:karmashala/src/features/sessions/application/session_actions.dart';
 import 'package:karmashala/src/features/sessions/application/session_prompt_answers.dart';
@@ -21,9 +22,10 @@ import 'package:karmashala_agent_status/karmashala_agent_status.dart';
 import 'mission_fixture.dart';
 
 class _SpyActions extends SessionActions {
-  _SpyActions(super.ref, this.sent, [this.archived]);
+  _SpyActions(super.ref, this.sent, [this.archived, this.requestIds]);
 
   final List<(String, String)> sent;
+  final List<String?>? requestIds;
   final List<List<String>>? archived;
 
   @override
@@ -37,7 +39,10 @@ class _SpyActions extends SessionActions {
     String sessionId,
     String text, {
     String? requestId,
-  }) async => sent.add((sessionId, text));
+  }) async {
+    sent.add((sessionId, text));
+    requestIds?.add(requestId);
+  }
 }
 
 class _Recorder implements PromptAnswering {
@@ -204,8 +209,10 @@ void main() {
     final sent = <(String, String)>[];
     final archived = <List<String>>[];
     final stopped = <String>[];
+    final requestIds = <String?>[];
 
     setUp(() async {
+      requestIds.clear();
       sent.clear();
       archived.clear();
       stopped.clear();
@@ -247,6 +254,9 @@ void main() {
           for (final s in MissionFixture.realisticSessions())
             if (s.id == 'ks-release') s,
         ],
+        merges: const {
+          'r21': (OfferedAction(DeliveryAction.merge, isPrimary: true), 'main'),
+        },
       ),
       prefsDir: dir,
       size: size,
@@ -254,7 +264,7 @@ void main() {
       waiting: true,
       overrides: [
         sessionActionsProvider.overrideWith(
-          (ref) => _SpyActions(ref, sent, archived),
+          (ref) => _SpyActions(ref, sent, archived, requestIds),
         ),
         // The chat's Stop: the very provider a batch Stop goes through.
         sessionTurnInterruptProvider.overrideWithValue((id) async {
@@ -325,6 +335,27 @@ void main() {
         [('r21', 'ok'), ('r22', 'ok')],
       );
       expect(bar, findsNothing);
+      await unmountMission(tester);
+    });
+
+    testWidgets('Merge asks each agent under a request id of its own', (
+      tester,
+    ) async {
+      await pump(tester);
+      await pick(tester, 'r21');
+      await tester.tap(find.byKey(const ValueKey('overview-batch-actions')));
+      await settleMission(tester);
+      await tester.tap(find.byKey(const ValueKey('overview-batch-verb:merge')));
+      await settleMission(tester);
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('Merge 1'),
+        ),
+      );
+      await settleMission(tester);
+      expect(sent, [('r21', DeliveryAction.merge.prompt)]);
+      expect(requestIds.single, isNotNull);
       await unmountMission(tester);
     });
 

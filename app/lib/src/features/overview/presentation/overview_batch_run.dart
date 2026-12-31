@@ -10,6 +10,7 @@ import '../../explorer/application/agent_states.dart';
 import '../../sessions/application/delivery_providers.dart';
 import '../../sessions/application/session_actions.dart';
 import '../../sessions/application/session_detach.dart';
+import '../../sessions/application/session_input.dart' show newSessionInputId;
 import '../../sessions/application/session_turn_interrupt.dart';
 import '../../sessions/presentation/archive_session_action.dart';
 import '../../sessions/presentation/end_session_action.dart';
@@ -155,7 +156,9 @@ Future<String?> _runOne(
         if (merge == null || !merge.isEnabled || prompt == null) {
           return 'nothing to merge';
         }
-        await ref.read(sessionActionsProvider).continueSession(id, prompt);
+        await ref
+            .read(sessionActionsProvider)
+            .continueSession(id, prompt, requestId: newSessionInputId());
         return null;
       case OverviewBatchVerb.pin:
       case OverviewBatchVerb.unpin:
