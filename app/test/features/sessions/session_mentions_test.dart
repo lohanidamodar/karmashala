@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:io';
 
 import 'package:agent_cli/process.dart';
@@ -64,6 +65,29 @@ class _FakeReads implements MentionReads {
   Future<String?> lastAnswer(String id) async => 'answer of $id';
 }
 
+/// Counts how often the files are walked.
+class _CountedFiles extends ListBase<String> {
+  _CountedFiles(this._files);
+
+  final List<String> _files;
+  int walks = 0;
+
+  @override
+  Iterator<String> get iterator {
+    walks++;
+    return _files.iterator;
+  }
+
+  @override
+  int get length => _files.length;
+  @override
+  set length(int value) => throw UnsupportedError('fixed');
+  @override
+  String operator [](int index) => _files[index];
+  @override
+  void operator []=(int index, String value) => throw UnsupportedError('fixed');
+}
+
 List<String> _inserts(List<ComposerMentionOption> options) => [
   for (final o in options) o.insert,
 ];
@@ -105,6 +129,27 @@ void main() {
       expect(all, isNot(contains('@secrets.env')));
 
       expect(_inserts(await mentions.options('te')), contains('@terminal:'));
+    });
+
+    test('the files are sorted from the ignored once, not per key', () async {
+      final walked = _CountedFiles(reads.files_);
+      reads.files_ = walked;
+      await mentions.options('c');
+      final once = walked.walks;
+      await mentions.options('co');
+      expect(
+        _inserts(await mentions.options('comp')),
+        contains('@app/lib/src/composer.dart'),
+      );
+      expect(walked.walks, once);
+
+      // A new answer, or a new .gitignore, is read again.
+      reads.files_ = ['app/lib/composition.dart'];
+      expect(_inserts(await mentions.options('comp')), [
+        '@app/lib/composition.dart',
+      ]);
+      reads.gitignore = '*.dart\n';
+      expect(_inserts(await mentions.options('comp')), isEmpty);
     });
 
     test('a kind lists its own entries, filtered', () async {
@@ -326,6 +371,11 @@ void main() {
         );
         expect(all.where((i) => i.contains('build')), isEmpty);
         expect(server.filesWork.kinds, contains('files.index'));
+        // The .gitignore is read with the walk, not at each key.
+        expect(
+          server.filesWork.kinds.where((kind) => kind == 'files.read'),
+          hasLength(1),
+        );
       });
     }
   });

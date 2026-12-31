@@ -23,26 +23,38 @@ class _SessionMentionReads implements MentionReads {
   final Ref _ref;
   final String _sessionId;
 
+  /// The last answer, by the walk it came from: the index answers the same
+  /// list until the checkout moves.
+  (List<IndexedFile>, ({List<String> files, String? gitignore}))? _last;
+
   @override
   Future<({List<String> files, String? gitignore})> files() async {
     final root = sessionWorkingDirectory(_ref, _sessionId);
     if (root == null) return (files: const <String>[], gitignore: null);
     final indexed = await _ref.read(repoFileIndexProvider).index(root);
+    if (_last case (final walk, final answer)? when identical(walk, indexed)) {
+      return answer;
+    }
     String? gitignore;
+    var readAll = true;
     for (final file in indexed) {
       if (file.relativePath != '.gitignore') continue;
       try {
         final bytes = await _ref.read(filesClientProvider).read(file.path);
         gitignore = utf8.decode(bytes, allowMalformed: true);
       } on Object {
-        // Unreadable: nothing is hidden, which is the safe way round.
+        // Unreadable: nothing is hidden, which is the safe way round. Asked
+        // again at the next key.
+        readAll = false;
       }
       break;
     }
-    return (
+    final answer = (
       files: [for (final file in indexed) file.relativePath],
       gitignore: gitignore,
     );
+    if (readAll) _last = (indexed, answer);
+    return answer;
   }
 
   @override

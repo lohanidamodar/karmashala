@@ -261,8 +261,15 @@ class SessionMentions implements ComposerMentions {
     ].take(shown).toList();
   }
 
-  Future<List<ComposerMentionOption>> _paths(String query) async {
-    final (:files, :gitignore) = await _reads.files();
+  /// The paths last offered, kept while [MentionReads.files] answers the same
+  /// list: every rule on every file is too much to run at each key.
+  ({List<String> files, String? gitignore, Set<String> paths})? _walked;
+
+  Set<String> _pathsOf(List<String> files, String? gitignore) {
+    if (_walked case final last?
+        when identical(last.files, files) && last.gitignore == gitignore) {
+      return last.paths;
+    }
     final ignored = GitignoreRules.parse(gitignore ?? '');
     final paths = <String>{};
     for (final file in files) {
@@ -274,6 +281,13 @@ class SessionMentions implements ComposerMentions {
         cut = file.lastIndexOf('/', cut - 1);
       }
     }
+    _walked = (files: files, gitignore: gitignore, paths: paths);
+    return paths;
+  }
+
+  Future<List<ComposerMentionOption>> _paths(String query) async {
+    final (:files, :gitignore) = await _reads.files();
+    final paths = _pathsOf(files, gitignore);
     final scored = <(String, double)>[];
     for (final path in paths) {
       if (query.isEmpty) {
