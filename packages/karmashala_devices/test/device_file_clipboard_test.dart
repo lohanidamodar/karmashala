@@ -228,5 +228,32 @@ void main() {
         endsWith('$sepनेपाली.txt'),
       );
     });
+
+    test('a name Windows refuses is changed only there', () {
+      String on(String name) => hostFileName(name, windows: true);
+      expect(on('log 10:30?.txt'), 'log 10-30-.txt');
+      expect(on(r'a\b'), 'a-b');
+      expect(on('notes. '), 'notes');
+      expect(on('...'), 'file');
+      expect(on('con.txt'), 'con-.txt');
+      expect(on('COM1'), 'COM1-');
+      expect(on('console.txt'), 'console.txt');
+      expect(on('.nomedia'), '.nomedia');
+      expect(hostFileName('log 10:30?.txt', windows: false), 'log 10:30?.txt');
+    });
+
+    test('a saved file never takes a name in use', () async {
+      final dir = await Directory.systemTemp.createTemp('free-name');
+      addTearDown(() => dir.delete(recursive: true));
+      String free(String name) =>
+          freeHostPath(dir.path, name).substring(dir.path.length + 1);
+      expect(free('a.txt'), 'a.txt');
+      File('${dir.path}/a.txt').writeAsStringSync('mine');
+      expect(free('a.txt'), 'a-2.txt');
+      Directory('${dir.path}/a-2.txt').createSync();
+      expect(free('a.txt'), 'a-3.txt');
+      File('${dir.path}/.nomedia').writeAsStringSync('');
+      expect(free('.nomedia'), '.nomedia-2');
+    });
   });
 }

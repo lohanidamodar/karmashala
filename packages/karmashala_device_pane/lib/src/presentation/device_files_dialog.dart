@@ -28,8 +28,18 @@ class DeviceFilesDialog extends ConsumerStatefulWidget {
     this.host = const PlatformHostClipboard(),
     this.temporaryDirectory,
     this.makeDirectory = makeHostDirectory,
+    this.pickDirectory = pickDeviceDirectory,
     super.key,
   });
+
+  /// Asks where on this computer to save. A seam: a test shows no picker.
+  final Future<String?> Function({
+    required String what,
+    BuildContext? context,
+    String? startNear,
+    String? confirmButtonText,
+  })
+  pickDirectory;
 
   final AndroidDevice device;
 
@@ -229,7 +239,7 @@ class _DeviceFilesDialogState extends ConsumerState<DeviceFilesDialog> {
     // A directory to save into, not a save dialog: `file_selector`'s save
     // sheet is the one piece of this not dependable on every desktop.
     // adb runs on this device, so the copy lands in this device's folders.
-    final directory = await pickDeviceDirectory(
+    final directory = await widget.pickDirectory(
       context: context,
       // Nothing here knows a folder on this computer worth suggesting; the
       // fallback chain picks one that exists rather than the shell's own MRU.
@@ -243,7 +253,7 @@ class _DeviceFilesDialogState extends ConsumerState<DeviceFilesDialog> {
       final moved = await driver
           .pullFile(
             devicePath: entry.path,
-            hostPath: p.join(directory, entry.name),
+            hostPath: freeHostPath(directory, entry.name),
           )
           .timeout(transferTimeout);
       if (!mounted) return;
