@@ -56,6 +56,43 @@ class _Queue<T> {
 
 void main() {
   group('AcpPeer', () {
+    test('an error that is not an object is still an error', () async {
+      final side = RawSide();
+      final seen = side.next();
+      final result = side.peer.call('initialize', null);
+      await seen;
+      side.send({'jsonrpc': '2.0', 'id': 1, 'error': 'out of tokens'});
+      await expectLater(
+        result,
+        throwsA(
+          isA<AcpRpcError>().having(
+            (e) => e.message,
+            'message',
+            contains('out of tokens'),
+          ),
+        ),
+      );
+      await side.peer.close();
+    });
+
+    test('a value that is not JSON fails its message, not the peer', () async {
+      final side = RawSide();
+      final request = side.peer.requests.first;
+      side.send({'jsonrpc': '2.0', 'id': 7, 'method': 'x'});
+      final answer = side.next();
+      (await request).respond({'at': DateTime.utc(2026)});
+      expect((await answer)['error'], isA<Map<String, Object?>>());
+
+      await expectLater(
+        side.peer.call('y', {'at': DateTime.utc(2026)}),
+        throwsA(isA<AcpRpcError>()),
+      );
+      final alive = side.next();
+      side.peer.notify('still-here', null);
+      expect((await alive)['method'], 'still-here');
+      await side.peer.close();
+    });
+
     test('a call is one line with jsonrpc, a fresh id and params, and the '
         'answer with that id completes it', () async {
       final side = RawSide();

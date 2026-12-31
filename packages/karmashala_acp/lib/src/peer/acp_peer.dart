@@ -178,6 +178,11 @@ class AcpPeer {
     final error = message.object('error');
     if (error != null) {
       pending.completer.completeError(AcpRpcError.fromJson(error));
+    } else if (message['error'] case final Object odd) {
+      // Not the object it should be, and still a refusal.
+      pending.completer.completeError(
+        AcpRpcError(JsonRpcErrorCodes.internalError, '$odd'),
+      );
     } else {
       pending.completer.complete(message['result']);
     }
@@ -197,13 +202,36 @@ class AcpPeer {
 
   void _send(JsonMap message) {
     if (_closed) return;
+    final String line;
+    try {
+      line = jsonEncode(message);
+    } on JsonUnsupportedObjectError catch (error) {
+      _unsendable(message, error);
+      return;
+    }
     // jsonEncode escapes every newline inside strings, so one message is
     // always one line.
     try {
-      _output.add(utf8.encode('${jsonEncode(message)}\n'));
+      _output.add(utf8.encode('$line\n'));
     } catch (_) {
       // The sink is gone: the process ended under us. Wind down.
       unawaited(close());
+    }
+  }
+
+  /// A value of ours that is not JSON fails the one message it was in: the
+  /// other side is still there.
+  void _unsendable(JsonMap message, JsonUnsupportedObjectError error) {
+    final id = message['id'];
+    if (id == null) return;
+    final why = 'not JSON: ${error.unsupportedObject.runtimeType}';
+    if (message.containsKey('method')) {
+      _pending
+          .remove(id)
+          ?.completer
+          .completeError(AcpRpcError(JsonRpcErrorCodes.internalError, why));
+    } else {
+      _replyError(id, JsonRpcErrorCodes.internalError, why, null);
     }
   }
 
