@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:launch_at_startup/src/app_auto_launcher.dart';
+import 'package:launch_at_startup/src/startup_registry.dart';
 import 'package:win32_registry/win32_registry.dart';
 
 bool isRunningInMsix(String packageName) {
@@ -17,10 +18,11 @@ class AppAutoLauncherImplWindows extends AppAutoLauncher {
     required super.appName,
     required String appPath,
     List<String> args = const [],
-    this.runKeyPath = defaultRunKeyPath,
-    this.startupApprovedKeyPath = defaultStartupApprovedKeyPath,
+    this.registry = const StartupRegistry(),
   }) : super(appPath: appPath, args: args) {
-    _registryValue = args.isEmpty ? appPath : '$appPath ${args.join(' ')}';
+    final tail = args.isEmpty ? '' : ' ${args.join(' ')}';
+    _registryValue = '"$appPath"$tail';
+    _unquotedValue = '$appPath$tail';
   }
 
   static const String defaultRunKeyPath =
@@ -28,59 +30,45 @@ class AppAutoLauncherImplWindows extends AppAutoLauncher {
   static const String defaultStartupApprovedKeyPath =
       r'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run';
 
-  /// Fork-only: a test drives the whole sequence against a scratch key rather
-  /// than the machine's real autostart entries.
-  final String runKeyPath;
-  final String startupApprovedKeyPath;
+  final StartupRegistry registry;
 
   late String _registryValue;
 
-  static const int _startupApprovedRegKeyBytesLength = 12;
+  /// What upstream, and this app before it quoted the path, wrote: it still
+  /// starts the app, so it still counts as enabled.
+  late String _unquotedValue;
 
-  /// Upstream opened every key with `KEY_ALL_ACCESS`, which also asks for
-  /// WRITE_DAC and WRITE_OWNER, and never closed the handle it opened.
-  T _withKey<T>(
-    String path,
-    RegistryAccess access,
-    T Function(RegistryKey key) body,
-  ) {
-    final key = CURRENT_USER.open(
-      path,
-      config: RegistryOpenConfig(access: access),
-    );
-    try {
-      return body(key);
-    } finally {
-      key.close();
-    }
-  }
+  static const int _startupApprovedRegKeyBytesLength = 12;
 
   @override
   Future<bool> isEnabled() async {
-    final String? value = _withKey(
-      runKeyPath,
-      RegistryAccess.read,
-      (key) => key.getString(appName),
-    );
-    return value == _registryValue && await _isStartupApproved();
+    final value = switch (registry.read(defaultRunKeyPath, appName)) {
+      StringValue(:final value) || UnexpandedStringValue(:final value) => value,
+      _ => null,
+    };
+    return (value == _registryValue || value == _unquotedValue) &&
+        _isStartupApproved();
   }
 
   @override
   Future<bool> enable() async {
-    _withKey(
-      runKeyPath,
-      RegistryAccess.readWrite,
-      (key) => key.setValue(appName, RegistryValue.string(_registryValue)),
+    registry.write(
+      defaultRunKeyPath,
+      appName,
+      RegistryValue.string(_registryValue),
+      create: true,
     );
 
     final bytes = Uint8List(_startupApprovedRegKeyBytesLength);
     // "2" as a first byte in this register means that the autostart is enabled
     bytes[0] = 2;
 
-    _withKey(
-      startupApprovedKeyPath,
-      RegistryAccess.readWrite,
-      (key) => key.setValue(appName, RegistryValue.binary(bytes)),
+    registry.write(
+      defaultStartupApprovedKeyPath,
+      appName,
+      RegistryValue.binary(bytes),
+      // A new Windows profile has no such key until something is approved.
+      create: true,
     );
 
     return true;
@@ -88,38 +76,22 @@ class AppAutoLauncherImplWindows extends AppAutoLauncher {
 
   @override
   Future<bool> disable() async {
-    _removeValue(runKeyPath);
-    _removeValue(startupApprovedKeyPath);
+    _removeValue(defaultRunKeyPath);
+    _removeValue(defaultStartupApprovedKeyPath);
     return true;
   }
 
   // https://renenyffenegger.ch/notes/Windows/registry/tree/HKEY_CURRENT_USER/Software/Microsoft/Windows/CurrentVersion/Explorer/StartupApproved/Run/index
   // Odd first byte will prevent the app from autostarting
   // Empty or any other value will allow the app to autostart
-  Future<bool> _isStartupApproved() async {
-    final value = _withKey(
-      startupApprovedKeyPath,
-      RegistryAccess.read,
-      (key) => key.getBinary(appName),
-    );
-
-    if (value == null) {
-      return true;
-    }
-
-    if (value.isEmpty) {
-      return true;
-    }
-
-    return value[0].isEven;
-  }
+  bool _isStartupApproved() =>
+      switch (registry.read(defaultStartupApprovedKeyPath, appName)) {
+        BinaryValue(:final value) when value.isNotEmpty => value[0].isEven,
+        _ => true,
+      };
 
   void _removeValue(String path) {
-    _withKey(path, RegistryAccess.readWrite, (key) {
-      if (key.getValue(appName) != null) {
-        key.removeValue(appName);
-      }
-    });
+    if (registry.read(path, appName) != null) registry.remove(path, appName);
   }
 }
 
@@ -146,7 +118,8 @@ class AppAutoLauncherImplWindowsMsix extends AppAutoLauncher {
 
   @override
   Future<bool> enable() async {
-    final String script = '''
+    final String script =
+        '''
     \$TargetPath = "$appPath"
     \$ShortcutFile = "\$env:APPDATA\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\$appName.lnk"
     \$WScriptShell = New-Object -ComObject WScript.Shell
@@ -165,7 +138,8 @@ class AppAutoLauncherImplWindowsMsix extends AppAutoLauncher {
   @override
   Future<bool> disable() async {
     if (_shortcutFile.existsSync()) {
-      final String script = '''
+      final String script =
+          '''
     Remove-Item -Path "\$env:APPDATA\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\$appName.lnk"
   ''';
       final result = Process.runSync('powershell', ['-Command', script]);

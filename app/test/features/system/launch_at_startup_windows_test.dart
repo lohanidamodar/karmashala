@@ -1,92 +1,132 @@
 @TestOn('windows')
 library;
 
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:launch_at_startup/windows.dart';
 import 'package:win32_registry/win32_registry.dart';
 
-/// The registry writes behind "start Karmashala at login", driven against a
-/// scratch key under `HKCU\Software` rather than the machine's real autostart:
-/// the byte protocol and the win32_registry 3 calls are what can break, and
-/// neither needs the real key to be exercised.
+const _run = AppAutoLauncherImplWindows.defaultRunKeyPath;
+const _approved = AppAutoLauncherImplWindows.defaultStartupApprovedKeyPath;
+
+/// A registry in memory, as strict as Windows' own: a write to a key that is
+/// not there fails unless it is asked to make it.
+class _FakeRegistry implements StartupRegistry {
+  _FakeRegistry(Iterable<String> keys)
+    : keys = {for (final key in keys) key: {}};
+
+  final Map<String, Map<String, RegistryValue>> keys;
+
+  @override
+  RegistryValue? read(String path, String name) => keys[path]?[name];
+
+  @override
+  void write(
+    String path,
+    String name,
+    RegistryValue value, {
+    bool create = false,
+  }) {
+    if (create) keys.putIfAbsent(path, () => {});
+    _key(path)[name] = value;
+  }
+
+  @override
+  void remove(String path, String name) {
+    if (_key(path).remove(name) == null) throw StateError('no value $name');
+  }
+
+  Map<String, RegistryValue> _key(String path) =>
+      keys[path] ?? (throw StateError('no key $path'));
+}
+
+/// The registry writes behind "start Karmashala at login", against a fake:
+/// never the machine's own registry.
 void main() {
   const appName = 'Karmashala';
-  const appPath = r'C:\Karmashala\karmashala.exe';
+  const appPath = r'C:\Users\A B\Karmashala\karmashala.exe';
 
-  late String root;
-  late String runPath;
-  late String approvedPath;
+  late _FakeRegistry registry;
 
-  setUp(() {
-    root = r'Software\KarmashalaAutostartTest' '${pid}_${_counter++}';
-    runPath = '$root\\Run';
-    approvedPath = '$root\\StartupApproved';
-    CURRENT_USER.create(runPath).close();
-    CURRENT_USER.create(approvedPath).close();
-  });
-
-  tearDown(() {
-    final software = CURRENT_USER.open(
-      'Software',
-      config: const RegistryOpenConfig(access: RegistryAccess.readWrite),
-    );
-    try {
-      software.removeSubkey(root.substring('Software\\'.length));
-    } finally {
-      software.close();
-    }
-  });
+  setUp(() => registry = _FakeRegistry([_run, _approved]));
 
   AppAutoLauncherImplWindows launcher({List<String> args = const []}) =>
       AppAutoLauncherImplWindows(
         appName: appName,
         appPath: appPath,
         args: args,
-        runKeyPath: runPath,
-        startupApprovedKeyPath: approvedPath,
+        registry: registry,
       );
 
-  String? runValue() => _read(runPath, (key) => key.getString(appName));
-  Uint8List? approvedValue() =>
-      _read(approvedPath, (key) => key.getBinary(appName));
+  RegistryValue? runValue() => registry.read(_run, appName);
+  RegistryValue? approvedValue() => registry.read(_approved, appName);
 
   test('an app that was never enabled reads as disabled', () async {
     expect(await launcher().isEnabled(), isFalse);
   });
 
-  test('enable writes the executable path and marks it approved', () async {
+  test('enable writes the quoted path and marks it approved', () async {
     await launcher().enable();
 
-    expect(runValue(), appPath);
-    final approved = approvedValue();
-    expect(approved, isNotNull);
-    expect(approved!.first, 2, reason: 'an even first byte means enabled');
+    expect(runValue(), const RegistryValue.string('"$appPath"'));
+    expect(
+      approvedValue(),
+      RegistryValue.binary(Uint8List(12)..[0] = 2),
+      reason: 'an even first byte means enabled',
+    );
     expect(await launcher().isEnabled(), isTrue);
   });
 
-  test('args are appended to the stored command', () async {
+  test('args follow the quoted path', () async {
     await launcher(args: const ['--silent']).enable();
 
-    expect(runValue(), '$appPath --silent');
+    expect(runValue(), const RegistryValue.string('"$appPath" --silent'));
     expect(await launcher(args: const ['--silent']).isEnabled(), isTrue);
     // The same executable under different args is a different command line.
     expect(await launcher().isEnabled(), isFalse);
   });
 
-  test('an odd approval byte reads as disabled, as Task Manager writes it',
-      () async {
-    await launcher().enable();
-    _write(approvedPath, (key) {
-      final bytes = Uint8List(12)..[0] = 3;
-      key.setValue(appName, RegistryValue.binary(bytes));
-    });
+  test('an unquoted entry an older version wrote still counts', () async {
+    registry.write(_run, appName, const RegistryValue.string(appPath));
+    expect(await launcher().isEnabled(), isTrue);
+    expect(await launcher(args: const ['--silent']).isEnabled(), isFalse);
 
-    expect(runValue(), appPath, reason: 'the Run value is left alone');
+    await launcher().enable();
+    expect(runValue(), const RegistryValue.string('"$appPath"'));
+
+    registry.write(_run, appName, const RegistryValue.string(appPath));
+    await launcher().disable();
+    expect(runValue(), isNull);
+  });
+
+  test('a profile without the approval key can be turned on and off', () async {
+    registry.keys.remove(_approved);
+    await launcher().disable();
+    expect(await launcher().isEnabled(), isFalse);
+
+    await launcher().enable();
+    expect(await launcher().isEnabled(), isTrue);
+    expect(approvedValue(), isNotNull);
+
+    await launcher().disable();
     expect(await launcher().isEnabled(), isFalse);
   });
+
+  test(
+    'an odd approval byte reads as disabled, as Task Manager writes it',
+    () async {
+      await launcher().enable();
+      registry.write(
+        _approved,
+        appName,
+        RegistryValue.binary(Uint8List(12)..[0] = 3),
+      );
+
+      expect(runValue(), isNotNull, reason: 'the Run value is left alone');
+      expect(await launcher().isEnabled(), isFalse);
+    },
+  );
 
   test('disable removes both values', () async {
     await launcher().enable();
@@ -103,36 +143,10 @@ void main() {
   });
 
   test('the defaults are the keys Windows reads at login', () {
+    expect(_run, r'Software\Microsoft\Windows\CurrentVersion\Run');
     expect(
-      AppAutoLauncherImplWindows.defaultRunKeyPath,
-      r'Software\Microsoft\Windows\CurrentVersion\Run',
-    );
-    expect(
-      AppAutoLauncherImplWindows.defaultStartupApprovedKeyPath,
+      _approved,
       r'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run',
     );
   });
-}
-
-int _counter = 0;
-
-T _read<T>(String path, T Function(RegistryKey key) body) {
-  final key = CURRENT_USER.open(path);
-  try {
-    return body(key);
-  } finally {
-    key.close();
-  }
-}
-
-void _write(String path, void Function(RegistryKey key) body) {
-  final key = CURRENT_USER.open(
-    path,
-    config: const RegistryOpenConfig(access: RegistryAccess.readWrite),
-  );
-  try {
-    body(key);
-  } finally {
-    key.close();
-  }
 }

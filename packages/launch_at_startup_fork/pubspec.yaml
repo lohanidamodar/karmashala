@@ -3,7 +3,9 @@
 # which held `win32` at 5.x across the whole app and blocked device_info_plus
 # 13 and wakelock_plus 1.8. lib/ is upstream's, verbatim (MIT, see LICENSE),
 # except `src/app_auto_launcher_impl_windows.dart` — win32_registry 3 renamed
-# most of the API it used — and `windows.dart`, which exposes that class so a
+# most of the API it used, the path is quoted, a missing key is made, and the
+# calls sit behind `src/startup_registry.dart` — and `windows.dart`, which
+# exposes that class so a
 # test can drive it. Upstream 0.6.0 (December 2026) drops win32_registry for the
 # native plugin `nativeapi`: moving to it would retire this fork, but has not
 # been tried.
