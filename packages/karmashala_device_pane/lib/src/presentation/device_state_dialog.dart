@@ -99,18 +99,45 @@ class _DeviceStateDialogState extends State<_DeviceStateDialog> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    Widget row(String label, Widget control) => Padding(
-      padding: const EdgeInsets.only(bottom: Insets.sm),
-      child: Row(
-        children: [
-          SizedBox(
-            width: _labelWidth,
-            child: Text(label, style: theme.textTheme.bodySmall),
-          ),
-          Expanded(child: control),
-        ],
-      ),
-    );
+    // On a phone each label sits above its control, and buttons below the
+    // field they act on.
+    final compact = WidthClass.of(MediaQuery.sizeOf(context).width).isCompact;
+    Widget row(String label, Widget control) {
+      final name = Text(label, style: theme.textTheme.bodySmall);
+      return Padding(
+        padding: const EdgeInsets.only(bottom: Insets.sm),
+        child: compact
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [name, control],
+              )
+            : Row(
+                children: [
+                  SizedBox(width: _labelWidth, child: name),
+                  Expanded(child: control),
+                ],
+              ),
+      );
+    }
+
+    Widget fieldWith(Widget field, List<Widget> buttons) => compact
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              field,
+              OverflowBar(
+                alignment: MainAxisAlignment.end,
+                overflowAlignment: OverflowBarAlignment.end,
+                children: buttons,
+              ),
+            ],
+          )
+        : Row(
+            children: [
+              Expanded(child: field),
+              ...buttons,
+            ],
+          );
     Widget menu<T>(
       List<T> values,
       String Function(T) name,
@@ -183,18 +210,16 @@ class _DeviceStateDialogState extends State<_DeviceStateDialog> {
             ),
             row(
               'Locale',
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _locale,
-                      style: theme.textTheme.bodySmall,
-                      decoration: const InputDecoration(
-                        isDense: true,
-                        hintText: 'fr-FR',
-                      ),
-                    ),
+              fieldWith(
+                TextField(
+                  controller: _locale,
+                  style: theme.textTheme.bodySmall,
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    hintText: 'fr-FR',
                   ),
+                ),
+                [
                   TextButton(
                     onPressed: _busy
                         ? null
@@ -208,18 +233,16 @@ class _DeviceStateDialogState extends State<_DeviceStateDialog> {
             ),
             row(
               'Permission',
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _permission,
-                      style: theme.textTheme.bodySmall,
-                      decoration: const InputDecoration(
-                        isDense: true,
-                        hintText: 'CAMERA, or photos on iOS',
-                      ),
-                    ),
+              fieldWith(
+                TextField(
+                  controller: _permission,
+                  style: theme.textTheme.bodySmall,
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    hintText: 'CAMERA, or photos on iOS',
                   ),
+                ),
+                [
                   TextButton(
                     onPressed: _busy || _app == null
                         ? null

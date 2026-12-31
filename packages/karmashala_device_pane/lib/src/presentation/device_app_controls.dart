@@ -108,6 +108,28 @@ class _DeviceAppControlsState extends ConsumerState<DeviceAppControls> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final appId = _appId.text.trim();
+    final install = TextButton.icon(
+      // A package, not a download: down is "to this computer" everywhere else
+      // in the pane, and this goes to the device.
+      icon: const Icon(AppIcons.package, size: Chrome.iconAction),
+      // The ellipsis is a promise that a dialog is coming, so it goes when
+      // there is a path to act on and nothing will open.
+      label: Text(_typedPath == null ? 'Install…' : 'Install'),
+      onPressed: _ready ? _install : null,
+    );
+    final installPath = TextField(
+      key: const Key('device-install-path'),
+      controller: _buildPath,
+      style: theme.textTheme.bodySmall,
+      decoration: const InputDecoration(
+        isDense: true,
+        hintText: 'or paste a path to an .apk or .app',
+      ),
+      onChanged: (_) => setState(() {}),
+      // Enter installs. A path typed into a window that is not repainting
+      // still reaches this.
+      onSubmitted: (_) => _ready ? _install() : null,
+    );
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -123,35 +145,23 @@ class _DeviceAppControlsState extends ConsumerState<DeviceAppControls> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Row(
-                children: [
-                  TextButton.icon(
-                    // A package, not a download: down is "to this computer"
-                    // everywhere else in the pane, and this goes to the device.
-                    icon: const Icon(AppIcons.package, size: Chrome.iconAction),
-                    // The ellipsis is a promise that a dialog is coming, so it
-                    // goes when there is a path to act on and nothing will open.
-                    label: Text(_typedPath == null ? 'Install…' : 'Install'),
-                    onPressed: _ready ? _install : null,
-                  ),
-                  const SizedBox(width: Insets.sm),
-                  Expanded(
-                    child: TextField(
-                      key: const Key('device-install-path'),
-                      controller: _buildPath,
-                      style: theme.textTheme.bodySmall,
-                      decoration: const InputDecoration(
-                        isDense: true,
-                        hintText: 'or paste a path to an .apk or .app',
-                      ),
-                      onChanged: (_) => setState(() {}),
-                      // Enter installs. A path typed into a window that is not
-                      // repainting still reaches this.
-                      onSubmitted: (_) => _ready ? _install() : null,
-                    ),
-                  ),
-                ],
-              ),
+              if (WidthClass.of(MediaQuery.sizeOf(context).width).isCompact)
+                // A phone has no room for the button and a path on one line.
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Align(alignment: Alignment.centerLeft, child: install),
+                    installPath,
+                  ],
+                )
+              else
+                Row(
+                  children: [
+                    install,
+                    const SizedBox(width: Insets.sm),
+                    Expanded(child: installPath),
+                  ],
+                ),
               const SizedBox(height: Insets.xs),
               Row(
                 children: [
